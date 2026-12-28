@@ -911,6 +911,12 @@ export function calculateHunterHit(
   };
 }
 
+export function recommendedDefense(monster: MonsterDefinition, difficulty: HuntDifficulty): number {
+  if (difficulty === 'tempered') return Math.round(monster.rank * 92 + (monster.isApex ? 35 : 0));
+  if (difficulty === 'high') return Math.round(monster.rank * 66 + (monster.isApex ? 20 : 0));
+  return monster.rank <= 1 ? 50 : Math.round(monster.rank * 48);
+}
+
 export function calculateMonsterHit(
   stats: HunterDerivedStats,
   monster: MonsterDefinition,
@@ -926,8 +932,13 @@ export function calculateMonsterHit(
   rng: () => number = Math.random
 ): { damage: number; blessed: boolean } {
   const attackScale = monsterAttackScale(monster, options.difficulty);
-  // Real MH Defense formula: 160 / (160 + defense) so Low Rank vs Tempered feels genuinely dangerous!
+  // Real MH Defense formula + Tier Pressure when walking into high-tier monsters under-geared!
   const defMult = 160 / (160 + stats.defense);
+  const recDef = recommendedDefense(monster, options.difficulty);
+  const tierGapMult =
+    stats.defense < recDef
+      ? 1 + Math.min(0.95, ((recDef - stats.defense) / Math.max(1, recDef)) * 1.25)
+      : 1;
   const res = stats.elementRes[monster.element] ?? 0;
   const resMult = Math.max(0.65, Math.min(1.22, 1 - res * 0.015));
   const npcMult = Math.max(0.55, 1 - options.npcDamageReductionPct / 100);
@@ -935,7 +946,7 @@ export function calculateMonsterHit(
   const enrageMult = options.enraged ? 1.22 : 1.0;
   const tailMult = options.tailSevered ? 0.88 : 1.0;
   const breakMult = options.partBroken ? 0.92 : 1.0;
-  const bigMult = options.isBigAttack ? 1.6 : 1.0;
+  const bigMult = options.isBigAttack ? 1.65 : 1.0;
   const nu4Mult =
     options.hasRedHp && stats.activeSetBonuses.some((s) => s.id === 'nu_udra_mutiny' && s.pieces >= 4)
       ? 0.85
@@ -953,6 +964,7 @@ export function calculateMonsterHit(
     attackProfile(monster, options.difficulty).attack *
     attackScale *
     defMult *
+    tierGapMult *
     resMult *
     npcMult *
     rangedMult *

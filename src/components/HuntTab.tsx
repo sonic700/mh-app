@@ -25,9 +25,10 @@ import { SUPPORT_NPCS } from '../data/npcs';
 import { cycleStatus } from '../engine/weaponMechanics';
 import { WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { ZONES } from '../data/zones';
-import { DIFFICULTY_META, ELEMENT_META, SHARPNESS_META, matchText, targetDps } from '../engine/stats';
+import { DIFFICULTY_META, ELEMENT_META, SHARPNESS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
 import type {
   EncounterPolicy,
+  FinishPolicy,
   FloatingDamage,
   GameState,
   HuntDifficulty,
@@ -46,17 +47,16 @@ interface HuntTabProps {
   floatingDamages: FloatingDamage[];
   onSetTactics: (tactics: HunterTactics) => void;
   onSetEncounterPolicy: (policy: EncounterPolicy) => void;
+  onSetFinishPolicy: (policy: FinishPolicy) => void;
   onSetDifficulty: (diff: HuntDifficulty) => void;
   onUsePotion: () => void;
-  onPowerClash: () => void;
-  onFinalStrike: () => void;
-  onCapture: () => void;
   onDismissVictory: () => void;
   onFireSos: () => void;
   onToggleAutoSos: () => void;
   onResolveEvent: (choiceIndex: 0 | 1) => void;
   onQuickSwitchMode: () => void;
   onOpenZonesTab: () => void;
+  onOpenForgeTab: () => void;
 }
 
 const LOG_STYLE: Record<LogEntry['kind'], { dot: string; text: string }> = {
@@ -84,17 +84,16 @@ export function HuntTab({
   floatingDamages,
   onSetTactics,
   onSetEncounterPolicy,
+  onSetFinishPolicy,
   onSetDifficulty,
   onUsePotion,
-  onPowerClash,
-  onFinalStrike,
-  onCapture,
   onDismissVictory,
   onFireSos,
   onToggleAutoSos,
   onResolveEvent,
   onQuickSwitchMode,
   onOpenZonesTab,
+  onOpenForgeTab,
 }: HuntTabProps) {
   const zone = ZONES[state.activeZoneId];
   const weather = state.weatherByZone[state.activeZoneId];
@@ -252,6 +251,37 @@ export function HuntTab({
             </div>
           </div>
         )}
+        {/* Idle Dying Finish Policy Toggle (Pure Idle — Zero Manual QTE) */}
+        <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between gap-1.5">
+          <span className="text-[10px] text-[#8f887b] shrink-0">濒死策略</span>
+          <div className="grid grid-cols-2 gap-1 flex-1">
+            {(
+              [
+                { id: 'slay', label: '⚔ 自动讨伐剥取' },
+                { id: 'capture', label: '🕸 自动设陷捕获' },
+              ] as const
+            ).map((opt) => {
+              const active = (state.finishPolicy ?? 'slay') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onSetFinishPolicy(opt.id)}
+                  className={`py-1 rounded-lg text-[10px] font-semibold transition border ${
+                    active
+                      ? opt.id === 'capture'
+                        ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                        : 'bg-[#d6a34a]/22 border-[#d6a34a]/55 text-[#f6d99a]'
+                      : 'bg-black/30 border-white/5 text-[#8c8578]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <button className="flex items-center gap-2 w-full mt-2 pt-2 border-t border-white/10 text-[11px] font-semibold text-[#efc779]"
           aria-label="猎人战术" onClick={() => setShowTactics(true)}>
           <SlidersHorizontal size={14}/>猎人战术<span className="ml-auto text-[#e2dac8]">{PRESET_NAMES[tactics.preset]} ›</span>
@@ -263,41 +293,7 @@ export function HuntTab({
       {/* 2. Live Animated Wilds Battle & Exploration Stage */}
       <BattleStage state={state} floatingDamages={floatingDamages} />
 
-      {/* 2-B. High-Adrenaline Climax Interactive Controls (Power Clash / Dying Capture & Final Strike) */}
-      {state.phase === 'combat' && combat && (combat.clashWindowMs ?? 0) > 0 && (
-        <button
-          type="button"
-          onClick={onPowerClash}
-          className="w-full py-2.5 px-3 rounded-2xl bg-gradient-to-r from-[#b86b14] via-[#f2b84b] to-[#b86b14] border border-amber-200 text-[#180f04] font-black text-xs flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(242,184,75,0.5)] animate-pulse active:scale-[0.98] transition"
-        >
-          <Zap className="w-4 h-4 fill-current" />
-          拼刀角力 · 完美相杀压制！（{((combat.clashWindowMs ?? 0) / 1000).toFixed(1)}s）
-        </button>
-      )}
-
-      {state.phase === 'combat' &&
-        combat &&
-        combat.monsterHp / Math.max(1, combat.monsterMaxHp) <= 0.2 && (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={onCapture}
-              className="py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-600 border border-emerald-300/70 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-[0_0_16px_rgba(16,185,129,0.35)] active:scale-95 transition"
-            >
-              🕸 设陷捕获（+稀有报酬）
-            </button>
-            <button
-              type="button"
-              disabled={Boolean(combat.finalStrikeUsed)}
-              onClick={onFinalStrike}
-              className="py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 border border-amber-300/70 disabled:opacity-40 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-[0_0_16px_rgba(244,63,94,0.4)] active:scale-95 transition"
-            >
-              ⚔ {combat.finalStrikeUsed ? '绝命一击已释' : '绝命全力一击！'}
-            </button>
-          </div>
-        )}
-
-      {/* 2-C. QUEST CLEAR / CAPTURED Highlight Banner */}
+      {/* 2-B. QUEST CLEAR / CAPTURED Highlight Banner */}
       {state.lastVictory && (
         <section className="rounded-2xl p-3 bg-gradient-to-br from-[#2d2312] via-[#1c1813] to-[#15171c] border border-[#f2c97d]/55 shadow-[0_0_20px_rgba(214,163,74,0.2)]">
           <div className="flex items-start justify-between gap-2">
@@ -467,6 +463,21 @@ export function HuntTab({
                 {effectiveDps === 0 ? '攻击无效 · 建议换武器' : '预计 ' + effectiveDps + ' DPS'}
               </span>
             </div>
+
+            {stats.defense < recommendedDefense(monster, combat.difficulty) && (
+              <div className="mt-1.5 px-2 py-1 rounded-xl bg-rose-950/55 border border-rose-400/45 flex items-center justify-between gap-2 text-[10px]">
+                <span className="text-rose-200 font-semibold tabular-nums">
+                  ⚠ 防御偏低（当前防 {stats.defense} / 建议 ≥{recommendedDefense(monster, combat.difficulty)}），越阶受创加重
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenForgeTab}
+                  className="px-1.5 py-0.5 rounded bg-rose-500/30 border border-rose-300/50 text-rose-100 font-bold shrink-0 active:scale-95"
+                >
+                  去换装 ›
+                </button>
+              </div>
+            )}
 
             {/* Monster HP Bar */}
             <div className="mt-2">

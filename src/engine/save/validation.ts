@@ -7,7 +7,7 @@ import { RANDOM_EVENT_TEMPLATES } from '../../data/events';
 import { MATERIALS } from '../../data/materials';
 import { MONSTERS } from '../../data/monsters';
 import { ZONES } from '../../data/zones';
-import type { ArmorSlot, GameState, LogEntry, SosHunterProfile } from '../../types/game';
+import type { ArmorSlot, GameState, LogEntry, SavedEquipmentLoadout, SosHunterProfile } from '../../types/game';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -142,9 +142,31 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
       if (clean.some(Boolean)) armorDecorations[armorId] = clean;
     }
   }
+  const savedLoadouts: SavedEquipmentLoadout[] = [];
+  if (Array.isArray(parsed.savedLoadouts)) {
+    for (const entry of parsed.savedLoadouts.slice(0, 8)) {
+      if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue;
+      if (!isKnownId(WEAPONS, entry.weaponId)) continue;
+      const armorMap: Record<ArmorSlot, string | null> = {
+        helm: null, chest: null, arms: null, waist: null, legs: null, charm: null,
+      };
+      if (isRecord(entry.equippedArmor)) {
+        for (const slot of Object.keys(armorMap) as ArmorSlot[]) {
+          const aid = entry.equippedArmor[slot];
+          if (isKnownId(ARMORS, aid) && ARMORS[aid].slot === slot) armorMap[slot] = aid;
+        }
+      }
+      savedLoadouts.push({
+        id: entry.id.slice(0, 40),
+        name: entry.name.trim().slice(0, 16) || '自定义配装',
+        weaponId: entry.weaponId,
+        equippedArmor: armorMap,
+      });
+    }
+  }
   return {
     equippedArmor, equippedWeaponId, ownedWeaponIds: [...weapons], ownedArmorIds: [...armor],
-    weaponEnhanceLevels, armorEnhanceLevels, ownedDecorations, armorDecorations,
+    weaponEnhanceLevels, armorEnhanceLevels, ownedDecorations, armorDecorations, savedLoadouts,
   };
 }
 

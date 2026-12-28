@@ -116,6 +116,8 @@ export interface HunterTactics {
 
 export type EncounterPolicy = 'fight_all' | 'skip_apex' | 'evade_all';
 
+export type FinishPolicy = 'slay' | 'capture';
+
 export type ActivityPhase = 'gathering' | 'tracking' | 'combat' | 'resting';
 
 export interface SkillDefinition {
@@ -362,6 +364,13 @@ export interface Loadout {
   enhanceLevel: number;
 }
 
+export interface SavedEquipmentLoadout {
+  id: string;
+  name: string;
+  weaponId: string;
+  equippedArmor: Record<ArmorSlot, string | null>;
+}
+
 export interface SosHunterProfile {
   loadout?: Loadout;
   id: string;
@@ -484,13 +493,13 @@ export interface ActiveCombatState {
   maxCarts: number;
   elapsedMs: number;
   limitMs: number;
-  /** 3-Act Climax Combat Drama fields */
+  /** 3-Act Climax Combat Drama fields (100% pure idle auto-resolved) */
   actPhase?: CombatActPhase;
   roarDone?: boolean;
-  clashWindowMs?: number;
   clashTriggered?: boolean;
   clashesWon?: number;
   dyingAnnounced?: boolean;
+  dyingTimerMs?: number;
   finalStrikeUsed?: boolean;
   maxSingleHit?: number;
 }
@@ -570,6 +579,7 @@ export interface GameState {
   activeZoneId: ZoneId;
   targetMonsterId: string;
   encounterPolicy: EncounterPolicy;
+  finishPolicy: FinishPolicy;
   tactics: Partial<Record<WeaponType, HunterTactics>>;
   phase: ActivityPhase;
   phaseProgressMs: number;
@@ -586,6 +596,7 @@ export interface GameState {
   armorEnhanceLevels: Record<string, number>;
   ownedDecorations: Record<string, number>;
   armorDecorations: Record<string, Array<string | null>>;
+  savedLoadouts: SavedEquipmentLoadout[];
 
   activeNpcId: NpcId;
   npcLevels: Record<NpcId, number>;

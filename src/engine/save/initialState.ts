@@ -28,6 +28,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     activeZoneId: 'windward_plains',
     targetMonsterId: 'chatacabra',
     encounterPolicy: 'fight_all',
+    finishPolicy: 'slay',
     tactics: {},
     phase: 'gathering',
     phaseProgressMs: 0,
@@ -57,6 +58,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     armorEnhanceLevels: {},
     ownedDecorations: { deco_health: 1, deco_defense: 1 },
     armorDecorations: {},
+    savedLoadouts: [],
 
     activeNpcId: 'olivia',
     npcLevels: { olivia: 1, alessa: 1, rosso: 1, kai: 1, mina: 1 },

@@ -36,6 +36,7 @@ import {
   computeHunterStats,
   hrExpNeeded,
   npcExpNeeded,
+  recommendedDefense,
 } from './stats';
 
 const WEATHER_CYCLE: WeatherPhase[] = ['plenty', 'fallow', 'inclemency'];
@@ -607,147 +608,6 @@ function finalizeVictory(
   return state;
 }
 
-export function triggerPowerClash(
-  prevState: GameState,
-  rng: () => number = Math.random,
-  now: number = Date.now()
-): { state: GameState; floatingDamages: FloatingDamage[] } {
-  if (prevState.phase !== 'combat' || !prevState.combat || !(prevState.combat.clashWindowMs && prevState.combat.clashWindowMs > 0)) {
-    return { state: prevState, floatingDamages: [] };
-  }
-  const state: GameState = { ...prevState, combat: { ...prevState.combat } };
-  const combat = state.combat!;
-  const monster = MONSTERS[combat.monsterId] ?? MONSTERS.chatacabra;
-  const stats = computeHunterStats(state);
-  const hit = calculateHunterHit(
-    stats,
-    monster,
-    combat,
-    { isFocusStrike: true, weaponMotionMult: 1.35, extraTag: '完美角力相杀!' },
-    rng
-  );
-  combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
-  combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
-  combat.clashWindowMs = 0;
-  combat.clashesWon = (combat.clashesWon ?? 0) + 1;
-  combat.downMs = Math.max(combat.downMs, 4500);
-  combat.bigAttackChargeMs = 0;
-  combat.stamina = Math.min(100, combat.stamina + 35);
-  combat.exhausted = false;
-  combat.lastDefense = '完美角力';
-
-  const floatingDamages: FloatingDamage[] = [
-    {
-      id: makeId('clash'),
-      value: hit.damage,
-      isCrit: true,
-      isFocusStrike: true,
-      label: '⚡完美角力压制!',
-      xPct: 60,
-      createdAt: now,
-    },
-  ];
-  state.logs = pushLog(
-    state.logs,
-    'crit',
-    `⚡ 完美拼刀角力压制！【${monster.name}】被震飞倒地 4.5s，爆发 ${hit.damage} 伤害并回复耐力！`,
-    now
-  );
-  if (combat.monsterHp <= 0) {
-    finalizeVictory(state, combat, monster, 'slain', rng, now);
-  }
-  return { state, floatingDamages };
-}
-
-export function triggerFinalStrike(
-  prevState: GameState,
-  rng: () => number = Math.random,
-  now: number = Date.now()
-): { state: GameState; floatingDamages: FloatingDamage[] } {
-  if (
-    prevState.phase !== 'combat' ||
-    !prevState.combat ||
-    prevState.combat.finalStrikeUsed ||
-    prevState.combat.monsterHp / Math.max(1, prevState.combat.monsterMaxHp) > 0.2
-  ) {
-    return { state: prevState, floatingDamages: [] };
-  }
-  const state: GameState = { ...prevState, combat: { ...prevState.combat } };
-  const combat = state.combat!;
-  const monster = MONSTERS[combat.monsterId] ?? MONSTERS.chatacabra;
-  const stats = computeHunterStats(state);
-  const hit = calculateHunterHit(
-    stats,
-    monster,
-    combat,
-    { isFocusStrike: true, weaponMotionMult: 1.55, extraTag: '绝命全力一击!' },
-    rng
-  );
-  combat.finalStrikeUsed = true;
-  combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
-  combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
-
-  const floatingDamages: FloatingDamage[] = [
-    {
-      id: makeId('final'),
-      value: hit.damage,
-      isCrit: true,
-      isFocusStrike: true,
-      label: '⚔绝命全力一击!',
-      xPct: 64,
-      createdAt: now,
-    },
-  ];
-  state.logs = pushLog(
-    state.logs,
-    'crit',
-    `⚔ 倾尽全力的绝命一击！狠狠劈向濒死的【${monster.name}】，爆出 ${hit.damage} 终结伤害！`,
-    now
-  );
-  if (combat.monsterHp <= 0) {
-    finalizeVictory(state, combat, monster, 'slain', rng, now);
-  }
-  return { state, floatingDamages };
-}
-
-export function attemptCapture(
-  prevState: GameState,
-  rng: () => number = Math.random,
-  now: number = Date.now()
-): { state: GameState; floatingDamages: FloatingDamage[] } {
-  if (
-    prevState.phase !== 'combat' ||
-    !prevState.combat ||
-    prevState.combat.monsterHp / Math.max(1, prevState.combat.monsterMaxHp) > 0.2
-  ) {
-    return { state: prevState, floatingDamages: [] };
-  }
-  const state: GameState = { ...prevState, combat: { ...prevState.combat } };
-  const combat = state.combat!;
-  const monster = MONSTERS[combat.monsterId] ?? MONSTERS.chatacabra;
-  combat.monsterHp = 0;
-  state.logs = pushLog(
-    state.logs,
-    'crit',
-    `🕸 麻痹陷阱启动！投出捕获用麻醉玉，成功活捉濒死的【${monster.name}】！`,
-    now
-  );
-  finalizeVictory(state, combat, monster, 'captured', rng, now);
-  return {
-    state,
-    floatingDamages: [
-      {
-        id: makeId('cap'),
-        value: 'CAPTURED!',
-        isFocusStrike: true,
-        label: '🕸捕获成功',
-        xPct: 62,
-        createdAt: now,
-      },
-    ],
-  };
-}
-
 export function stepGameState(
   prevState: GameState,
   rawDeltaMs: number,
@@ -1024,10 +884,12 @@ export function stepGameState(
       npcNextAttackMs: state.combat.npcNextAttackMs - deltaMs,
       npcSkillCooldownMs: state.combat.npcSkillCooldownMs - deltaMs,
       palicoCooldownMs: state.combat.palicoCooldownMs - deltaMs,
-      clashWindowMs: Math.max(0, (state.combat.clashWindowMs ?? 0) - deltaMs),
     };
 
-    // 3-Act Climax Combat Drama: Act 1 Opening Roar -> Act 2 Power Clash -> Act 3 Dying Skull Last Stand
+    const tactics = currentTactics(state, weapon.type);
+    combat.downMs = Math.max(0, combat.downMs - deltaMs);
+
+    // 3-Act Climax Combat Drama (100% Automatic Idle Resolution — zero manual QTE!)
     if (!combat.roarDone) {
       combat.roarDone = true;
       combat.actPhase = 'opening';
@@ -1042,74 +904,139 @@ export function stepGameState(
     const hpRatio = combat.monsterHp / Math.max(1, combat.monsterMaxHp);
     if (hpRatio <= 0.2) {
       combat.actPhase = 'dying';
+      combat.dyingTimerMs = (combat.dyingTimerMs ?? 0) + deltaMs;
       if (!combat.dyingAnnounced) {
         combat.dyingAnnounced = true;
         state.logs = pushLog(
           state.logs,
           'danger',
-          `💀 【${monster.name}】亮起濒死骷髅头！退守巢穴展开最后死斗（攻速+12%）——可点击【🕸 捕获】或【⚔ 绝命一击】！`,
+          `💀 【${monster.name}】亮起濒死骷髅头！退守巢穴展开最后死斗（攻速+12%）——${
+            state.finishPolicy === 'capture' ? '猎人准备自动设陷捕获！' : '猎人蓄力准备自动绝命终结！'
+          }`,
           now
         );
       }
-    } else if (hpRatio <= 0.62) {
-      combat.actPhase = 'climax';
-      if (!combat.clashTriggered && hpRatio <= 0.58 && (monster.rank >= 2 || combat.difficulty !== 'low')) {
-        combat.clashTriggered = true;
-        combat.clashWindowMs = 6500;
-        state.logs = pushLog(
-          state.logs,
-          'crit',
-          `⚡ 【荒野角力时刻】${monster.name}全力猛扑压来！6.5s 内点击【拼刀角力】可触发完美相杀击倒！`,
-          now
-        );
-      }
-    }
-
-    // Auto-resolve Power Clash if player is AFK when window expires
-    if ((state.combat.clashWindowMs ?? 0) > 0 && (combat.clashWindowMs ?? 0) <= 0 && combat.monsterHp > 0) {
-      const autoWin = rng() < 0.65;
-      if (autoWin) {
-        const clashHit = calculateHunterHit(
-          stats,
-          monster,
-          combat,
-          { isFocusStrike: true, weaponMotionMult: 1.05, extraTag: '角力胜出!' },
-          rng
-        );
-        combat.monsterHp = Math.max(0, combat.monsterHp - clashHit.damage);
-        combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, clashHit.damage);
-        combat.clashesWon = (combat.clashesWon ?? 0) + 1;
-        combat.downMs = Math.max(combat.downMs, 3500);
-        combat.bigAttackChargeMs = 0;
+      if (state.finishPolicy === 'capture' && combat.dyingTimerMs >= 1200) {
+        combat.monsterHp = 0;
         floatingDamages.push({
-          id: makeId('aclash'),
-          value: clashHit.damage,
-          isCrit: true,
+          id: makeId('autocap'),
+          value: 'CAPTURED!',
           isFocusStrike: true,
-          label: '⚡自动角力胜出!',
-          xPct: 60,
+          label: '🕸自动设陷捕获',
+          xPct: 62,
           createdAt: now,
         });
         state.logs = pushLog(
           state.logs,
           'crit',
-          `⚡ 猎人咬牙顶住拼刀角力！成功弹开【${monster.name}】造成 ${clashHit.damage} 伤害并击倒 3.5s！`,
+          `🕸 自动触发麻痹陷阱+捕获用麻醉玉！成功活捉濒死的【${monster.name}】（追加稀有报酬）！`,
           now
         );
-      } else {
-        combat.hunterRedHp = Math.min(stats.maxHp * 0.45, combat.hunterRedHp + Math.round(stats.maxHp * 0.08));
-        if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
+        finalizeVictory(state, combat, monster, 'captured', rng, now);
+        return { state, floatingDamages };
+      }
+      if (state.finishPolicy !== 'capture' && !combat.finalStrikeUsed && combat.dyingTimerMs >= 800) {
+        combat.finalStrikeUsed = true;
+        const finHit = calculateHunterHit(
+          stats,
+          monster,
+          combat,
+          { isFocusStrike: true, weaponMotionMult: 1.45, extraTag: '绝命全力一击!' },
+          rng
+        );
+        combat.monsterHp = Math.max(0, combat.monsterHp - finHit.damage);
+        combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, finHit.damage);
+        floatingDamages.push({
+          id: makeId('autofin'),
+          value: finHit.damage,
+          isCrit: true,
+          isFocusStrike: true,
+          label: '⚔绝命全力一击!',
+          xPct: 64,
+          createdAt: now,
+        });
         state.logs = pushLog(
           state.logs,
-          'combat',
-          `⚔ 角力硬拼势均力敌！双方震退拉开架势，继续死斗！`,
+          'crit',
+          `⚔ 倾尽全力的自动绝命一击！狠狠劈向濒死的【${monster.name}】，爆出 ${finHit.damage} 终结伤害！`,
           now
         );
+        if (combat.monsterHp <= 0) {
+          finalizeVictory(state, combat, monster, 'slain', rng, now);
+          return { state, floatingDamages };
+        }
+      }
+    } else if (hpRatio <= 0.62) {
+      combat.actPhase = 'climax';
+      if (!combat.clashTriggered && hpRatio <= 0.58 && (monster.rank >= 2 || combat.difficulty !== 'low')) {
+        combat.clashTriggered = true;
+        const recDef = recommendedDefense(monster, combat.difficulty);
+        const defRatio = stats.defense / Math.max(1, recDef);
+        const winChance = Math.max(
+          0.22,
+          Math.min(0.92, 0.42 + (defRatio - 0.85) * 0.45 + (tactics.counter + tactics.dodge) * 0.002)
+        );
+        if (rng() < winChance) {
+          const clashHit = calculateHunterHit(
+            stats,
+            monster,
+            combat,
+            { isFocusStrike: true, weaponMotionMult: 1.25, extraTag: '自动角力压制!' },
+            rng
+          );
+          combat.monsterHp = Math.max(0, combat.monsterHp - clashHit.damage);
+          combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, clashHit.damage);
+          combat.clashesWon = (combat.clashesWon ?? 0) + 1;
+          combat.downMs = Math.max(combat.downMs, 3800);
+          combat.bigAttackChargeMs = 0;
+          combat.stamina = Math.min(100, combat.stamina + 25);
+          combat.exhausted = false;
+          combat.lastDefense = '自动角力压制';
+          floatingDamages.push({
+            id: makeId('aclash'),
+            value: clashHit.damage,
+            isCrit: true,
+            isFocusStrike: true,
+            label: '⚡自动相杀压制!',
+            xPct: 60,
+            createdAt: now,
+          });
+          state.logs = pushLog(
+            state.logs,
+            'crit',
+            `⚡ 【荒野角力相杀】猎人稳住架势自动压制【${monster.name}】！震飞倒地 3.8s 并爆出 ${clashHit.damage} 伤害！`,
+            now
+          );
+          if (combat.monsterHp <= 0) {
+            finalizeVictory(state, combat, monster, 'slain', rng, now);
+            return { state, floatingDamages };
+          }
+        } else {
+          const clashDmg = Math.max(8, Math.round(stats.maxHp * (defRatio < 0.85 ? 0.16 : 0.09)));
+          state.hunterHp = Math.max(1, state.hunterHp - clashDmg);
+          combat.hunterRedHp = Math.min(stats.maxHp * 0.45, combat.hunterRedHp + clashDmg * 0.65);
+          combat.lastDefense = '角力硬拼';
+          if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
+          floatingDamages.push({
+            id: makeId('aclash_hit'),
+            value: `-${clashDmg}`,
+            isIncoming: true,
+            label: '角力硬拼!',
+            xPct: 32,
+            createdAt: now,
+          });
+          state.logs = pushLog(
+            state.logs,
+            'danger',
+            `⚔ 【荒野角力硬拼】${monster.name}蛮力震退猎人（-${clashDmg}HP）${
+              defRatio < 0.85 ? '，防具阶位偏低较吃亏！' : '，双方拉开架势继续死斗！'
+            }`,
+            now
+          );
+        }
       }
     }
 
-    const tactics = currentTactics(state, weapon.type);
-    combat.downMs = Math.max(0, combat.downMs - deltaMs);
     const demon = weapon.type === 'dual_blades' && combat.weaponStage > 0;
     recoverStamina(combat, deltaMs, demon);
     if (demon && (combat.exhausted || combat.stamina <= tactics.plan.reserve)) {
@@ -2094,7 +2021,7 @@ export function computeOfflineProgress(
       ? Math.min(available, Math.ceil(duration * 1000 / POTION.cooldown[state.difficulty]),
         Math.max(0, damage / stats.maxHp - .5) / POTION.heal) : 0;
     const danger = damage / (stats.maxHp * (2.2 + doses * POTION.heal * .8));
-    const efficiency = Math.max(0.22, Math.min(0.95, 1.08 - danger * 0.32));
+    const efficiency = Math.max(0.08, Math.min(0.95, 1.05 / (1 + Math.max(0, danger - 0.45) * 0.72)));
     const expectedCarts = danger > 1.1 ? Math.min(2, (danger - .9) * .8) : 0;
     const combatSec = duration + (doses * POTION.delay + expectedCarts * RESTING_DURATION_MS) / 1000;
     if (combatSec >= limit) return expired();

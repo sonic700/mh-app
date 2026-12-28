@@ -17,7 +17,7 @@ import { WEAPONS } from '../data/equipment';
 import { immuneElements, MONSTER_LIST } from '../data/monsters';
 import { monsterPartHitzones } from '../data/monsterParts';
 import { ZONE_ORDER, ZONES } from '../data/zones';
-import { DIFFICULTY_META, ELEMENT_META, matchText } from '../engine/stats';
+import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, matchText, recommendedDefense } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
 import { MonsterIcon } from './sprites/ArtSprites';
 
@@ -42,6 +42,7 @@ export function ZonesTab({
   const isGatheringHere = state.mode === 'gather' && state.activeZoneId === selectedZone;
   const diffMeta = DIFFICULTY_META[state.difficulty];
   const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const stats = computeHunterStats(state);
 
   const zoneMonsters = MONSTER_LIST.filter((m) => m.zoneId === selectedZone);
 
@@ -229,6 +230,8 @@ export function ZonesTab({
           const resisted = weapon.element !== 'none' && (m.elemHitzones[weapon.element] ?? 0) === 0;
           const scaledHp = Math.round(m.maxHp * diffMeta.hpMult);
           const scaledZenny = Math.round(m.zennyReward * diffMeta.rewardMult);
+          const recDef = recommendedDefense(m, state.difficulty);
+          const underGeared = stats.defense < recDef;
 
           return (
             <div
@@ -292,6 +295,11 @@ export function ZonesTab({
                       高抗：{immunities.map(el => ELEMENT_META[el].label).join('、')}
                     </span>}
                   </div>
+                  {underGeared && (
+                    <div className="mt-1 px-1.5 py-0.5 rounded-lg bg-rose-950/50 border border-rose-400/40 text-[9px] font-semibold text-rose-200 tabular-nums">
+                      ⚠ 越阶预警：建议防御 ≥{recDef}（当前 {stats.defense}），未强化易猫车
+                    </div>
+                  )}
                   <div className="mt-1.5 flex items-center justify-between gap-1.5 flex-wrap">
                     <div className="flex items-center gap-1 flex-wrap">
                       {weakList.length === 0 ? (

@@ -18,12 +18,19 @@ import type {
   ActiveSosAlly,
   ArmorSlot,
   EncounterPolicy,
+  FinishPolicy,
   GameState,
   HuntDifficulty,
   NpcId,
+  SavedEquipmentLoadout,
   SosHunterProfile,
   ZoneId,
 } from '../types/game';
+import {
+  buildRecommendedLoadout,
+  META_BUILD_TEMPLATES,
+  type SmartLoadoutMode,
+} from './loadouts';
 import {
   armorDefenseBonus,
   armorEnhanceCost,
@@ -137,6 +144,139 @@ export function setEncounterPolicy(state: GameState, policy: EncounterPolicy): G
     encounterPolicy: policy,
     logs: appendLog(state, 'system', `⚙ 遭遇战策略已切换为【${labels[policy]}】`),
   };
+}
+
+export function setFinishPolicy(state: GameState, policy: FinishPolicy): GameState {
+  const label = policy === 'capture' ? '濒死自动设陷捕获（+稀有报酬）' : '濒死自动绝命讨伐（全额剥取）';
+  return {
+    ...state,
+    finishPolicy: policy,
+    logs: appendLog(state, 'system', `⚙ 濒死收尾策略已切换为【${label}】`),
+  };
+}
+
+function applyGearSnapshot(
+  state: GameState,
+  weaponId: string,
+  equippedArmor: Record<ArmorSlot, string | null>,
+  logText: string
+): GameState {
+  const nextWeaponId =
+    WEAPONS[weaponId] && state.ownedWeaponIds.includes(weaponId) ? weaponId : state.equippedWeaponId;
+  const nextArmor: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
+  for (const slot of ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const) {
+    const aid = equippedArmor[slot];
+    if (aid === null) {
+      nextArmor[slot] = null;
+    } else if (ARMORS[aid] && ARMORS[aid].slot === slot && state.ownedArmorIds.includes(aid)) {
+      nextArmor[slot] = aid;
+    }
+  }
+  const weaponChanged = nextWeaponId !== state.equippedWeaponId;
+  const weapon = WEAPONS[nextWeaponId];
+  const combat =
+    weaponChanged && state.combat
+      ? {
+          ...state.combat,
+          weaponGauge: 0,
+          weaponStage: 0,
+          weaponSpecialBuffMs: 0,
+          weaponCooldownMs: 0,
+          hitComboCount: 0,
+          burstRemainingMs: 0,
+          hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs),
+        }
+      : state.combat;
+
+  const nextState: GameState = {
+    ...state,
+    equippedWeaponId: nextWeaponId,
+    equippedArmor: nextArmor,
+    combat,
+    logs: appendLog(state, 'system', logText),
+  };
+  const stats = computeHunterStats(nextState);
+  nextState.hunterHp = Math.min(nextState.hunterHp, stats.maxHp);
+  return nextState;
+}
+
+export function saveEquipmentLoadout(
+  state: GameState,
+  name: string,
+  overwriteId?: string
+): GameState {
+  const trimmed = name.trim().slice(0, 16) || `配装方案 ${(state.savedLoadouts?.length ?? 0) + 1}`;
+  const list = [...(state.savedLoadouts ?? [])];
+  const snapshot: SavedEquipmentLoadout = {
+    id: overwriteId || `lo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    name: trimmed,
+    weaponId: state.equippedWeaponId,
+    equippedArmor: { ...state.equippedArmor },
+  };
+  const existingIdx = overwriteId ? list.findIndex((l) => l.id === overwriteId) : -1;
+  if (existingIdx >= 0) {
+    list[existingIdx] = snapshot;
+  } else {
+    if (list.length >= 8) return state;
+    list.push(snapshot);
+  }
+  return {
+    ...state,
+    savedLoadouts: list,
+    logs: appendLog(state, 'system', `📋 已保存配装方案【${snapshot.name}】！`),
+  };
+}
+
+export function applyEquipmentLoadout(state: GameState, loadoutId: string): GameState {
+  const found = (state.savedLoadouts ?? []).find((l) => l.id === loadoutId);
+  if (!found) return state;
+  return applyGearSnapshot(
+    state,
+    found.weaponId,
+    found.equippedArmor,
+    `📋 已一键换装方案【${found.name}】！`
+  );
+}
+
+export function deleteEquipmentLoadout(state: GameState, loadoutId: string): GameState {
+  const list = (state.savedLoadouts ?? []).filter((l) => l.id !== loadoutId);
+  if (list.length === (state.savedLoadouts?.length ?? 0)) return state;
+  return {
+    ...state,
+    savedLoadouts: list,
+    logs: appendLog(state, 'system', '🗑 已删除一条配装方案。'),
+  };
+}
+
+export function applyRecommendedLoadout(state: GameState, mode: SmartLoadoutMode): GameState {
+  const rec = buildRecommendedLoadout(state, mode);
+  return applyGearSnapshot(state, rec.weaponId, rec.equippedArmor, `✨ 智能配装已生效 → ${rec.summary}`);
+}
+
+export function applyMetaBuildTemplate(state: GameState, templateId: string): GameState {
+  const tpl = META_BUILD_TEMPLATES.find((t) => t.id === templateId);
+  if (!tpl) return state;
+  const nextArmor: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
+  let equippedCount = 0;
+  for (const slot of ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const) {
+    const aid = tpl.armor[slot];
+    if (aid && state.ownedArmorIds.includes(aid)) {
+      nextArmor[slot] = aid;
+      equippedCount += 1;
+    }
+  }
+  if (equippedCount === 0) {
+    return {
+      ...state,
+      logs: appendLog(state, 'system', `📋 尚未锻造【${tpl.name}】的任意部件，请先在下方工坊锻造对应防具。`),
+    };
+  }
+  return applyGearSnapshot(
+    state,
+    state.equippedWeaponId,
+    nextArmor,
+    `👑 已穿戴推荐流派【${tpl.name}】已拥有的 ${equippedCount}/6 件装备！`
+  );
 }
 
 export function setHunterTactics(state: GameState, tactics: HunterTactics): GameState {

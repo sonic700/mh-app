@@ -43,6 +43,7 @@ export function migrateSave(value: unknown, now: number): GameState | null {
   if (saved.encounterPolicy === 'skip_apex' || saved.encounterPolicy === 'evade_all') {
     state.encounterPolicy = saved.encounterPolicy;
   }
+  if (saved.finishPolicy === 'capture') state.finishPolicy = 'capture';
   if (isKnownId(ZONES, saved.activeZoneId)) state.activeZoneId = saved.activeZoneId;
   if (isKnownId(MONSTERS, saved.targetMonsterId)) state.targetMonsterId = saved.targetMonsterId;
   if (isKnownId(SUPPORT_NPCS, saved.activeNpcId)) state.activeNpcId = saved.activeNpcId;

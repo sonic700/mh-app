@@ -1,7 +1,7 @@
 import { EquipmentPreview } from './EquipmentPreview';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { SERIES } from '../data/weaponSeries';
-import { Eye, ArrowUpCircle, BookOpen, Check, Crown, Gem, Hammer, Lock, Shield, Sparkles, Swords } from 'lucide-react';
+import { Eye, ArrowUpCircle, BookOpen, Bookmark, Check, Crown, Gem, Hammer, Lock, Save, Shield, Sparkles, Swords, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import {
   ARMOR_LIST,
@@ -18,6 +18,7 @@ import { SET_BONUSES, SKILLS } from '../data/skills';
 import { SET_ACCENT_COLOR } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
+import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
 import {
   armorDefenseBonus,
   armorEnhanceCost,
@@ -39,6 +40,11 @@ interface ForgeTabProps {
   onSocketDecoration: (armorId: string, slotIndex: number, decoId: string | null) => void;
   onUnequip: (slot: ArmorSlot) => void;
   onCraftOrEquipArmor: (armorId: string) => void;
+  onSaveLoadout: (name: string, overwriteId?: string) => void;
+  onApplyLoadout: (loadoutId: string) => void;
+  onDeleteLoadout: (loadoutId: string) => void;
+  onApplyRecommended: (mode: SmartLoadoutMode) => void;
+  onApplyMetaTemplate: (templateId: string) => void;
 }
 
 const SLOT_LABELS: Record<ArmorSlot, string> = {
@@ -62,6 +68,11 @@ export function ForgeTab({
   onSocketDecoration,
   onUnequip,
   onCraftOrEquipArmor,
+  onSaveLoadout,
+  onApplyLoadout,
+  onDeleteLoadout,
+  onApplyRecommended,
+  onApplyMetaTemplate,
 }: ForgeTabProps) {
   const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'decorations'>('armors');
   const [weaponFilter, setWeaponFilter] = useState<WeaponType | 'all'>('all');
@@ -70,6 +81,9 @@ export function ForgeTab({
   const [activeSocket, setActiveSocket] = useState<{ armorId: string; slotIndex: number } | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
   const [showBuildGuides, setShowBuildGuides] = useState(false);
+  const [showLoadoutDrawer, setShowLoadoutDrawer] = useState(false);
+  const [loadoutTab, setLoadoutTab] = useState<'saved' | 'meta'>('saved');
+  const [draftLoadoutName, setDraftLoadoutName] = useState('');
 
   const [preview, setPreview] = useState<string | null>(null);
   const [series, setSeries] = useState('all');
@@ -361,6 +375,201 @@ export function ForgeTab({
                 Math.max(0, (stats.skills[selectedSkill] ?? 1) - 1)
               ]
             }
+          </div>
+        )}
+      </section>
+
+      {/* Loadout Presets & Smart Recommended Builds Panel */}
+      <section className="guild-card rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#f5dfb2]">
+            <Bookmark className="w-3.5 h-3.5 text-[#f2c97d]" />
+            配装列表 & 一键推荐配装
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowLoadoutDrawer((v) => !v)}
+            className="px-2 py-0.5 rounded-lg bg-white/8 border border-white/12 text-[10px] font-bold text-[#e7decb] active:scale-95"
+          >
+            {showLoadoutDrawer
+              ? '收起面板 ▲'
+              : `展开 (${state.savedLoadouts?.length ?? 0}/8) ▼`}
+          </button>
+        </div>
+
+        {/* 1-Tap Smart Recommended Builds (always visible!) */}
+        <div className="mt-2 grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onApplyRecommended('target_dps')}
+            className="py-1.5 px-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[10px] font-bold text-amber-200 active:scale-95 transition"
+          >
+            ⚔ 针对目标最优
+          </button>
+          <button
+            type="button"
+            onClick={() => onApplyRecommended('survival')}
+            className="py-1.5 px-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-bold text-emerald-200 active:scale-95 transition"
+          >
+            🛡 防猫车高防
+          </button>
+          <button
+            type="button"
+            onClick={() => onApplyRecommended('gather')}
+            className="py-1.5 px-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-[10px] font-bold text-sky-200 active:scale-95 transition"
+          >
+            ⛏ 采集专精
+          </button>
+        </div>
+
+        {showLoadoutDrawer && (
+          <div className="mt-2.5 pt-2 border-t border-white/8 flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-black/40 border border-white/6">
+              <button
+                type="button"
+                onClick={() => setLoadoutTab('saved')}
+                className={`py-1 rounded-lg text-[10px] font-bold transition ${
+                  loadoutTab === 'saved'
+                    ? 'bg-[#d6a34a]/25 text-[#f6d99a]'
+                    : 'text-[#8e877a]'
+                }`}
+              >
+                我的配装 ({state.savedLoadouts?.length ?? 0}/8)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLoadoutTab('meta')}
+                className={`py-1 rounded-lg text-[10px] font-bold transition ${
+                  loadoutTab === 'meta'
+                    ? 'bg-[#d6a34a]/25 text-[#f6d99a]'
+                    : 'text-[#8e877a]'
+                }`}
+              >
+                毕业流派推荐 (4)
+              </button>
+            </div>
+
+            {loadoutTab === 'saved' ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={draftLoadoutName}
+                    onChange={(e) => setDraftLoadoutName(e.target.value)}
+                    placeholder={`方案名（如：雷属性打波衣）`}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-black/45 border border-white/12 text-[11px] text-[#f4ead6] focus:outline-none focus:border-[#f2c97d]"
+                  />
+                  <button
+                    type="button"
+                    disabled={(state.savedLoadouts?.length ?? 0) >= 8}
+                    onClick={() => {
+                      onSaveLoadout(draftLoadoutName || stats.archetype.name.slice(0, 12));
+                      setDraftLoadoutName('');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#b8822c] to-[#d6a34a] disabled:opacity-40 text-[#141008] text-[10px] font-extrabold flex items-center gap-1 shrink-0 active:scale-95"
+                  >
+                    <Save className="w-3 h-3" />
+                    保存当前
+                  </button>
+                </div>
+
+                {(state.savedLoadouts?.length ?? 0) === 0 ? (
+                  <div className="py-3 text-center text-[10px] text-[#8d867a]">
+                    尚未保存自定义配装。搭配好武器与5部位防具后点【保存当前】，日后一键切换！
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {state.savedLoadouts.map((lo) => {
+                      const loWeapon = WEAPONS[lo.weaponId];
+                      const loStats = computeHunterStats({
+                        ...state,
+                        equippedWeaponId: lo.weaponId,
+                        equippedArmor: lo.equippedArmor,
+                      });
+                      return (
+                        <div
+                          key={lo.id}
+                          className="p-2 rounded-xl bg-black/40 border border-white/8 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-[#f6ecd7] truncate">
+                              {lo.name}
+                            </div>
+                            <div className="text-[9px] text-[#9b9589] truncate tabular-nums">
+                              {loWeapon?.name ?? '武器'} · 防{loStats.defense} · {loStats.estimatedDps} DPS
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onApplyLoadout(lo.id)}
+                              className="px-2 py-1 rounded-lg bg-[#d6a34a]/22 border border-[#d6a34a]/50 text-[10px] font-bold text-[#f6d99a] active:scale-95"
+                            >
+                              穿戴
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onSaveLoadout(lo.name, lo.id)}
+                              title="用当前装备覆盖此方案"
+                              className="px-1.5 py-1 rounded-lg bg-white/8 text-[10px] text-[#cfc7b8] active:scale-95"
+                            >
+                              覆盖
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteLoadout(lo.id)}
+                              aria-label="删除配装"
+                              className="p-1 rounded-lg bg-rose-500/15 text-rose-300 active:scale-95"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {META_BUILD_TEMPLATES.map((tpl) => {
+                  const slotIds = Object.values(tpl.armor);
+                  const ownedCnt = slotIds.filter((id) => state.ownedArmorIds.includes(id)).length;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className="p-2 rounded-xl bg-black/40 border text-[10px]"
+                      style={{ borderColor: `${tpl.accentColor}40` }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-extrabold" style={{ color: tpl.accentColor }}>
+                              {tpl.name}
+                            </span>
+                            <span className="px-1 py-[1px] rounded bg-white/8 text-[9px] text-[#d6cebf]">
+                              {tpl.tag}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[9px] text-[#a8a194] leading-snug">
+                            {tpl.summary}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={ownedCnt === 0}
+                          onClick={() => onApplyMetaTemplate(tpl.id)}
+                          className="px-2 py-1 rounded-lg bg-[#d6a34a]/22 border border-[#d6a34a]/50 disabled:opacity-40 text-[10px] font-bold text-[#f6d99a] shrink-0 active:scale-95"
+                        >
+                          {ownedCnt > 0 ? `穿戴(${ownedCnt}/6)` : '未锻造'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </section>

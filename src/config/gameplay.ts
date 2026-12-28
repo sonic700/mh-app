@@ -29,7 +29,7 @@ export const SOS_ALLY_DURATION_MS = 28_000;
 export const SOS_COOLDOWN_MS = 35_000;
 
 export const POTION = { heal: .4, delay: 800, cooldown: { low: 2000, high: 3000, tempered: 3500 } };
-export const ATTACK_SCALE = { low: 1, lateLow: 1.15, high: 2, tempered: 2.35, apex: 2.2, final: 2.08 };
+export const ATTACK_SCALE = { low: 1, lateLow: 1.38, high: 2.2, tempered: 2.85, apex: 2.75, final: 2.65 };
 
 export const STAMINA = {
   max: 100, recovery: 12, roll: 20, chainRoll: 30, perfect: 10, guard: 15,

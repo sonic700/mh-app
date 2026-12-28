@@ -9,12 +9,16 @@ import { TopHud } from './components/TopHud';
 import { ZonesTab } from './components/ZonesTab';
 import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
+  applyEquipmentLoadout,
+  applyMetaBuildTemplate,
+  applyRecommendedLoadout,
   buyPotionPack,
   craftDecoration,
   craftOrEquipArmor,
   unequipArmorSlot,
   craftOrEquipWeapon,
   craftPotionsFromHerbs,
+  deleteEquipmentLoadout,
   dispatchGatherZone,
   dispatchTargetHunt,
   enhanceArmor,
@@ -22,20 +26,19 @@ import {
   exchangeSosFlare,
   fireSosFlare,
   manualUsePotion,
+  saveEquipmentLoadout,
   selectSupportNpc,
   sellMaterial,
   setEncounterPolicy,
+  setFinishPolicy,
   setHunterTactics,
   setHuntDifficulty,
   socketDecoration,
 } from './engine/actions';
 import {
-  attemptCapture,
   computeOfflineProgress,
   resolveRandomEventChoice,
   stepGameState,
-  triggerFinalStrike,
-  triggerPowerClash,
 } from './engine/simulation';
 import { computeHunterStats } from './engine/stats';
 import { clearGameState, importSaveCode, loadGameState, saveGameState } from './engine/storage';
@@ -261,38 +264,9 @@ export function App() {
               floatingDamages={floatingDamages}
               onSetTactics={(tactics) => setState(prev => setHunterTactics(prev, tactics))}
               onSetEncounterPolicy={(p) => setState((prev) => setEncounterPolicy(prev, p))}
+              onSetFinishPolicy={(p) => setState((prev) => setFinishPolicy(prev, p))}
               onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
               onUsePotion={() => setState((prev) => manualUsePotion(prev))}
-              onPowerClash={() =>
-                setState((prev) => {
-                  const res = triggerPowerClash(prev);
-                  if (res.floatingDamages.length > 0) {
-                    const now = Date.now();
-                    setFloatingDamages((cur) => [...cur.filter((d) => now - d.createdAt < 1250), ...res.floatingDamages].slice(-14));
-                  }
-                  return res.state;
-                })
-              }
-              onFinalStrike={() =>
-                setState((prev) => {
-                  const res = triggerFinalStrike(prev);
-                  if (res.floatingDamages.length > 0) {
-                    const now = Date.now();
-                    setFloatingDamages((cur) => [...cur.filter((d) => now - d.createdAt < 1250), ...res.floatingDamages].slice(-14));
-                  }
-                  return res.state;
-                })
-              }
-              onCapture={() =>
-                setState((prev) => {
-                  const res = attemptCapture(prev);
-                  if (res.floatingDamages.length > 0) {
-                    const now = Date.now();
-                    setFloatingDamages((cur) => [...cur.filter((d) => now - d.createdAt < 1250), ...res.floatingDamages].slice(-14));
-                  }
-                  return res.state;
-                })
-              }
               onDismissVictory={() => setState((prev) => ({ ...prev, lastVictory: null }))}
               onFireSos={() => setState((prev) => fireSosFlare(prev))}
               onToggleAutoSos={() =>
@@ -309,6 +283,7 @@ export function App() {
                 )
               }
               onOpenZonesTab={() => setActiveTab('zones')}
+              onOpenForgeTab={() => setActiveTab('forge')}
             />
           )}
 
@@ -340,6 +315,13 @@ export function App() {
               }
               onUnequip={(slot) => setState(prev => unequipArmorSlot(prev, slot))}
               onCraftOrEquipArmor={(aid) => setState((prev) => craftOrEquipArmor(prev, aid))}
+              onSaveLoadout={(name, overwriteId) =>
+                setState((prev) => saveEquipmentLoadout(prev, name, overwriteId))
+              }
+              onApplyLoadout={(id) => setState((prev) => applyEquipmentLoadout(prev, id))}
+              onDeleteLoadout={(id) => setState((prev) => deleteEquipmentLoadout(prev, id))}
+              onApplyRecommended={(mode) => setState((prev) => applyRecommendedLoadout(prev, mode))}
+              onApplyMetaTemplate={(tplId) => setState((prev) => applyMetaBuildTemplate(prev, tplId))}
             />
           )}
 

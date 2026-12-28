@@ -1,21 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { MONSTERS } from '../data/monsters';
 import {
+  applyEquipmentLoadout,
+  applyMetaBuildTemplate,
+  applyRecommendedLoadout,
   craftOrEquipArmor,
   craftOrEquipWeapon,
+  deleteEquipmentLoadout,
   dispatchTargetHunt,
   fireSosFlare,
+  saveEquipmentLoadout,
+  setFinishPolicy,
   setHuntDifficulty,
 } from './actions';
 import {
-  attemptCapture,
   computeOfflineProgress,
   stepGameState,
-  triggerFinalStrike,
-  triggerPowerClash,
 } from './simulation';
-import { calculateHunterHit, computeHunterStats } from './stats';
-import { createInitialGameState } from './storage';
+import { calculateHunterHit, calculateMonsterHit, computeHunterStats, recommendedDefense } from './stats';
+import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 
 describe('MH Wilds Datamined Idle Engine v2', () => {
   it('activates Gore 4pc Full-Crit archetype & Nu Udra Counterstrike/Resentment archetype across 5 armor slots', () => {
@@ -270,55 +273,132 @@ it('离线估算考虑装备不变时的药品供应和战术', () => {
   expect(supplied.carts / supplied.kills).toBeLessThanOrEqual(empty.carts / empty.kills);
 });
 
-it('三幕剧高潮战斗：开场咆哮、拼刀角力击倒、濒死骷髅绝命一击与捕获结算', () => {
-  let state = dispatchTargetHunt({ ...createInitialGameState(1000), hr: 8 }, 'rey_dau');
+it('纯挂机三幕剧高潮战斗：开场咆哮、自动角力压制、濒死自动绝命一击与自动捕获策略', () => {
+  const highDefBase = {
+    ...createInitialGameState(1000),
+    hr: 8,
+    equippedArmor: {
+      helm: 'arkveld_helm',
+      chest: 'arkveld_chest',
+      arms: 'arkveld_arms',
+      waist: 'arkveld_waist',
+      legs: 'arkveld_legs',
+      charm: 'charm_guard',
+    },
+    ownedArmorIds: ['arkveld_helm', 'arkveld_chest', 'arkveld_arms', 'arkveld_waist', 'arkveld_legs', 'charm_guard'],
+  };
+  let state = dispatchTargetHunt(highDefBase, 'rey_dau');
   for (let i = 0; i < 10 && state.phase !== 'combat'; i++) {
-    state = stepGameState(state, 400, () => 0.5, 1000 + i * 400).state;
+    state = stepGameState(state, 400, () => 0.2, 1000 + i * 400).state;
   }
   expect(state.phase).toBe('combat');
   // Tick 1 triggers Act 1 Opening Roar
-  state = stepGameState(state, 200, () => 0.5, 5000).state;
+  state = stepGameState(state, 200, () => 0.2, 5000).state;
   expect(state.combat?.roarDone).toBe(true);
   expect(state.logs.some((l) => l.text.includes('生态咆哮'))).toBe(true);
 
-  // Drop HP to 55% -> Act 2 Power Clash window opens
+  // Drop HP to 55% -> Act 2 Auto Power Clash resolves immediately without manual QTE!
   state.combat!.monsterHp = Math.round(state.combat!.monsterMaxHp * 0.55);
   state.combat!.bigAttackChargeMs = 2000;
-  state = stepGameState(state, 200, () => 0.5, 5200).state;
+  const clashTick = stepGameState(state, 200, () => 0.2, 5200);
+  state = clashTick.state;
   expect(state.combat?.actPhase).toBe('climax');
-  expect(state.combat?.clashWindowMs).toBeGreaterThan(0);
-
-  // Manual Power Clash -> knocks down 4.5s, cancels big attack, records clash win
-  const clashRes = triggerPowerClash(state, () => 0.5, 5400);
-  state = clashRes.state;
-  expect(clashRes.floatingDamages.length).toBe(1);
+  expect(state.combat?.clashTriggered).toBe(true);
   expect(state.combat?.clashesWon).toBe(1);
-  expect(state.combat?.downMs).toBeGreaterThanOrEqual(4500);
+  expect(state.combat?.downMs).toBeGreaterThanOrEqual(3800);
   expect(state.combat?.bigAttackChargeMs).toBe(0);
-  expect(state.combat?.clashWindowMs).toBe(0);
+  expect(clashTick.floatingDamages.some((d) => d.label?.includes('自动相杀'))).toBe(true);
 
-  // Drop HP to 18% -> Act 3 Dying Skull + Final Strike + Capture
+  // Drop HP to 18% (finishPolicy: 'slay') -> Act 3 Dying Skull + automatic Final Strike after ~800ms
   state.combat!.monsterHp = Math.round(state.combat!.monsterMaxHp * 0.18);
-  state = stepGameState(state, 200, () => 0.5, 5600).state;
-  expect(state.combat?.actPhase).toBe('dying');
-  expect(state.combat?.dyingAnnounced).toBe(true);
+  for (let i = 0; i < 5 && state.combat && !state.combat.finalStrikeUsed; i++) {
+    state = stepGameState(state, 250, () => 0.5, 5400 + i * 250).state;
+  }
+  expect(state.combat ? state.combat.finalStrikeUsed : state.totalKills === 1).toBe(true);
 
-  const hpBeforeFinal = state.combat!.monsterHp;
-  const finalRes = triggerFinalStrike(state, () => 0.5, 5800);
-  state = finalRes.state;
-  expect(finalRes.floatingDamages.length).toBe(1);
-  expect(state.combat ? state.combat.monsterHp < hpBeforeFinal : state.totalKills === 1).toBe(true);
-
-  // Test Capture on a fresh dying monster
-  let capState = dispatchTargetHunt({ ...createInitialGameState(1000), hr: 8 }, 'rey_dau');
+  // Test automatic Capture policy ('capture') on a fresh dying monster
+  let capState = setFinishPolicy(dispatchTargetHunt(highDefBase, 'rey_dau'), 'capture');
   for (let i = 0; i < 10 && capState.phase !== 'combat'; i++) {
     capState = stepGameState(capState, 400, () => 0.5, 1000 + i * 400).state;
   }
   capState.combat!.monsterHp = Math.round(capState.combat!.monsterMaxHp * 0.15);
-  const capRes = attemptCapture(capState, () => 0.5, 6000);
-  expect(capRes.state.totalKills).toBe(1);
-  expect(capRes.state.combat).toBeNull();
-  expect(capRes.state.lastVictory?.outcome).toBe('captured');
-  expect(capRes.state.lastVictory?.isNewRecord).toBe(true);
-  expect(capRes.state.lastVictory?.rewards.some((r) => r.includes('捕获追加'))).toBe(true);
+  for (let i = 0; i < 8 && capState.combat; i++) {
+    capState = stepGameState(capState, 250, () => 0.5, 6000 + i * 250).state;
+  }
+  expect(capState.totalKills).toBe(1);
+  expect(capState.combat).toBeNull();
+  expect(capState.lastVictory?.outcome).toBe('captured');
+  expect(capState.lastVictory?.isNewRecord).toBe(true);
+  expect(capState.lastVictory?.rewards.some((r) => r.includes('捕获追加'))).toBe(true);
+});
+
+it('越阶防御压制 + 自定义配装方案与智能推荐配装及存档持久化', () => {
+  const base = createInitialGameState(1000);
+  const weakStats = computeHunterStats(base);
+  const rey = MONSTERS.rey_dau;
+  expect(weakStats.defense).toBeLessThan(recommendedDefense(rey, 'high'));
+
+  const geared = {
+    ...base,
+    hr: 8,
+    ownedWeaponIds: ['hope_longsword', 'rey_dau_ls', 'arkveld_ls'],
+    ownedArmorIds: [
+      ...base.ownedArmorIds,
+      'arkveld_helm',
+      'arkveld_chest',
+      'arkveld_arms',
+      'arkveld_waist',
+      'arkveld_legs',
+      'charm_botanist',
+      'charm_guard',
+    ],
+    equippedArmor: {
+      helm: 'arkveld_helm',
+      chest: 'arkveld_chest',
+      arms: 'arkveld_arms',
+      waist: 'arkveld_waist',
+      legs: 'arkveld_legs',
+      charm: 'charm_guard',
+    },
+  };
+  const strongStats = computeHunterStats(geared);
+  const hitWeak = calculateMonsterHit(
+    weakStats,
+    rey,
+    { difficulty: 'high', enraged: false, tailSevered: false, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false },
+    () => 0.5
+  ).damage;
+  const hitStrong = calculateMonsterHit(
+    strongStats,
+    rey,
+    { difficulty: 'high', enraged: false, tailSevered: false, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false },
+    () => 0.5
+  ).damage;
+  expect(hitWeak).toBeGreaterThan(hitStrong * 2.2);
+
+  // Smart recommended builds & saved loadouts
+  let s = saveEquipmentLoadout(geared, '锁刃铁壁套');
+  expect(s.savedLoadouts).toHaveLength(1);
+  s = applyRecommendedLoadout(s, 'gather');
+  expect(s.equippedArmor.charm).toBe('charm_botanist');
+
+  s = applyRecommendedLoadout(s, 'survival');
+  expect(s.equippedArmor.charm).toBe('charm_guard');
+
+  s = applyMetaBuildTemplate(s, 'meta_arkveld_vamp');
+  expect(s.equippedArmor.chest).toBe('arkveld_chest');
+
+  const savedId = s.savedLoadouts[0].id;
+  s = applyEquipmentLoadout(s, savedId);
+  expect(s.equippedArmor.charm).toBe('charm_guard');
+
+  // Round-trip save export/import preserves savedLoadouts & finishPolicy
+  s = setFinishPolicy(s, 'capture');
+  const restored = importSaveCode(exportSaveCode(s))!;
+  expect(restored.finishPolicy).toBe('capture');
+  expect(restored.savedLoadouts).toHaveLength(1);
+  expect(restored.savedLoadouts[0].name).toBe('锁刃铁壁套');
+
+  s = deleteEquipmentLoadout(s, savedId);
+  expect(s.savedLoadouts).toHaveLength(0);
 });
