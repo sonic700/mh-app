@@ -91,10 +91,8 @@ export function ForgeTab({
   const [preview, setPreview] = useState<string | null>(null);
   const [series, setSeries] = useState('all');
   const highRankUnlocked = state.hr >= 4;
-  const [rankFilter, setRankFilter] = useState<GearRank>(() =>
-    state.hr >= 4 && state.difficulty !== 'low' ? 'high' : 'low'
-  );
-  const effectiveRank: GearRank = highRankUnlocked ? rankFilter : 'low';
+  const [manualRank, setManualRank] = useState<GearRank | null>(null);
+  const effectiveRank: GearRank = highRankUnlocked ? (manualRank ?? 'high') : 'low';
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [limit, setLimit] = useState(15);
   const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
@@ -645,7 +643,7 @@ export function ForgeTab({
                   type="button"
                   disabled={locked}
                   onClick={() => {
-                    setRankFilter(opt.id);
+                    setManualRank(opt.id);
                     setLimit(15);
                   }}
                   className={`py-1.5 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${

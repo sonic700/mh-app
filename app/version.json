@@ -1,9 +1,9 @@
 {
-    "versionCode":  14,
-    "versionName":  "1.6.2",
-    "apkFile":  "app/MHWildsIdle-v1.6.2.apk",
+    "versionCode":  15,
+    "versionName":  "1.6.3",
+    "apkFile":  "app/MHWildsIdle-v1.6.3.apk",
     "sizeBytes":  2945702,
-    "sha256":  "7c675fcb7842488a9956fe7c0a6fa7be5a0d0ecae40c1abd727a660589af68f0",
-    "updatedAt":  "2026-12-29T01:17:29+08:00",
-    "changelog":  "v1.6.2: 工坊阶位筛选移除「全阶位」，改为纯粹的「下位装备 / 上位装备 (α)」双切换；HR 4 未解锁上位前自动锁定并默认只展示下位装备，开荒更清爽。"
+    "sha256":  "e676c417f78432061e371f75d1310c7119097025c7868d64f1d6c440a0b299ef",
+    "updatedAt":  "2026-12-29T01:18:22+08:00",
+    "changelog":  "v1.6.3: HR 4 解锁上位后，工坊自动默认展示「上位装备 (α)」，仍可手动切回下位装备。"
 }
