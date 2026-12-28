@@ -344,6 +344,22 @@ export function resolveRandomEventChoice(
       break;
     }
 
+    case 'wyveria_dragontorch_pulse': {
+      if (choiceIndex === 0) {
+        next.materials = addMaterial(next.materials, 'wyvern_milk_crystal', 2);
+        next.materials = addMaterial(next.materials, 'ancient_wyvern_coin', 2);
+        next.logs = pushLog(next.logs, 'event', `${prefix}采集到 龙乳结晶×2、古龙人硬币×2！`, now);
+      } else {
+        const exp = 190 + state.hr * 28;
+        next.guildPoints += 95;
+        const hrRes = awardHrExp(next.hr, next.hrExp, exp, next.logs, now);
+        next.hr = hrRes.hr;
+        next.hrExp = hrRes.hrExp;
+        next.logs = pushLog(hrRes.logs, 'event', `${prefix}上报龙灯共振数据：HR经验+${exp}、调查点数+95！`, now);
+      }
+      break;
+    }
+
     case 'falling_boulder_ambush': {
       const weather = next.weatherByZone[evt.zoneId];
       const monster = pickZoneMonster(evt.zoneId, weather, next.hr, rng);
@@ -715,11 +731,17 @@ export function stepGameState(
       combat.weaponStage = combat.weaponGauge = combat.weaponSpecialBuffMs = 0;
     }
     const intent = intentFor(tactics, monster, combat, state.hunterHp / stats.maxHp);
-    const mightMs = stats.activeSetBonuses.some(s => s.id === 'doshaguma_might' && s.pieces >= 4) ? 25_000 : 20_000;
-    const poison = stats.activeSetBonuses.find(s => s.id === 'rompopolo');
-    if (poison && combat.venomMs) {
+    const mightMs = stats.activeSetBonuses.some(s => (s.id === 'doshaguma_might' || s.id === 'guardian_doshaguma') && s.pieces >= 4) ? 25_000 : 20_000;
+    const dotRate = stats.activeSetBonuses.reduce((maxRate, s) => {
+      if (s.id === 'rompopolo') return Math.max(maxRate, s.pieces >= 4 ? 0.08 : 0.04);
+      if (s.id === 'rathian') return Math.max(maxRate, s.pieces >= 4 ? 0.09 : 0.05);
+      if (s.id === 'rathalos' && s.pieces >= 4) return Math.max(maxRate, 0.06);
+      if (s.id === 'guardian_rathalos' && s.pieces >= 4) return Math.max(maxRate, 0.07);
+      return maxRate;
+    }, 0);
+    if (dotRate > 0 && combat.venomMs) {
       const tick = Math.min(deltaMs, combat.venomMs);
-      combat.monsterHp = Math.max(0, combat.monsterHp - factor * stats.trueRaw * (poison.pieces >= 4 ? .08 : .04) * tick / 1000);
+      combat.monsterHp = Math.max(0, combat.monsterHp - factor * stats.trueRaw * dotRate * tick / 1000);
       combat.venomMs -= tick;
     }
     if (hasGore !== (combat.frenzyStage !== 'none')) {
@@ -778,7 +800,7 @@ export function stepGameState(
       const { motion: weaponMotionMult, element: weaponElemMult, tag: extraTag, shell,
         part: bonusPartMult, ko: bonusKoMult, special: isSignatureHeavy } = cycle;
       let nextInterval = Math.round(stats.attackIntervalMs * cycle.delay);
-      if (poison) combat.venomMs = 4000;
+      if (dotRate > 0) combat.venomMs = 4000;
       const target = choosePart(tactics, monster, weapon, combat, intent, rng);
       combat.lastTarget = target;
       const zone = target === 'weak' ? 1 : monsterParts(monster).zones[target];
@@ -854,7 +876,7 @@ export function stepGameState(
           combat.koProgress = 0;
           combat.stunRemainingMs = 3500;
           combat.bigAttackChargeMs = 0; // interrupt tempered ultimate!
-          if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
+          if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might' || s.id === 'guardian_doshaguma')) {
             combat.doshagumaMightRemainingMs = mightMs;
           }
           state.logs = pushLog(
@@ -896,19 +918,28 @@ export function stepGameState(
       }
       combat.woundProgress += woundAdd;
 
-      // 锁刃龙之饥饿 (加速再生) — Accumulate attack time.
-      const arkSet = stats.activeSetBonuses.find((s) => s.id === 'arkveld_hunger');
-      combat.regenMs = arkSet ? (combat.regenMs ?? 0) + nextInterval : 0;
-      if (arkSet && combat.regenMs >= 6000) {
+      // 锁刃龙之饥饿 / 护锁刃龙之命脉 / 白炽龙之脉动 (加速再生 / 超恢复力) — Accumulate attack time.
+      const regenSet = stats.activeSetBonuses.reduce<{ pct: number; label: string } | null>((best, s) => {
+        const entry =
+          s.id === 'zoh_shia'
+            ? { pct: s.pieces >= 4 ? 0.15 : 0.08, label: '超恢复力' }
+            : s.id === 'guardian_arkveld'
+              ? { pct: s.pieces >= 4 ? 0.14 : 0.07, label: '护龙再生' }
+              : s.id === 'arkveld_hunger'
+                ? { pct: s.pieces >= 4 ? 0.13 : 0.06, label: '加速再生' }
+                : null;
+        return entry && (!best || entry.pct > best.pct) ? entry : best;
+      }, null);
+      combat.regenMs = regenSet ? (combat.regenMs ?? 0) + nextInterval : 0;
+      if (regenSet && combat.regenMs >= 6000) {
         combat.regenMs -= 6000;
-        const regenPct = arkSet.pieces >= 4 ? 0.13 : 0.06;
-        const healAmt = Math.round(stats.maxHp * regenPct);
+        const healAmt = Math.round(stats.maxHp * regenSet.pct);
         state.hunterHp = Math.min(stats.maxHp, state.hunterHp + healAmt);
         floatingDamages.push({
           id: makeId('arkheal'),
           value: `+${healAmt}`,
           isHeal: true,
-          label: '加速再生',
+          label: regenSet.label,
           xPct: 30,
           createdAt: now,
         });
@@ -1263,7 +1294,7 @@ export function stepGameState(
             state.hunterHp = Math.max(0, state.hunterHp - incoming.damage);
             combat.hunterRedHp = Math.min(stats.maxHp * 0.55, combat.hunterRedHp + incoming.damage * 0.55);
             if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
-            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
+            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might' || s.id === 'guardian_doshaguma')) {
               combat.doshagumaMightRemainingMs = mightMs;
             }
             floatingDamages.push({
@@ -1413,7 +1444,7 @@ export function stepGameState(
             state.hunterHp = Math.max(0, state.hunterHp - reduced);
             combat.hunterRedHp = Math.min(stats.maxHp * 0.5, combat.hunterRedHp + reduced * 0.65);
             if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
-            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
+            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might' || s.id === 'guardian_doshaguma')) {
               combat.doshagumaMightRemainingMs = mightMs;
             }
             const offsetHit = calculateHunterHit(
@@ -1484,7 +1515,7 @@ export function stepGameState(
             if ((stats.skills.counterstrike ?? 0) > 0) {
               combat.counterstrikeRemainingMs = 35_000;
             }
-            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
+            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might' || s.id === 'guardian_doshaguma')) {
               combat.doshagumaMightRemainingMs = mightMs;
             }
 

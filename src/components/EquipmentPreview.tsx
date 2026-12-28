@@ -3,10 +3,19 @@ import { X, Check } from 'lucide-react';
 import type { GameState, HunterDerivedStats } from '../types/game';
 import { ARMORS, WEAPONS } from '../data/equipment';
 import { SET_BONUSES, SKILLS } from '../data/skills';
+import { ARMOR_MODEL_META, hasPortrait } from '../data/visuals';
 import { canAfford } from '../engine/actions';
 import { computeHunterStats } from '../engine/stats';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { HunterModel } from './sprites/HunterModel';
+
+const RES_LABELS = [
+  ['fire', '火'],
+  ['water', '水'],
+  ['thunder', '雷'],
+  ['ice', '冰'],
+  ['dragon', '龙'],
+] as const;
 
 interface Props {
   state: GameState;
@@ -33,6 +42,8 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
   const locked = state.hr < item.unlockHr;
   const disabled = locked || (!owned && !canAfford(state, item.craftCost)) || equipped;
   const bonus = armor?.setBonusId && SET_BONUSES[armor.setBonusId];
+  const previewSetKey = armor?.setKey ?? WEAPONS[id].series;
+  const modelMeta = hasPortrait(previewSetKey) ? ARMOR_MODEL_META[previewSetKey] : null;
   const metrics = [ ['参考 DPS', 'estimatedDps'], ['攻击', 'trueRaw'], ['防御', 'defense'],
     ['体力', 'maxHp'], ['弱点会心 %', 'weaknessAffinity'], ['属性值', 'elementValue'] ] as const;
   return <dialog ref={dialog} onCancel={onClose} aria-label="装备试穿" className="fitting-room">
@@ -41,8 +52,23 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
       <button aria-label="取消试穿" className="p-2" onClick={onClose}><X size={18}/></button>
     </div>
     <div className="h-[min(39dvh,330px)] overflow-hidden rounded-lg">
-      <HunterModel loadout={currentLoadout(next)} previewSet={armor?.setKey ?? WEAPONS[id].series} />
+      <HunterModel loadout={currentLoadout(next)} previewSet={previewSetKey} />
     </div>
+    {modelMeta && <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-black/40 border border-[#d6a34a]/25 text-[11px] leading-snug">
+      <span className="font-bold text-[#f4d189]">荒野外观复刻 · {modelMeta.motif}：</span>
+      <span className="text-stone-300">{modelMeta.modelNotes}</span>
+    </div>}
+    {armor && Object.keys(armor.elementRes).length > 0 && <div className="mt-2 grid grid-cols-5 gap-1 text-center text-[10px] tabular-nums">
+      {RES_LABELS.map(([k, label]) => {
+        const val = armor.elementRes[k] ?? 0;
+        return <div key={k} className="rounded bg-black/35 py-1 border border-white/6">
+          <div className="text-[#9b9589]">{label}耐</div>
+          <div className={`font-bold ${val > 0 ? 'text-emerald-300' : val < 0 ? 'text-rose-300' : 'text-stone-400'}`}>
+            {val > 0 ? `+${val}` : val}
+          </div>
+        </div>;
+      })}
+    </div>}
     <div className="grid grid-cols-3 gap-2 my-3 text-xs tabular-nums">
       {metrics.map(([label,key]) => <div key={key}>
         <div className="text-[#aba59c] text-[10px]">{label}</div>

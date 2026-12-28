@@ -37,6 +37,21 @@ const styles: Record<string, [string, string, string, string]> = {
   gore: ['#33234e','#9467cb','#ed91ff','M-15 4L-25 -31L-10 -16L-14 -29L0 -10L14 -29L10 -16L25 -31L15 4L0 10Z'],
   jin_dahaad: ['#31536f','#c6e7fc','#76fafa','M-16 2L-22 -20L-10 -14L0 -32L10 -14L22 -20L16 2L0 10Z'],
   arkveld: ['#635d73','#f1ebdf','#70ebed','M0 8L-18 1L-30 -29L-13 -12L-7 -23L0 -13L7 -23L13 -12L30 -29L18 1Z'],
+  congalala: ['#8c4362','#f69ec2','#84d96a','M-15 2L-20 -14L-7 -8L0 -24L7 -8L20 -14L15 2L0 7Z'],
+  gypceros: ['#4c576e','#9aa9c4','#ffbe3d','M-14 1L-11 -10L0 -28L11 -10L14 1L0 7Z'],
+  yian_kut_ku: ['#a64430','#ff8d63','#ffd95e','M-16 2L-27 -18L-9 -8L0 -17L9 -8L27 -18L16 2L0 7Z'],
+  rathian: ['#2f6b43','#7fd68b','#e6c360','M-15 2L-22 -16L-8 -11L0 -25L8 -11L22 -16L15 2L0 8Z'],
+  nerscylla: ['#5c4c73','#f2eef7','#b97aff','M-16 2L-24 -22L-9 -12L0 -28L9 -12L24 -22L16 2L0 9Z'],
+  rathalos: ['#942622','#f25c4b','#ffcb5c','M0 8L-17 1L-29 -24L-11 -11L0 -27L11 -11L29 -24L17 1Z'],
+  gravios: ['#68635c','#d4ccc0','#ff7c3b','M-18 2L-19 -14L-8 -18L0 -12L8 -18L19 -14L18 2L0 8Z'],
+  blangonga: ['#5e6d7d','#f5f8fc','#e05c5c','M-16 2L-23 -19L-10 -9L0 -23L10 -9L23 -19L16 2L0 8Z'],
+  guardian_doshaguma: ['#5d6278','#e4e8f5','#70e6ff','M-15 2L-24 -21L-9 -8L0 -18L9 -8L24 -21L15 2L0 8Z'],
+  guardian_rathalos: ['#6b5d69','#f7f4f8','#6ee7ff','M0 8L-17 1L-29 -25L-11 -11L0 -27L11 -11L29 -25L17 1Z'],
+  guardian_ebony_odogaron: ['#2b1e33','#a83a6c','#ff47c2','M-15 3L-26 -26L-9 -13L0 -22L9 -13L26 -26L15 3L0 9Z'],
+  guardian_fulgur_anjanath: ['#3d4c6e','#d2e4fa','#4de1ff','M-16 2L-24 -22L-8 -10L0 -30L8 -10L24 -22L16 2L0 8Z'],
+  xu_wu: ['#242f57','#7a8ec7','#f2c15a','M-15 3Q-26 -14 -12 -20L0 -28L12 -20Q26 -14 15 3L0 9Z'],
+  guardian_arkveld: ['#556580','#edf6ff','#80f3ff','M0 8L-18 1L-31 -30L-13 -12L-7 -24L0 -14L7 -24L13 -12L31 -30L18 1Z'],
+  zoh_shia: ['#4c3c6b','#fff9f0','#f7d26a','M0 9L-20 1L-33 -31L-14 -13L-7 -27L0 -35L7 -27L14 -13L33 -31L20 1Z'],
 };
 export const FINISHES: Record<string, Finish> = Object.fromEntries(Object.entries(styles).map(
   ([key, [base, light, trim, crest]]) => [key, { base, light, trim, crest }]

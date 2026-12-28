@@ -48,6 +48,13 @@ const ZONE_PALETTE = {
     ground: '#131e2c',
     accent: '#66b9f0',
   },
+  ruins_of_wyveria: {
+    skyTop: '#181426',
+    skyBottom: '#2d2247',
+    hillFar: '#403263',
+    ground: '#171321',
+    accent: '#b794f4',
+  },
 };
 
 export function BattleStage({ state, floatingDamages }: BattleStageProps) {
@@ -199,6 +206,13 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
             fill={pal.hillFar}
             opacity="0.72"
           />
+        )}
+        {state.activeZoneId === 'ruins_of_wyveria' && (
+          <g fill={pal.hillFar} opacity="0.74">
+            <path d="M0 132 L28 132 L34 62 L58 62 L64 132 L110 132 L122 42 L152 42 L164 132 L245 132 L258 50 L292 50 L305 132 L344 132 L354 74 L382 74 L392 132 L400 132 L400 184 L0 184 Z" />
+            <circle cx="137" cy="48" r="7" fill="#d6bcfa" opacity="0.55" />
+            <circle cx="275" cy="56" r="6" fill="#90cdf4" opacity="0.5" />
+          </g>
         )}
         <rect x="0" y="140" width="400" height="44" fill={pal.ground} />
         <line x1="0" y1="140" x2="400" y2="140" stroke={pal.accent} strokeOpacity="0.28" strokeWidth="1" />

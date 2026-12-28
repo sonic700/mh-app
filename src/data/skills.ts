@@ -294,6 +294,66 @@ export const SET_BONUSES: Record<SetBonusId, SetBonusDefinition> = {
     twoPieceDesc: '【2件】受击或打晕怪物后 20s 内基础攻击 +12',
     fourPieceDesc: '【4件】受击或打晕怪物后 25s 内基础攻击 +24 且气绝效率 +25%',
   },
+  congalala: {
+    id: 'congalala', name: '桃毛兽王之野性', setName: '桃毛兽王α',
+    twoPieceDesc: '【2件】体力上限 +16', fourPieceDesc: '【4件】基础攻击 +6%',
+  },
+  gypceros: {
+    id: 'gypceros', name: '毒怪鸟之韧皮', setName: '毒怪鸟α',
+    twoPieceDesc: '【2件】防御 +20', fourPieceDesc: '【4件】受到伤害减少 8%',
+  },
+  yian_kut_ku: {
+    id: 'yian_kut_ku', name: '大怪鸟之炽羽', setName: '大怪鸟α',
+    twoPieceDesc: '【2件】火属性值 +16%', fourPieceDesc: '【4件】基础会心率 +8%',
+  },
+  rathian: {
+    id: 'rathian', name: '雌火龙之毒棘', setName: '雌火龙α',
+    twoPieceDesc: '【2件】命中施毒 4 秒，每秒造成基础攻 5% 的伤害', fourPieceDesc: '【4件】体力上限 +24，且毒伤提升至每秒基础攻 9%',
+  },
+  nerscylla: {
+    id: 'nerscylla', name: '影蜘蛛之冷螯', setName: '影蜘蛛α',
+    twoPieceDesc: '【2件】基础会心率 +8%', fourPieceDesc: '【4件】部位破坏积蓄 +25%',
+  },
+  rathalos: {
+    id: 'rathalos', name: '火龙之力', setName: '雄火龙α',
+    twoPieceDesc: '【2件】火属性值 +22%，基础会心 +5%', fourPieceDesc: '【4件】基础攻击 +7%，命中附带灼烧（每秒 6% 基础攻）',
+  },
+  gravios: {
+    id: 'gravios', name: '铠龙之壁垒', setName: '铠龙α',
+    twoPieceDesc: '【2件】防御 +40', fourPieceDesc: '【4件】受到伤害减少 14%',
+  },
+  blangonga: {
+    id: 'blangonga', name: '雪狮子王之斗魂', setName: '雪狮子王α',
+    twoPieceDesc: '【2件】基础攻击 +6%', fourPieceDesc: '【4件】冰属性值 +24%，基础会心 +8%',
+  },
+  guardian_doshaguma: {
+    id: 'guardian_doshaguma', name: '护辟兽之力', setName: '护辟兽α',
+    twoPieceDesc: '【2件】受击或打晕后 20s 内基础攻击 +14', fourPieceDesc: '【4件】防御 +28，受击或打晕后 25s 基础攻 +24',
+  },
+  guardian_rathalos: {
+    id: 'guardian_rathalos', name: '护火龙之灼翼', setName: '护火龙α',
+    twoPieceDesc: '【2件】火属性值 +24%，基础会心 +6%', fourPieceDesc: '【4件】基础攻击 +8%，命中附带苍炎灼伤（每秒 7% 基础攻）',
+  },
+  guardian_ebony_odogaron: {
+    id: 'guardian_ebony_odogaron', name: '护凶爪龙之力', setName: '护凶爪龙α',
+    twoPieceDesc: '【2件】龙属性值 +20%，基础会心 +6%', fourPieceDesc: '【4件】攻击间隔缩短 5%，连击期间物理伤害 +12%',
+  },
+  guardian_fulgur_anjanath: {
+    id: 'guardian_fulgur_anjanath', name: '护雷颚龙之力', setName: '护雷颚龙α',
+    twoPieceDesc: '【2件】雷属性值 +22%，取消精神抖擞的耐力惩罚', fourPieceDesc: '【4件】基础会心 +10%，雷属性武器基础攻 +8%',
+  },
+  xu_wu: {
+    id: 'xu_wu', name: '暗器蛸之力', setName: '暗器蛸α',
+    twoPieceDesc: '【2件】基础会心 +8%，攻击间隔缩短 4%', fourPieceDesc: '【4件】基础攻击 +10%，部位破坏积蓄 +25%',
+  },
+  guardian_arkveld: {
+    id: 'guardian_arkveld', name: '护锁刃龙之命脉', setName: '护锁刃龙α',
+    twoPieceDesc: '【2件】护龙再生 I：持续命中每 6 秒恢复 7% 最大体力', fourPieceDesc: '【4件】护龙再生 II：每 6 秒恢复 14% 体力且基础攻 +6%',
+  },
+  zoh_shia: {
+    id: 'zoh_shia', name: '白炽龙之脉动', setName: '白炽龙α',
+    twoPieceDesc: '【2件】超恢复力 I：每 6 秒恢复 8% 最大体力，防御 +25', fourPieceDesc: '【4件】超恢复力 II：每 6 秒恢复 15% 体力，全属性 +18% 且受击减伤 10%',
+  },
 };
 
 export const SKILL_LIST: SkillDefinition[] = Object.values(SKILLS);

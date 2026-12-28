@@ -77,8 +77,19 @@ export const RANDOM_EVENT_TEMPLATES: RandomEventTemplate[] = [
     ],
   },
   {
+    id: 'wyveria_dragontorch_pulse',
+    zones: ['ruins_of_wyveria'],
+    title: '龙都龙乳结晶脉脉冲',
+    description: '锡尔德村长指出前方龙灯导管发生共鸣，苍白龙乳凝结出高纯度晶簇，但也吸引了附近护龙的注意！',
+    autoChoiceIndex: 0,
+    choices: [
+      { id: 'collect_milk', label: '稳健采集龙乳结晶与硬币', hint: '龙乳结晶 +2、古龙人硬币 +2' },
+      { id: 'study_torch', label: '记录龙灯共振数据上报', hint: '大量 HR 经验与公会点数 +95' },
+    ],
+  },
+  {
     id: 'falling_boulder_ambush',
-    zones: ['windward_plains', 'scarlet_forest', 'oilwell_basin', 'iceshard_cliffs'],
+    zones: ['windward_plains', 'scarlet_forest', 'oilwell_basin', 'iceshard_cliffs', 'ruins_of_wyveria'],
     title: '地形落石伏击良机',
     description: '随从艾露猫发现高处有一块摇摇欲坠的巨岩，下方正好有大型怪物在巡逻！',
     autoChoiceIndex: 1,
@@ -89,7 +100,7 @@ export const RANDOM_EVENT_TEMPLATES: RandomEventTemplate[] = [
   },
   {
     id: 'palico_plunder',
-    zones: ['windward_plains', 'scarlet_forest', 'oilwell_basin', 'iceshard_cliffs'],
+    zones: ['windward_plains', 'scarlet_forest', 'oilwell_basin', 'iceshard_cliffs', 'ruins_of_wyveria'],
     title: '艾露猫的意外发现',
     description: '你的随从艾露猫举着掠夺刀兴奋跑回营地，它顺手摸到了不少发光的好东西！',
     autoChoiceIndex: 0,
@@ -100,7 +111,7 @@ export const RANDOM_EVENT_TEMPLATES: RandomEventTemplate[] = [
   },
   {
     id: 'npc_sparring',
-    zones: ['windward_plains', 'scarlet_forest', 'oilwell_basin', 'iceshard_cliffs'],
+    zones: ['windward_plains', 'scarlet_forest', 'oilwell_basin', 'iceshard_cliffs', 'ruins_of_wyveria'],
     title: '同行支援猎人战术复盘',
     description: '趁着气候平稳的间隙，同行的支援猎人邀请你一起复盘刚才的伤口集中连携。',
     autoChoiceIndex: 0,

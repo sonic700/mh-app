@@ -38,6 +38,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
       scarlet_forest: 'fallow',
       oilwell_basin: 'plenty',
       iceshard_cliffs: 'fallow',
+      ruins_of_wyveria: 'fallow',
     },
     weatherTimerMs: WEATHER_DURATION_MS,
 

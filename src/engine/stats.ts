@@ -508,7 +508,13 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     .map(([id, pieces]) => ({ id, pieces }));
 
   const has = (id: SetBonusId, min = 2) => (setPieceCounts[id] ?? 0) >= min;
-  defense += (has('chatacabra') ? 18 : 0) + (has('jin_dahaad') ? 35 : 0);
+  defense +=
+    (has('chatacabra') ? 18 : 0) +
+    (has('gypceros') ? 20 : 0) +
+    (has('jin_dahaad') ? 35 : 0) +
+    (has('gravios') ? 40 : 0) +
+    (has('guardian_doshaguma', 4) ? 28 : 0) +
+    (has('zoh_shia') ? 25 : 0);
   const hasRey2 = activeSetBonuses.some((s) => s.id === 'rey_dau_voltage' && s.pieces >= 2);
 
   // Skill levels
@@ -532,7 +538,15 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   const pctAtk = [0, 0, 0, 0, 0.02, 0.04][atkLv] ?? 0;
   const npcAtkBonus = ((npc.atkBonusPct ?? 0) + Math.min(10, (npcLv - 1) * 1.1)) / 100;
   const enhanceMult = 1 + enhanceLv * 0.035;
-  const fireBonus = weapon.element === 'fire' && has('quematrice', 4) ? 0.08 : 0;
+  const fireBonus =
+    (weapon.element === 'fire' && has('quematrice', 4) ? 0.08 : 0) +
+    (weapon.element === 'thunder' && has('guardian_fulgur_anjanath', 4) ? 0.08 : 0) +
+    (has('congalala', 4) ? 0.06 : 0) +
+    (has('blangonga') ? 0.06 : 0) +
+    (has('rathalos', 4) ? 0.07 : 0) +
+    (has('guardian_rathalos', 4) ? 0.08 : 0) +
+    (has('xu_wu', 4) ? 0.1 : 0) +
+    (has('guardian_arkveld', 4) ? 0.06 : 0);
 
   const trueRaw = Math.round((weapon.trueRaw * enhanceMult + flatAtk + state.hr * 1.4) * (1 + pctAtk + npcAtkBonus + fireBonus));
 
@@ -540,8 +554,17 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   const sharpnessElemMult = SHARPNESS_ELEM_MULT[weapon.sharpness];
 
   // Element
-  const setElement = (weapon.element === 'fire' && has('quematrice')) || (weapon.element === 'water' && has('balahara'))
-    ? .18 : weapon.element === 'ice' && has('jin_dahaad', 4) ? .25 : 0;
+  const setElement =
+    (weapon.element === 'fire' && has('quematrice') ? 0.18 : 0) +
+    (weapon.element === 'fire' && has('yian_kut_ku') ? 0.16 : 0) +
+    (weapon.element === 'fire' && has('rathalos') ? 0.22 : 0) +
+    (weapon.element === 'fire' && has('guardian_rathalos') ? 0.24 : 0) +
+    (weapon.element === 'water' && has('balahara') ? 0.18 : 0) +
+    (weapon.element === 'thunder' && has('guardian_fulgur_anjanath') ? 0.22 : 0) +
+    (weapon.element === 'ice' && has('jin_dahaad', 4) ? 0.25 : 0) +
+    (weapon.element === 'ice' && has('blangonga', 4) ? 0.24 : 0) +
+    (weapon.element === 'dragon' && has('guardian_ebony_odogaron') ? 0.2 : 0) +
+    (weapon.element !== 'none' && has('zoh_shia', 4) ? 0.18 : 0);
   const elemPct = setElement + ([0, 0.1, 0.2, 0.3][elemLv] ?? 0) + (hasRey2 ? 0.14 : 0);
   const elemFlat = [0, 0, 20, 40][elemLv] ?? 0;
   const elementValue =
@@ -549,14 +572,26 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
       ? 0
       : Math.round((weapon.elementValue * (1 + enhanceLv * 0.05) + elemFlat) * (1 + elemPct));
 
-  // Affinity (Base + Crit Eye + Max Might [50% uptime on stamina-heavy Dual Blades!] + NPC + Rey2)
+  // Affinity (Base + Crit Eye + Max Might [50% uptime on stamina-heavy Dual Blades!] + NPC + Set Bonuses)
   const critEyeBonus = [0, 4, 8, 12, 16, 20][critEyeLv] ?? 0;
   const maxMightRaw = [0, 10, 20, 30][mmLv] ?? 0;
-  const maxMightBonus = WEAPON_MECHANICS[weapon.type].staminaHeavy && !has('balahara', 4)
+  const maxMightBonus = WEAPON_MECHANICS[weapon.type].staminaHeavy && !has('balahara', 4) && !has('guardian_fulgur_anjanath')
     ? Math.round(maxMightRaw * 0.5)
     : maxMightRaw;
   const npcAffBonus = npc.affinityBonusPct ?? 0;
-  const affinity = Math.min(100, weapon.affinity + critEyeBonus + maxMightBonus + npcAffBonus + (has('lala_barina') ? 6 : 0) + (has('balahara', 4) ? 6 : 0) + (hasRey2 ? 6 : 0));
+  const setAffBonus =
+    (has('lala_barina') ? 6 : 0) +
+    (has('balahara', 4) ? 6 : 0) +
+    (hasRey2 ? 6 : 0) +
+    (has('yian_kut_ku', 4) ? 8 : 0) +
+    (has('nerscylla') ? 8 : 0) +
+    (has('rathalos') ? 5 : 0) +
+    (has('guardian_rathalos') ? 6 : 0) +
+    (has('blangonga', 4) ? 8 : 0) +
+    (has('guardian_ebony_odogaron') ? 6 : 0) +
+    (has('guardian_fulgur_anjanath', 4) ? 10 : 0) +
+    (has('xu_wu') ? 8 : 0);
+  const affinity = Math.min(100, weapon.affinity + critEyeBonus + maxMightBonus + npcAffBonus + setAffBonus);
 
   // Datamined 5-level Weakness Exploit (weakspot +5..30%, wound extra +3..20%)
   const wexWeak = [0, 5, 10, 15, 20, 30][wexLv] ?? 0;
@@ -577,14 +612,30 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   }
 
   const hpBonus = [0, 25, 50, 85][hpLv] ?? 0;
-  const maxHp = 100 + (state.hr - 1) * 5 + hpBonus + (has('chatacabra', 4) ? 20 : 0) + (has('uth_duna') ? 18 : 0);
+  const maxHp =
+    100 +
+    (state.hr - 1) * 5 +
+    hpBonus +
+    (has('chatacabra', 4) ? 20 : 0) +
+    (has('uth_duna') ? 18 : 0) +
+    (has('congalala') ? 16 : 0) +
+    (has('rathian', 4) ? 24 : 0);
 
-  const speedReduction = ([0, 0.04, 0.08, 0.12][focusLv] ?? 0) + (has('hirabami') ? .05 : 0);
+  const speedReduction =
+    ([0, 0.04, 0.08, 0.12][focusLv] ?? 0) +
+    (has('hirabami') ? 0.05 : 0) +
+    (has('guardian_ebony_odogaron', 4) ? 0.05 : 0) +
+    (has('xu_wu') ? 0.04 : 0);
   const attackIntervalMs = Math.max(540, Math.round(weapon.attackIntervalMs * (1 - speedReduction)));
   const woundGainMult = 1 + ([0, 0.15, 0.3, 0.45][focusLv] ?? 0);
 
   const partBreakMult =
-    1 + (has('ajarakan') ? .2 : 0) + ([0, 0.1, 0.2, 0.3][pbLv] ?? 0) + (npc.partBreakBonusPct ?? 0) / 100;
+    1 +
+    (has('ajarakan') ? 0.2 : 0) +
+    (has('nerscylla', 4) ? 0.25 : 0) +
+    (has('xu_wu', 4) ? 0.25 : 0) +
+    ([0, 0.1, 0.2, 0.3][pbLv] ?? 0) +
+    (npc.partBreakBonusPct ?? 0) / 100;
 
   const divineBlessingChance = [0, 0.25, 0.3, 0.35][dbLv] ?? 0;
   const divineBlessingReduction = [0, 0.25, 0.38, 0.5][dbLv] ?? 0;
@@ -682,6 +733,7 @@ export function calculateHunterHit(
   const interval = (options.intervalMs ?? stats.attackIntervalMs) / 1000;
   if (combat.partBroken && stats.activeSetBonuses.some(s => s.id === 'ajarakan' && s.pieces >= 4)) pctRawMult *= 1.15;
   if (combat.burstRemainingMs && stats.activeSetBonuses.some(s => s.id === 'lala_barina' && s.pieces >= 4)) pctRawMult *= 1.09;
+  if (combat.burstRemainingMs && stats.activeSetBonuses.some(s => s.id === 'guardian_ebony_odogaron' && s.pieces >= 4)) pctRawMult *= 1.12;
 
   // 1. 黑蚀龙之力 (Frenzy) + 无我境界 (Antivirus)
   const goreSet = stats.activeSetBonuses.find((s) => s.id === 'gore_eclipse');
@@ -735,11 +787,11 @@ export function calculateHunterHit(
     activeSynergies.push('连击');
   }
 
-  // 6. 辟兽之力
-  const doshaSet = stats.activeSetBonuses.find((s) => s.id === 'doshaguma_might');
+  // 6. 辟兽之力 / 护辟兽之力
+  const doshaSet = stats.activeSetBonuses.find((s) => s.id === 'doshaguma_might' || s.id === 'guardian_doshaguma');
   if (doshaSet && (combat.doshagumaMightRemainingMs ?? 0) > 0) {
-    bonusRaw += doshaSet.pieces >= 4 ? 24 : 12;
-    activeSynergies.push('辟兽之力');
+    bonusRaw += doshaSet.pieces >= 4 ? 24 : doshaSet.id === 'guardian_doshaguma' ? 14 : 12;
+    activeSynergies.push(doshaSet.id === 'guardian_doshaguma' ? '护辟兽之力' : '辟兽之力');
   }
 
   // 7. NPC Melody/Powder Buffs
@@ -834,7 +886,13 @@ export function calculateMonsterHit(
       : 1.0;
 
   const armorMult = stats.activeSetBonuses.reduce((mult, s) => s.pieces < 4 ? mult :
-    mult * (s.id === 'uth_duna' ? .88 : s.id === 'jin_dahaad' ? .92 : 1), 1);
+    mult * (
+      s.id === 'uth_duna' ? 0.88 :
+      s.id === 'jin_dahaad' ? 0.92 :
+      s.id === 'gypceros' ? 0.92 :
+      s.id === 'gravios' ? 0.86 :
+      s.id === 'zoh_shia' ? 0.90 : 1
+    ), 1);
   let dmg = armorMult *
     attackProfile(monster, options.difficulty).attack *
     attackScale *

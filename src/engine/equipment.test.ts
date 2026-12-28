@@ -16,10 +16,10 @@ const base = createInitialGameState(1);
 
 describe('装备完整性', () => {
   it('每个系列覆盖全部武器和五个部位，护石单列', () => {
-    expect(Object.keys(WEAPONS)).toHaveLength(210);
-    expect(Object.keys(ARMORS)).toHaveLength(95);
+    expect(Object.keys(WEAPONS)).toHaveLength(420);
+    expect(Object.keys(ARMORS)).toHaveLength(170);
     expect(ARMOR_LIST.filter(a => a.slot === 'charm')).toHaveLength(20);
-    expect(SERIES).toHaveLength(15);
+    expect(SERIES).toHaveLength(30);
     for (const s of SERIES) {
       const types = WEAPON_LIST.filter(w => w.series === s.key).map(w => w.type);
       expect(types.sort()).toEqual(Object.keys(WEAPON_TYPE_META).sort());
@@ -124,7 +124,7 @@ describe('武器循环与数值', () => {
   });
 });
 
-it('14 种武器 × 14 个目标 × 6 种属性：相性与实际伤害、预估输出一致', () => {
+it('14 种武器 × 29 个目标 × 6 种属性：相性与实际伤害、预估输出一致', () => {
   const elements = ['none', 'water', 'fire', 'ice', 'dragon', 'thunder'] as const;
   let checked = 0;
   for (const w of WEAPON_LIST.filter(w => w.series === 'hope')) {
@@ -138,7 +138,8 @@ it('14 种武器 × 14 个目标 × 6 种属性：相性与实际伤害、预估
       checked++;
     }
   }
-  expect(checked).toBe(1176);
+  expect(checked).toBe(14 * MONSTER_LIST.length * 6);
+  expect(MONSTER_LIST).toHaveLength(29);
 });
 
 it('属性阈值两侧的倍率及纯物理例外', () => {

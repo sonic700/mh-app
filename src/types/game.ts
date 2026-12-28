@@ -10,7 +10,8 @@ export type ZoneId =
   | 'windward_plains'
   | 'scarlet_forest'
   | 'oilwell_basin'
-  | 'iceshard_cliffs';
+  | 'iceshard_cliffs'
+  | 'ruins_of_wyveria';
 
 export type WeaponType =
   | 'greatsword'
@@ -66,7 +67,22 @@ export type SetBonusId =
   | 'rompopolo'
   | 'ajarakan'
   | 'hirabami'
-  | 'jin_dahaad';
+  | 'jin_dahaad'
+  | 'congalala'
+  | 'gypceros'
+  | 'yian_kut_ku'
+  | 'rathian'
+  | 'nerscylla'
+  | 'rathalos'
+  | 'gravios'
+  | 'blangonga'
+  | 'guardian_doshaguma'
+  | 'guardian_rathalos'
+  | 'guardian_ebony_odogaron'
+  | 'guardian_fulgur_anjanath'
+  | 'xu_wu'
+  | 'guardian_arkveld'
+  | 'zoh_shia';
 
 /** True 5-piece MH armor slots + Charm */
 export type ArmorSlot = 'helm' | 'chest' | 'arms' | 'waist' | 'legs' | 'charm';

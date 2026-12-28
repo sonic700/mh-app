@@ -17,8 +17,8 @@ function model(loadout: Loadout) {
   return renderToStaticMarkup(createElement(HunterModel, { loadout })).replace(/ (aria-label|title)="[^"]*"/g, '');
 }
 
-it('六套主防具与旧版 SOS 名片均加载对应的完整立绘', () => {
-  expect(Object.keys(HUNTER_SET_IMAGES)).toHaveLength(6);
+it('全部三十套荒野防具与旧版 SOS 名片均加载对应的完整立绘', () => {
+  expect(Object.keys(HUNTER_SET_IMAGES)).toHaveLength(30);
   for (const [setKey, src] of Object.entries(HUNTER_SET_IMAGES)) {
     const equippedArmor = { ...gear.equippedArmor, helm: setKey + '_helm', chest: setKey + '_chest', arms: setKey + '_arms' };
     const player = model({ ...gear, equippedArmor });
@@ -28,21 +28,22 @@ it('六套主防具与旧版 SOS 名片均加载对应的完整立绘', () => {
   }
 });
 
-it('试穿优先显示目标套装，缺图按胸甲、武器、希望套回退', () => {
+it('试穿优先显示目标套装，未知系列按胸甲、武器、希望套回退', () => {
   expect(resolveAppearance(gear, 'gore').portrait).toBe(HUNTER_SET_IMAGES.gore);
+  expect(resolveAppearance(gear, 'lala_barina').portrait).toBe(HUNTER_SET_IMAGES.lala_barina);
+  expect(resolveAppearance(gear, 'rompopolo').portrait).toBe(HUNTER_SET_IMAGES.rompopolo);
+  expect(resolveAppearance(gear, 'jin_dahaad').portrait).toBe(HUNTER_SET_IMAGES.jin_dahaad);
   const equippedArmor = { ...gear.equippedArmor, helm: 'jin_dahaad_helm', chest: 'arkveld_chest',
     arms: 'jin_dahaad_arms', legs: 'jin_dahaad_legs' };
   const mixed = { ...gear, equippedArmor, equippedWeaponId: 'rey_dau_ls' };
-  expect(resolveAppearance(mixed, 'jin_dahaad').portraitSet).toBe('arkveld');
-  equippedArmor.chest = 'jin_dahaad_chest';
-  expect(resolveAppearance(mixed).portraitSet).toBe('rey_dau');
-  expect(resolveAppearance({ ...mixed, equippedWeaponId: 'unknown' }).portraitSet).toBe('hope');
+  expect(resolveAppearance(mixed, 'jin_dahaad').portraitSet).toBe('jin_dahaad');
+  expect(resolveAppearance({ ...gear, equippedArmor: { ...gear.equippedArmor, helm: null, chest: null, arms: null, waist: null, legs: null }, equippedWeaponId: 'unknown' }, 'unknown_set').portraitSet).toBe('hope');
   expect(resolveAppearance(gear).portraitSet).toBe('hope');
 });
 
-it('210 把武器的类别与系列标识可区分，强化显示发光', () => {
+it('420 把武器的类别与系列标识可区分，强化显示发光', () => {
   const models = WEAPON_LIST.map(w => model({ ...gear, equippedWeaponId: w.id }));
-  expect(new Set(models).size).toBe(210);
+  expect(new Set(models).size).toBe(420);
   expect(model({ ...gear, enhanceLevel: 5 })).toContain('drop-shadow');
 });
 

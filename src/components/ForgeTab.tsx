@@ -634,6 +634,30 @@ export function ForgeTab({
                           </span>
                         )}
                       </div>
+                      {Object.keys(a.elementRes).length > 0 && (
+                        <div className="mt-1 flex items-center gap-1.5 text-[9px] tabular-nums flex-wrap">
+                          {([
+                            ['fire', '火'],
+                            ['water', '水'],
+                            ['thunder', '雷'],
+                            ['ice', '冰'],
+                            ['dragon', '龙'],
+                          ] as const).map(([ek, elabel]) => {
+                            const rv = a.elementRes[ek] ?? 0;
+                            if (rv === 0) return null;
+                            return (
+                              <span
+                                key={ek}
+                                className={`px-1 py-[1px] rounded ${
+                                  rv > 0 ? 'bg-emerald-500/12 text-emerald-300' : 'bg-rose-500/12 text-rose-300'
+                                }`}
+                              >
+                                {elabel}{rv > 0 ? `+${rv}` : rv}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
                       <div className="mt-0.5 text-[10px] text-[#9b9589]">{a.description}</div>
                       <div className="flex items-center gap-3">
                         {tryOn(a.id)}

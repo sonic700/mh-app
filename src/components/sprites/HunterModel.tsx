@@ -25,7 +25,7 @@ export const HunterModel = memo(function HunterModel({ loadout, previewSet }: { 
         style={{ backgroundColor: gear[slot]?.light }} />)}
     </div>
     {previewSet && <div className="hunter-caption">
-      {previewSet === gear.portraitSet ? '套装示意' : '参考立绘'} · {gear.portraitName}
+      {previewSet === gear.portraitSet ? '荒野模型' : '参考立绘'} · {gear.portraitName}
     </div>}
   </div>;
 }, (a,b) => a.previewSet === b.previewSet && a.loadout.equippedArmor === b.loadout.equippedArmor &&

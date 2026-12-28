@@ -17,9 +17,28 @@ const anatomy: Record<string, Anatomy> = {
   jin_dahaad: [.9, .73, .81, .8, 1, 10],
   gore_magala: [1, .76, .84, .73, .96, 9.5],
   arkveld: [.92, .77, .81, .76, 1, 10.5],
+  congalala: [1, .84, 0, .78, .92, 4.4],
+  gypceros: [.96, .82, 0, .76, 1, 4.6],
+  yian_kut_ku: [1, .8, 0, .76, .95, 5.0],
+  rathian: [1, .78, .88, .75, .94, 5.8],
+  nerscylla: [.92, .85, 0, .82, 1, 5.6],
+  rathalos: [1, .74, .86, .74, .96, 7.2],
+  gravios: [.84, .76, .78, 1, 1, 8.6],
+  blangonga: [1, .82, 0, .77, .94, 7.0],
+  guardian_doshaguma: [.95, .84, 0, 1, .85, 6.8],
+  guardian_rathalos: [1, .75, .86, .75, .96, 7.8],
+  guardian_ebony_odogaron: [1, .82, .88, .76, .95, 7.6],
+  guardian_fulgur_anjanath: [1, .78, .82, .76, .96, 8.2],
+  xu_wu: [.92, .86, .84, .78, 1, 8.0],
+  guardian_arkveld: [.93, .78, .82, .76, 1, 10.2],
+  zoh_shia: [.96, .75, .84, .78, 1, 11.2],
 };
 export function monsterParts(monster: MonsterDefinition) {
   const [head, legs, tail, body, armor, seconds] = anatomy[monster.id];
   const zones: Record<TargetPart, number> = { head, legs, tail, body, break: armor };
-  return { zones, seconds, legsName: monster.id === 'nu_udra' ? '支撑触腕' : '腿部' };
+  return {
+    zones,
+    seconds,
+    legsName: monster.id === 'nu_udra' || monster.id === 'xu_wu' ? '支撑触腕' : '腿部',
+  };
 }

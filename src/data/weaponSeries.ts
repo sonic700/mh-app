@@ -75,6 +75,21 @@ const series: Record<string, Series> = {
   gore: ['黑蚀黯影', 194, 25, 'dragon', 310, 'gore_scale', 'gore_feeler', 'critical_boost', 87],
   jin_dahaad: ['冻峰绝寒', 209, 0, 'ice', 420, 'jin_dahaad_plate', 'jin_dahaad_gem', 'agitator', 96],
   arkveld: ['锁刃孤影', 218, 5, 'dragon', 360, 'arkveld_chainblade', 'arkveld_gem', 'flayer', 97],
+  congalala: ['桃毛狂野', 130, 5, 'none', 0, 'congalala_pelt', 'congalala_claw', 'health_boost', 34],
+  gypceros: ['毒怪闪光', 134, 5, 'none', 0, 'gypceros_hide', 'gypceros_crest', 'defense_boost', 36],
+  yian_kut_ku: ['怪鸟烈焰', 142, 5, 'fire', 220, 'kut_ku_scale', 'kut_ku_ear', 'element_boost', 42],
+  rathian: ['雌火翠毒', 148, 10, 'fire', 210, 'rathian_scale', 'rathian_spike', 'health_boost', 46],
+  nerscylla: ['影蛛寒螯', 154, 20, 'none', 0, 'nerscylla_shell', 'nerscylla_claw', 'critical_eye', 50],
+  rathalos: ['火龙苍炎', 178, 15, 'fire', 340, 'rathalos_scale', 'rathalos_ruby', 'critical_boost', 70],
+  gravios: ['铠龙熔岩', 190, -5, 'fire', 290, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 82],
+  blangonga: ['雪狮冰牙', 186, 5, 'ice', 350, 'blangonga_pelt', 'blangonga_fang', 'agitator', 78],
+  guardian_doshaguma: ['护辟苍力', 174, 0, 'none', 0, 'g_doshaguma_fur', 'g_doshaguma_fang', 'counterstrike', 72],
+  guardian_rathalos: ['护火白炎', 188, 15, 'fire', 360, 'g_rathalos_scale', 'g_rathalos_plate', 'weakness_exploit', 78],
+  guardian_ebony_odogaron: ['护凶暗爪', 192, 20, 'dragon', 330, 'g_ebony_sinew', 'g_ebony_gem', 'burst', 84],
+  guardian_fulgur_anjanath: ['护雷苍颚', 196, 15, 'thunder', 360, 'g_fulgur_pelt', 'g_fulgur_gem', 'maximum_might', 86],
+  xu_wu: ['暗器金刃', 200, 15, 'none', 0, 'xu_wu_hide', 'xu_wu_fang', 'attack_boost', 86],
+  guardian_arkveld: ['护锁白垩', 214, 5, 'dragon', 390, 'g_arkveld_scale', 'g_arkveld_gem', 'flayer', 95],
+  zoh_shia: ['白炽圣光', 224, 10, 'dragon', 410, 'zoh_shia_crystal', 'zoh_shia_gem', 'agitator', 100],
 };
 
 export const SERIES = Object.entries(series).map(([key, row]) => {
