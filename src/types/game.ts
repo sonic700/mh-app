@@ -352,6 +352,8 @@ export interface FloatingDamage {
   defense?: 'roll' | 'guard';
   id: string;
   value: number | string;
+  weaponType?: WeaponType;
+  signatureMove?: string;
   isCrit?: boolean;
   isWeak?: boolean;
   isFocusStrike?: boolean;

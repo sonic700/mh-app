@@ -29,6 +29,7 @@ import {
 } from '../engine/stats';
 import type { ArmorSlot, GameState, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
 import { HunterPortrait } from './sprites/ArtSprites';
+import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
 
 interface ForgeTabProps {
   state: GameState;
@@ -198,7 +199,7 @@ export function ForgeTab({
                 {WEAPON_TYPE_META[equippedWeapon.type].name}专属机制：{weaponMech.mechanicName}
               </div>
               <div className="text-[9px] text-[#a8a194] truncate mt-0.5">
-                伤害特点：{stats.archetype.damageSignature}
+                招牌演出：<span style={{ color: WEAPON_SHOWCASE[equippedWeapon.type].accent }}>{WEAPON_SHOWCASE[equippedWeapon.type].signatureTagline}</span>
               </div>
             </div>
             <button

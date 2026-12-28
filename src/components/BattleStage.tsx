@@ -5,7 +5,7 @@ import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { DIFFICULTY_META } from '../engine/stats';
-import type { FloatingDamage, GameState } from '../types/game';
+import type { FloatingDamage, GameState, WeaponType } from '../types/game';
 import {
   HunterPortrait,
   MonsterIcon,
@@ -13,6 +13,13 @@ import {
   PalicoIcon,
   SeikretIcon,
 } from './sprites/ArtSprites';
+import {
+  HunterWeaponAura,
+  MonsterWeaponImpactVfx,
+  StageWideWeaponVfx,
+  weaponAttackAnimClass,
+  WeaponCutInBanner,
+} from './sprites/WeaponVfx';
 
 interface BattleStageProps {
   state: GameState;
@@ -58,16 +65,18 @@ const ZONE_PALETTE = {
 };
 
 export function BattleStage({ state, floatingDamages }: BattleStageProps) {
-  const [hunterAnim, setHunterAnim] = useState<'idle' | 'attack' | 'hurt' | 'roll' | 'guard'>('idle');
+  const [hunterAnim, setHunterAnim] = useState<'idle' | 'attack' | 'special' | 'hurt' | 'roll' | 'guard'>('idle');
   const [npcAnim, setNpcAnim] = useState<'idle' | 'attack' | 'skill'>('idle');
   const [sosAnim, setSosAnim] = useState<'idle' | 'attack'>('idle');
   const [monsterAnim, setMonsterAnim] = useState<'idle' | 'hurt' | 'attack'>('idle');
   const [stageShake, setStageShake] = useState(false);
+  const [cutIn, setCutIn] = useState<{ id: string; weaponType: WeaponType; moveName: string } | null>(null);
   const [slashVfx, setSlashVfx] = useState<{
     id: string;
     focus: boolean;
     flayer: boolean;
-    dmgType: 'slash' | 'blunt' | 'ammo';
+    weaponType: WeaponType;
+    moveLabel?: string;
   } | null>(null);
 
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -121,36 +130,45 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
           }, 420)
         );
       } else if (!fd.isHeal) {
-        setHunterAnim('attack');
+        const wType = fd.weaponType ?? weapon.type;
+        const isSpec = Boolean(fd.isFocusStrike || fd.signatureMove);
+        setHunterAnim(isSpec ? 'special' : 'attack');
         setMonsterAnim('hurt');
-        if (fd.isFocusStrike || fd.isFlayerPop) {
+        if (isSpec || fd.isFlayerPop) {
           setStageShake(true);
-          timers.push(window.setTimeout(() => setStageShake(false), 360));
+          timers.push(window.setTimeout(() => setStageShake(false), 380));
+        }
+        if (fd.signatureMove) {
+          setCutIn({ id: fd.id, weaponType: wType, moveName: fd.signatureMove });
+          timers.push(window.setTimeout(() => setCutIn(null), 1150));
         }
         setSlashVfx({
           id: fd.id,
-          focus: Boolean(fd.isFocusStrike),
+          focus: isSpec,
           flayer: Boolean(fd.isFlayerPop),
-          dmgType: weapon.damageType,
+          weaponType: wType,
+          moveLabel: fd.signatureMove ?? fd.label,
         });
         timers.push(
           window.setTimeout(() => {
             setHunterAnim('idle');
             setMonsterAnim('idle');
             setSlashVfx(null);
-          }, 380)
+          }, isSpec ? 540 : 420)
         );
       }
     }
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [floatingDamages, weapon.damageType]);
+  }, [floatingDamages, weapon.type]);
 
   const hunterAnimClass =
     state.phase === 'combat'
       ? hunterAnim === 'roll' ? 'tactic-roll'
         : hunterAnim === 'guard' ? 'tactic-guard'
+        : hunterAnim === 'special'
+        ? weaponAttackAnimClass(weapon.type, true, slashVfx?.moveLabel)
         : hunterAnim === 'attack'
-        ? 'animate-mh-lunge'
+        ? weaponAttackAnimClass(weapon.type, false, slashVfx?.moveLabel)
         : hunterAnim === 'hurt'
           ? 'animate-mh-hurt'
           : 'animate-mh-breathe'
@@ -309,6 +327,20 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         </div>
       )}
 
+      {/* 14-Weapon Signature Anime Cut-In Ribbon */}
+      {cutIn && !(combat && combat.bigAttackChargeMs > 0) && (
+        <WeaponCutInBanner key={cutIn.id} weaponType={cutIn.weaponType} moveName={cutIn.moveName} />
+      )}
+
+      {/* Full-Stage Cross-Battlefield Weapon VFX (Dragon Piercer, Wyvernheart Gatling, SAED Phials, Wyvern's Fire, Echo Waves) */}
+      {state.phase === 'combat' && slashVfx && (
+        <StageWideWeaponVfx
+          id={slashVfx.id}
+          weaponType={slashVfx.weaponType}
+          isSpecial={slashVfx.focus}
+        />
+      )}
+
       {/* ===== ACTORS LAYER ===== */}
       <div className="relative z-10 w-full h-full flex items-end justify-between px-3 pb-2.5">
         {/* LEFT: Fixed-state Support NPC + Dynamic-Armor Hunter + Palico */}
@@ -326,8 +358,9 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
             </span>
           </div>
 
-          {/* Player Hunter (High-craft illustration reflecting equipped armor set!) */}
+          {/* Player Hunter (High-craft illustration reflecting equipped armor set + Live 14-Weapon Aura!) */}
           <div className="relative flex flex-col items-center">
+            {combat && <HunterWeaponAura weaponType={weapon.type} combat={combat} />}
             {!!combat?.actionLockMs && <span className="absolute bottom-5 z-20 whitespace-nowrap rounded border border-orange-300/40 bg-black/85 px-1.5 py-0.5 text-[9px] text-orange-200">
               {combat.actionName.split(' · ')[0]} · 硬直 {(Math.ceil(combat.actionLockMs / 100) / 10).toFixed(1)}s
             </span>}
@@ -394,44 +427,15 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
                 {monster.name}
               </span>
 
-              {/* Distinct Slash / Blunt Shockwave / Ammo Beam / Focus Strike VFX */}
+              {/* 14-Weapon Bespoke Signature Impact VFX */}
               {slashVfx && (
-                <svg
-                  key={slashVfx.id}
-                  viewBox="0 0 100 100"
-                  className="animate-slash-flash pointer-events-none absolute inset-0 w-full h-full z-20"
-                >
-                  {slashVfx.focus ? (
-                    <g>
-                      <path d="M10 18 L90 82" stroke="#ffe169" strokeWidth="7" strokeLinecap="round" />
-                      <path d="M88 16 L12 84" stroke="#ff3d54" strokeWidth="6" strokeLinecap="round" />
-                      <circle cx="50" cy="50" r="22" fill="none" stroke="#fff3b0" strokeWidth="2.5" />
-                    </g>
-                  ) : slashVfx.flayer ? (
-                    <g>
-                      <circle cx="50" cy="50" r="28" fill="none" stroke="#d8b4fe" strokeWidth="5" strokeDasharray="8 6" />
-                      <circle cx="50" cy="50" r="14" fill="#c084fc" fillOpacity="0.45" />
-                    </g>
-                  ) : slashVfx.dmgType === 'ammo' ? (
-                    <g>
-                      <line x1="-10" y1="52" x2="62" y2="48" stroke="#7dd3fc" strokeWidth="4.5" strokeLinecap="round" />
-                      <circle cx="62" cy="48" r="11" fill="#38bdf8" fillOpacity="0.7" />
-                    </g>
-                  ) : slashVfx.dmgType === 'blunt' ? (
-                    <g>
-                      <circle cx="52" cy="46" r="24" fill="none" stroke="#fb923c" strokeWidth="5" />
-                      <circle cx="52" cy="46" r="11" fill="#fde047" fillOpacity="0.65" />
-                    </g>
-                  ) : (
-                    <path
-                      d="M16 78 Q46 20 88 22"
-                      fill="none"
-                      stroke="#fff1bd"
-                      strokeWidth="5.5"
-                      strokeLinecap="round"
-                    />
-                  )}
-                </svg>
+                <MonsterWeaponImpactVfx
+                  id={slashVfx.id}
+                  weaponType={slashVfx.weaponType}
+                  isSpecial={slashVfx.focus}
+                  isFlayer={slashVfx.flayer}
+                  moveLabel={slashVfx.moveLabel}
+                />
               )}
             </div>
           ) : state.phase === 'resting' ? (

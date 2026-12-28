@@ -1281,9 +1281,17 @@ export function stepGameState(
         });
       }
 
+      const isNotableSpecial =
+        isSignatureHeavy ||
+        extraTag === '全弹发射' ||
+        extraTag?.startsWith('气刃大回旋') ||
+        extraTag === '三连突';
+
       floatingDamages.push({
         id: makeId('dmg'),
         value: hit.damage,
+        weaponType: weapon.type,
+        signatureMove: isNotableSpecial ? (extraTag ?? combat.actionName) : undefined,
         isCrit: hit.isCrit || isSignatureHeavy,
         isFocusStrike: isSignatureHeavy,
         isWeak: hit.isWeak,
@@ -1730,7 +1738,10 @@ export function stepGameState(
             floatingDamages.push({
               id: makeId('iai'),
               value: counterHit.damage,
+              weaponType: 'longsword',
+              signatureMove: '居合见切!',
               isCrit: true,
+              isFocusStrike: true,
               label: '居合见切!',
               xPct: 62,
               createdAt: now,
@@ -1757,7 +1768,10 @@ export function stepGameState(
             floatingDamages.push({
               id: makeId('bd'),
               value: counterHit.damage,
+              weaponType: 'dual_blades',
+              signatureMove: '蓝鬼人身法!',
               isCrit: true,
+              isFocusStrike: true,
               label: '蓝鬼人身法!',
               xPct: 60,
               createdAt: now,
@@ -1792,7 +1806,10 @@ export function stepGameState(
             floatingDamages.push({
               id: makeId('pgc'),
               value: counterHit.damage,
+              weaponType: 'sns',
+              signatureMove: '反击旋风刈!',
               isCrit: true,
+              isFocusStrike: true,
               label: '反击旋风刈!',
               xPct: 64,
               createdAt: now,
@@ -1817,7 +1834,10 @@ export function stepGameState(
             floatingDamages.push({
               id: makeId('off'),
               value: offsetHit.damage,
+              weaponType: 'greatsword',
+              signatureMove: '相杀斩!',
               isCrit: true,
+              isFocusStrike: true,
               label: '相杀斩!',
               xPct: 62,
               createdAt: now,
@@ -1843,7 +1863,10 @@ export function stepGameState(
             floatingDamages.push({
               id: makeId('igv'),
               value: aerialHit.damage,
+              weaponType: 'insect_glaive',
+              signatureMove: '跃空闪避!',
               isCrit: true,
+              isFocusStrike: true,
               label: '跃空闪避!',
               xPct: 62,
               createdAt: now,

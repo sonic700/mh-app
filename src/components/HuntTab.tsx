@@ -38,6 +38,7 @@ import type {
 } from '../types/game';
 import { BattleStage } from './BattleStage';
 import { NpcPortrait } from './sprites/ArtSprites';
+import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
 
 const TacticsPanel = lazy(() => import('./TacticsPanel'));
 
@@ -666,12 +667,14 @@ export function HuntTab({
                 </div>
               )}
             </div>
-            {/* Weapon-Specific Live Mechanic Bar */}
+            {/* Weapon-Specific Live Mechanic Bar + Signature Coolness Tagline */}
             <div className="mt-2 px-2 py-1.5 rounded-xl bg-black/40 border border-white/6 flex items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between text-[9px] mb-1">
-                  <span className="text-[#9b9589] font-semibold">{weaponMech.gaugeLabel}</span>
-                  <span className="font-bold truncate ml-1" style={{ color: weaponStatus.color }}>
+                <div className="flex items-center justify-between text-[9px] mb-1 gap-1">
+                  <span className="font-semibold truncate" style={{ color: WEAPON_SHOWCASE[weapon.type].accent }}>
+                    {weaponMech.gaugeLabel} · {WEAPON_SHOWCASE[weapon.type].signatureTagline}
+                  </span>
+                  <span className="font-bold shrink-0" style={{ color: weaponStatus.color }}>
                     {weaponStatus.text}
                   </span>
                 </div>

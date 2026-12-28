@@ -1,4 +1,7 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { MonsterWeaponImpactVfx, StageWideWeaponVfx, WEAPON_SHOWCASE, WeaponCutInBanner } from '../components/sprites/WeaponVfx';
 import { presetFor } from '../data/tactics';
 import { MOVES } from '../data/weaponActions';
 import { advance, startHunt } from '../tests/helpers';
@@ -74,5 +77,22 @@ it('斩斧留能等待空档，大剑和片手剑受击重置', () => {
     advanceCycle(type, c, presetFor(type).plan, false);
     interruptWeapon(type, c);
     expect(c).toMatchObject({ weaponStage: 0, weaponGauge: 0 });
+  }
+});
+
+it('全14类武器均有独立招牌演出配置、特写横幅与专属SVG特效渲染', () => {
+  for (const type of Object.keys(MOVES) as WeaponType[]) {
+    const meta = WEAPON_SHOWCASE[type];
+    expect(meta.signatureTagline.length, type).toBeGreaterThan(4);
+    const impactHtml = renderToStaticMarkup(
+      createElement(MonsterWeaponImpactVfx, { id: type, weaponType: type, isSpecial: true, isFlayer: false, moveLabel: MOVES[type].name })
+    );
+    expect(impactHtml, type).toContain('<svg');
+    const cutInHtml = renderToStaticMarkup(
+      createElement(WeaponCutInBanner, { weaponType: type, moveName: MOVES[type].name })
+    );
+    expect(cutInHtml, type).toContain(MOVES[type].name);
+    // Stage-wide VFX renders cleanly without throwing for all 14 weapons
+    renderToStaticMarkup(createElement(StageWideWeaponVfx, { id: type, weaponType: type, isSpecial: true }));
   }
 });
