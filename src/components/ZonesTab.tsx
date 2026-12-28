@@ -172,17 +172,22 @@ export function ZonesTab({
         </div>
 
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {zone.gatherPool.map((item) => (
-            <span
-              key={item.materialId}
-              className="px-2 py-0.5 rounded-lg bg-[#20232b] border border-[#d6a34a]/18 text-[10px] text-[#e7decb]"
-            >
-              {MATERIALS[item.materialId]?.name ?? item.materialId}
-              <span className="ml-1 text-[#9b9589] tabular-nums">
-                ({state.materials[item.materialId] ?? 0})
+          {zone.gatherPool
+            .filter((item) => (state.difficulty === 'low' ? !item.highRankOnly : !item.lowRankOnly))
+            .map((item) => (
+              <span
+                key={item.materialId}
+                className={`px-2 py-0.5 rounded-lg bg-[#20232b] border text-[10px] text-[#e7decb] ${
+                  item.highRankOnly ? 'border-amber-400/40' : 'border-[#d6a34a]/18'
+                }`}
+              >
+                {item.highRankOnly && <span className="text-amber-300 font-bold mr-0.5">[上]</span>}
+                {MATERIALS[item.materialId]?.name ?? item.materialId}
+                <span className="ml-1 text-[#9b9589] tabular-nums">
+                  ({state.materials[item.materialId] ?? 0})
+                </span>
               </span>
-            </span>
-          ))}
+            ))}
         </div>
 
         <button

@@ -1,4 +1,5 @@
 import { ATTACK_SCALE } from '../config/gameplay';
+import { HR_MONSTER_MAT_MAP } from './materials';
 import type { ElementType, HuntDifficulty, MonsterDefinition } from '../types/game';
 
 /**
@@ -947,6 +948,28 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
     flavor: '龙都遗迹至高终局霸主！洁白晶壳下潜藏灭世龙火，极弱龙(28)，产出超再生毕业神装【白炽龙·炽白圣光α】！',
   },
 };
+
+// Enrich every monster with authentic MH Wilds Low-Rank vs High-Rank exclusive drop tables:
+// Low-Rank hunts drop base scales/hides (`lowRankOnly`), while High-Rank & Tempered hunts drop
+// High-Rank exclusive `*_hr` materials + `monster_keenbone` / `monster_hardbone` + `hunter_symbol_s` (`highRankOnly`).
+for (const monster of Object.values(MONSTERS)) {
+  const first = monster.drops[0];
+  if (!first) continue;
+  const hrId = HR_MONSTER_MAT_MAP[first.materialId];
+  if (hrId) {
+    first.lowRankOnly = true;
+    monster.drops.push(
+      { materialId: hrId, chance: 0.96, minQty: 2, maxQty: 3, highRankOnly: true },
+      { materialId: 'monster_keenbone', chance: 0.5, minQty: 1, maxQty: 2, highRankOnly: true }
+    );
+    if (monster.rank >= 4 || monster.isApex || monster.unlockHr >= 5) {
+      monster.drops.push(
+        { materialId: 'monster_hardbone', chance: 0.58, minQty: 1, maxQty: 2, highRankOnly: true },
+        { materialId: 'hunter_symbol_s', chance: 0.65, minQty: 1, maxQty: 1, highRankOnly: true }
+      );
+    }
+  }
+}
 
 export function immuneElements(monster: MonsterDefinition) {
   return (Object.keys(monster.elemHitzones) as ElementType[])

@@ -11,18 +11,24 @@ export const HunterModel = memo(function HunterModel({ loadout, previewSet }: { 
   const { weapon, finish, enhance } = gear;
   return <div className="hunter-model">
     <img src={gear.portrait} alt={`${gear.portraitName}猎人立绘`} draggable={false} />
-    <span className="hunter-weapon" title={weapon.name} style={{
+    <span className="hunter-weapon" data-rank={weapon.rank} title={weapon.name} style={{
       borderColor: finish.trim, color: finish.light,
       filter: enhance ? `drop-shadow(0 0 ${1 + enhance}px ${finish.trim})` : undefined,
     }}>
-      {WEAPON_TYPE_META[weapon.type].name}
+      {WEAPON_TYPE_META[weapon.type].name}{weapon.rank === 'high' ? '·上位' : ''}
     </span>
     {gear.charm && <svg className="hunter-charm" viewBox="99 91 42 39" role="img" aria-label={ARMORS[gear.charm].name}>
       <CharmLayer id={gear.charm} />
     </svg>}
     <div className="hunter-trim">
-      {slots.map(slot => <span key={slot} title={ARMORS[loadout.equippedArmor?.[slot] ?? '']?.name}
-        style={{ backgroundColor: gear[slot]?.light }} />)}
+      {slots.map(slot => {
+        const piece = ARMORS[loadout.equippedArmor?.[slot] ?? ''];
+        return <span key={slot} data-rank={piece?.rank} title={piece?.name}
+          style={{
+            backgroundColor: gear[slot]?.light,
+            boxShadow: piece?.rank === 'high' ? '0 0 4px #f2c97d' : undefined,
+          }} />;
+      })}
     </div>
     {previewSet && <div className="hunter-caption">
       {previewSet === gear.portraitSet ? '荒野模型' : '参考立绘'} · {gear.portraitName}

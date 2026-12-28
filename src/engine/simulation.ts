@@ -127,6 +127,25 @@ function createCombatState(
   };
 }
 
+function gatherPoolForDifficulty(zoneId: ZoneId, difficulty: HuntDifficulty) {
+  const pool = ZONES[zoneId].gatherPool;
+  const filtered = pool.filter((e) =>
+    difficulty === 'low' ? !e.highRankOnly : !e.lowRankOnly
+  );
+  return filtered.length > 0 ? filtered : pool;
+}
+
+function primaryMonsterDrop(monster: MonsterDefinition, difficulty: HuntDifficulty) {
+  return (
+    monster.drops.find(
+      (d) =>
+        !d.partBreakOnly &&
+        !d.tailSeverOnly &&
+        (difficulty === 'low' ? !d.highRankOnly : !d.lowRankOnly)
+    ) ?? monster.drops[0]
+  );
+}
+
 function pickWeighted<T extends { weight: number }>(items: T[], rng: () => number): T {
   const total = items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
   let roll = rng() * total;
@@ -375,7 +394,7 @@ export function resolveRandomEventChoice(
           now
         );
       } else {
-        const drop = monster.drops[0];
+        const drop = primaryMonsterDrop(monster, next.difficulty);
         if (drop) next.materials = addMaterial(next.materials, drop.materialId, 2);
         const exp = Math.round(monster.hrExpReward * 0.45);
         const hrRes = awardHrExp(next.hr, next.hrExp, exp, next.logs, now);
@@ -392,9 +411,9 @@ export function resolveRandomEventChoice(
     }
 
     case 'palico_plunder': {
-      const zone = ZONES[evt.zoneId];
+      const pool = gatherPoolForDifficulty(evt.zoneId, next.difficulty);
       if (choiceIndex === 0) {
-        const rareEntry = zone.gatherPool[zone.gatherPool.length - 1];
+        const rareEntry = pool[pool.length - 1];
         next.materials = addMaterial(next.materials, rareEntry.materialId, 2);
         const z = 180 + next.hr * 35;
         next.zenny += z;
@@ -429,8 +448,8 @@ export function resolveRandomEventChoice(
           now
         );
       } else {
-        const zone = ZONES[evt.zoneId];
-        const oreEntry = zone.gatherPool[0];
+        const pool = gatherPoolForDifficulty(evt.zoneId, next.difficulty);
+        const oreEntry = pool[0];
         next.hunterHp = stats.maxHp;
         next.zenny += 260;
         next.materials = addMaterial(next.materials, oreEntry.materialId, 3);
@@ -463,6 +482,7 @@ function finalizeVictory(
   for (const drop of monster.drops) {
     if (drop.partBreakOnly || drop.tailSeverOnly) continue;
     if (drop.highRankOnly && combat.difficulty === 'low') continue;
+    if (drop.lowRankOnly && combat.difficulty !== 'low') continue;
     const chance = Math.min(1, drop.chance * (combat.difficulty === 'low' ? 1 : 1.18));
     if (rng() <= chance) {
       const bonusScale = combat.difficulty === 'tempered' ? 1.5 : combat.difficulty === 'high' ? 1.2 : 1;
@@ -764,7 +784,7 @@ export function stepGameState(
       const wInfo = zone.weatherInfo[weather];
       const diff = DIFFICULTY_META[state.difficulty];
 
-      const picked = pickWeighted(zone.gatherPool, rng);
+      const picked = pickWeighted(gatherPoolForDifficulty(state.activeZoneId, state.difficulty), rng);
       const baseQty = randInt(picked.minQty, picked.maxQty, rng);
       const bonusMult =
         wInfo.gatherMultiplier *
@@ -1318,7 +1338,7 @@ export function stepGameState(
       ) {
         combat.headBroken = true;
         combat.monsterNextAttackMs += 750;
-        const headDrop = monster.drops.find((d) => !d.tailSeverOnly) ?? monster.drops[0];
+        const headDrop = primaryMonsterDrop(monster, combat.difficulty);
         let headLoot = '';
         if (headDrop) {
           state.materials = addMaterial(state.materials, headDrop.materialId, 1);
@@ -1387,7 +1407,7 @@ export function stepGameState(
           xPct: 68,
           createdAt: now,
         });
-        const baseDrop = monster.drops[0];
+        const baseDrop = primaryMonsterDrop(monster, combat.difficulty);
         if (baseDrop && rng() < 0.6) {
           state.materials = addMaterial(state.materials, baseDrop.materialId, 1);
         }
@@ -1498,7 +1518,7 @@ export function stepGameState(
       } else {
         const plunderDmg = Math.round(14 + state.palicoLevel * 3.5);
         combat.monsterHp = Math.max(0, combat.monsterHp - plunderDmg);
-        const stolen = monster.drops[0];
+        const stolen = primaryMonsterDrop(monster, combat.difficulty);
         if (stolen && rng() < 0.45) {
           state.materials = addMaterial(state.materials, stolen.materialId, 1);
           state.logs = pushLog(
@@ -2049,6 +2069,7 @@ export function computeOfflineProgress(
       const scale = kills > 160 ? kills / 160 : 1;
       for (const drop of monster.drops) {
         if (drop.highRankOnly && state.difficulty === 'low') continue;
+        if (drop.lowRankOnly && state.difficulty !== 'low') continue;
         const rate = drop.tailSeverOnly ? estimate.tail : drop.partBreakOnly ? estimate.part : 1;
         if (rate > 0 && rng() < drop.chance * rate) {
           const q = Math.max(1, Math.round(randInt(drop.minQty, drop.maxQty, rng) * scale));
@@ -2078,7 +2099,6 @@ export function computeOfflineProgress(
       };
     }
   } else {
-    const zone = ZONES[state.activeZoneId];
     const totalCycles = Math.floor(secondsLeft / 3.4);
     const encounterFrac = state.encounterPolicy === 'evade_all' ? 0 : 0.2;
     gatherCycles = Math.round(totalCycles * (1 - encounterFrac));
@@ -2086,8 +2106,9 @@ export function computeOfflineProgress(
 
     const sampleSteps = Math.min(gatherCycles, 150);
     const scale = gatherCycles / Math.max(1, sampleSteps);
+    const activePool = gatherPoolForDifficulty(state.activeZoneId, state.difficulty);
     for (let i = 0; i < sampleSteps; i++) {
-      const picked = pickWeighted(zone.gatherPool, rng);
+      const picked = pickWeighted(activePool, rng);
       const qty = Math.max(
         1,
         Math.round(randInt(picked.minQty, picked.maxQty, rng) * (1 + stats.gatherBonusPct / 100) * scale)
@@ -2105,6 +2126,8 @@ export function computeOfflineProgress(
       for (let i = 0; i < Math.min(kills, 80); i++) {
         const kScale = kills > 80 ? kills / 80 : 1;
         for (const drop of avgMonster.drops) {
+          if (drop.highRankOnly && state.difficulty === 'low') continue;
+          if (drop.lowRankOnly && state.difficulty !== 'low') continue;
           if (!drop.partBreakOnly && !drop.tailSeverOnly && rng() <= drop.chance) {
             const q = Math.max(1, Math.round(randInt(drop.minQty, drop.maxQty, rng) * kScale));
             materialsGained[drop.materialId] = (materialsGained[drop.materialId] ?? 0) + q;

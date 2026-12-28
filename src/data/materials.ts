@@ -642,6 +642,118 @@ export const MATERIALS: Record<string, MaterialItem> = {
     rarity: 6,
     sellPrice: 480,
     zoneId: 'ruins_of_wyveria',
+    highRankOnly: true,
     description: '用于将终局 R5/R6 防具强化至满级 (+5) 的珍稀重铠玉，历战狩猎与龙都遗迹产出。',
   },
+  // ===== 上位专属矿石与龙骨（需切换至上位/历战难度采集或讨伐）=====
+  carbalite_ore: {
+    id: 'carbalite_ore',
+    name: '灵鹤石',
+    category: 'ore',
+    rarity: 4,
+    sellPrice: 240,
+    zoneId: 'windward_plains',
+    highRankOnly: true,
+    description: '上位原野矿脉析出的蓝银色高纯度矿石，锻造初阶上位武器与防具α必备。',
+  },
+  monster_keenbone: {
+    id: 'monster_keenbone',
+    name: '尖龙骨',
+    category: 'bone',
+    rarity: 4,
+    sellPrice: 210,
+    zoneId: 'scarlet_forest',
+    highRankOnly: true,
+    description: '上位大型怪物与上位骨冢产出的致密龙骨，上位装备强化与锻造核心骨材。',
+  },
+  fucium_ore: {
+    id: 'fucium_ore',
+    name: '灵光矿石',
+    category: 'ore',
+    rarity: 5,
+    sellPrice: 340,
+    zoneId: 'oilwell_basin',
+    highRankOnly: true,
+    description: '上位涌油谷与冰雾断崖深层蕴藏的虹彩矿石，中后期上位α防具必备。',
+  },
+  novacrystal: {
+    id: 'novacrystal',
+    name: '璀璨水晶',
+    category: 'rare',
+    rarity: 5,
+    sellPrice: 460,
+    zoneId: 'iceshard_cliffs',
+    highRankOnly: true,
+    description: '上位极寒断崖与龙都遗迹稀世晶体，终局上位武器与防具核心珍材。',
+  },
+  monster_hardbone: {
+    id: 'monster_hardbone',
+    name: '坚龙骨',
+    category: 'bone',
+    rarity: 5,
+    sellPrice: 360,
+    highRankOnly: true,
+    description: '上位高阶大型怪物与生态霸主掉落的顶级坚硬龙骨，R5/R6上位装备必备。',
+  },
+  hunter_symbol_s: {
+    id: 'hunter_symbol_s',
+    name: '上位狩猎证S',
+    category: 'rare',
+    rarity: 5,
+    sellPrice: 420,
+    highRankOnly: true,
+    description: '公会授予完成上位高阶狩猎任务猎人的正式凭证，锻造上位α核心装备必备。',
+  },
 };
+
+/** Authentic MH Wilds High-Rank exclusive main monster materials (`*_hr`, Kiranico ZH aligned), dropped ONLY in High Rank & Tempered hunts! */
+const HR_MONSTER_MAT_DEFS: Array<[baseId: string, hrName: string]> = [
+  ['chatacabra_hide', '缠蛙的上皮'],
+  ['quematrice_scale', '炎尾龙的上鳞'],
+  ['balahara_shell', '沙海龙的坚壳'],
+  ['doshaguma_fur', '辟兽的上刚毛'],
+  ['lala_barina_floret', '刺花蜘蛛的艳花瓣'],
+  ['rey_dau_scale', '煌雷龙的上鳞'],
+  ['rompopolo_hide', '沼喷龙的上皮'],
+  ['uth_duna_scale', '波衣龙的上鳞'],
+  ['ajarakan_carapace', '赫猿兽的坚甲'],
+  ['nu_udra_tentacle', '狱焰蛸的坚触腕'],
+  ['hirabami_membrane', '风铗龙的尖飞膜'],
+  ['jin_dahaad_plate', '冻峰龙的坚冰壳'],
+  ['gore_scale', '黑蚀龙的上黑鳞'],
+  ['arkveld_chainblade', '锁刃龙的上鳞'],
+  ['congalala_pelt', '桃毛兽王的上刚毛'],
+  ['gypceros_hide', '毒怪鸟的上皮'],
+  ['kut_ku_scale', '大怪鸟的上鳞'],
+  ['rathian_scale', '雌火龙的上鳞'],
+  ['nerscylla_shell', '影蜘蛛的坚壳'],
+  ['rathalos_scale', '雄火龙的上鳞'],
+  ['gravios_carapace', '铠龙的坚胸壳'],
+  ['blangonga_pelt', '雪狮子王的极白刚毛'],
+  ['g_doshaguma_fur', '护辟兽的上刚毛'],
+  ['g_rathalos_scale', '护火龙的上鳞'],
+  ['g_ebony_sinew', '护凶爪龙的上筋皮'],
+  ['g_fulgur_pelt', '护雷颚龙的上皮'],
+  ['xu_wu_hide', '暗器蛸的上皮膜'],
+  ['g_arkveld_scale', '护锁刃龙的上鳞'],
+  ['zoh_shia_crystal', '白炽龙的炽白坚晶壳'],
+];
+
+export const HR_MONSTER_MAT_MAP: Record<string, string> = {};
+
+for (const [baseId, hrName] of HR_MONSTER_MAT_DEFS) {
+  const base = MATERIALS[baseId];
+  if (!base) continue;
+  const hrId = `${baseId}_hr`;
+  HR_MONSTER_MAT_MAP[baseId] = hrId;
+  MATERIALS[hrId] = {
+    id: hrId,
+    name: hrName,
+    category: 'monster',
+    rarity: Math.min(6, Math.max(4, base.rarity + 1)) as MaterialItem['rarity'],
+    sellPrice: Math.round(base.sellPrice * 1.75),
+    monsterId: base.monsterId,
+    highRankOnly: true,
+    description: `上位/历战讨伐专属高阶素材，用于锻造上位武器与上位α防具。`,
+  };
+}

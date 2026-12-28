@@ -87,6 +87,7 @@ export function ForgeTab({
 
   const [preview, setPreview] = useState<string | null>(null);
   const [series, setSeries] = useState('all');
+  const [rankFilter, setRankFilter] = useState<'all' | 'low' | 'high'>('all');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [limit, setLimit] = useState(15);
   const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
@@ -94,8 +95,10 @@ export function ForgeTab({
   );
 
   const filteredWeapons = WEAPON_LIST.filter(w => (weaponFilter === 'all' || w.type === weaponFilter)
+    && (rankFilter === 'all' || w.rank === rankFilter)
     && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
   const filteredArmors = ARMOR_LIST.filter(a => (armorFilter === 'all' || a.slot === armorFilter)
+    && (rankFilter === 'all' || a.rank === rankFilter)
     && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
   const filteredDecos = DECORATION_LIST.filter(
     (d) => (decoTierFilter === 0 || d.slotSize === decoTierFilter) && (!ownedOnly || (state.ownedDecorations?.[d.id] ?? 0) > 0)
@@ -615,15 +618,49 @@ export function ForgeTab({
       </div>
 
       {subTab !== 'decorations' && (
-        <div className="flex gap-3 items-center text-xs">
-          <select className="rounded-md border border-white/15 bg-[#202228] p-2" aria-label="系列筛选"
-            value={series} onChange={e => { setSeries(e.target.value); setLimit(15); }}>
-            <option value="all">全部系列</option>
-            {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
-          </select>
-          <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
-            onChange={e => { setOwnedOnly(e.target.checked); setLimit(15); }} />已拥有</label>
-          <span className="ml-auto text-stone-400">{count} 件</span>
+        <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'all', label: '全阶位' },
+                { id: 'low', label: '下位装备' },
+                { id: 'high', label: '上位装备 (α)' },
+              ] as const
+            ).map((opt) => {
+              const active = rankFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setRankFilter(opt.id);
+                    setLimit(15);
+                  }}
+                  className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                    active
+                      ? opt.id === 'high'
+                        ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+                        : opt.id === 'low'
+                          ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                          : 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
+                      : 'bg-black/30 border-white/6 text-[#9b9589]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex gap-3 items-center text-xs">
+            <select className="rounded-md border border-white/15 bg-[#202228] p-2" aria-label="系列筛选"
+              value={series} onChange={e => { setSeries(e.target.value); setLimit(15); }}>
+              <option value="all">全部系列</option>
+              {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
+            </select>
+            <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
+              onChange={e => { setOwnedOnly(e.target.checked); setLimit(15); }} />已拥有</label>
+            <span className="ml-auto text-stone-400">{count} 件</span>
+          </div>
         </div>
       )}
       {preview && <EquipmentPreview state={state} stats={stats} id={preview} onClose={() => setPreview(null)}
@@ -689,6 +726,15 @@ export function ForgeTab({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`px-1.5 py-[1px] rounded text-[9px] font-extrabold ${
+                            w.rank === 'high'
+                              ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                              : 'bg-emerald-500/18 text-emerald-200 border border-emerald-400/35'
+                          }`}
+                        >
+                          {w.rank === 'high' ? '上位' : '下位'}
+                        </span>
                         <span className="text-sm font-extrabold text-[#f7edd8]">
                           {w.name}
                           {enhLv > 0 && <span className="ml-1 text-xs text-[#f2c97d]">+{enhLv}</span>}
@@ -786,6 +832,7 @@ export function ForgeTab({
                       </span>
                       {Object.entries(w.craftCost.materials).map(([matId, need]) => {
                         const have = state.materials[matId] ?? 0;
+                        const mat = MATERIALS[matId];
                         return (
                           <span
                             key={matId}
@@ -795,7 +842,8 @@ export function ForgeTab({
                                 : 'bg-rose-500/12 text-rose-300'
                             }`}
                           >
-                            {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                            {mat?.highRankOnly ? '[上]' : ''}
+                            {mat?.name ?? matId} {have}/{need}
                           </span>
                         );
                       })}
@@ -879,6 +927,15 @@ export function ForgeTab({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`px-1.5 py-[1px] rounded text-[9px] font-extrabold ${
+                            a.rank === 'high'
+                              ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                              : 'bg-emerald-500/18 text-emerald-200 border border-emerald-400/35'
+                          }`}
+                        >
+                          {a.rank === 'high' ? '上位' : '下位'}
+                        </span>
                         <span
                           className="px-1.5 py-0.5 rounded text-[9px] font-bold"
                           style={{ color: accent, backgroundColor: `${accent}20` }}
@@ -1110,6 +1167,7 @@ export function ForgeTab({
                       </span>
                       {Object.entries(a.craftCost.materials).map(([matId, need]) => {
                         const have = state.materials[matId] ?? 0;
+                        const mat = MATERIALS[matId];
                         return (
                           <span
                             key={matId}
@@ -1119,7 +1177,8 @@ export function ForgeTab({
                                 : 'bg-rose-500/12 text-rose-300'
                             }`}
                           >
-                            {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                            {mat?.highRankOnly ? '[上]' : ''}
+                            {mat?.name ?? matId} {have}/{need}
                           </span>
                         );
                       })}

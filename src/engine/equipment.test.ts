@@ -28,29 +28,54 @@ import {
   weaponEnhanceCost,
 } from './stats';
 import { monsterPartHitzones } from '../data/monsterParts';
-import { stepGameState } from './simulation';
+import { computeOfflineProgress, stepGameState } from './simulation';
 
 const base = createInitialGameState(1);
 
 describe('装备完整性', () => {
-  it('每个系列覆盖全部武器和五个部位，护石单列', () => {
-    expect(Object.keys(WEAPONS)).toHaveLength(420);
-    expect(Object.keys(ARMORS)).toHaveLength(170);
+  it('每个系列覆盖全部武器和五个部位（含11套下位系列的上位α升级版），护石单列', () => {
+    // 30 base series + 11 Low-Rank series upgraded to High-Rank = 41 series tiers
+    // 41 * 14 = 574 weapons (154 Low Rank + 420 High Rank)
+    // 41 * 5 = 205 armor pieces (55 Low Rank + 150 High Rank α) + 20 charms = 225 armors
+    expect(Object.keys(WEAPONS)).toHaveLength(574);
+    expect(Object.keys(ARMORS)).toHaveLength(225);
     expect(ARMOR_LIST.filter(a => a.slot === 'charm')).toHaveLength(20);
     expect(SERIES).toHaveLength(30);
     for (const s of SERIES) {
-      const types = WEAPON_LIST.filter(w => w.series === s.key).map(w => w.type);
-      expect(types.sort()).toEqual(Object.keys(WEAPON_TYPE_META).sort());
-      const pieces = ARMOR_LIST.filter(a => a.setKey === s.key);
-      expect(pieces.map(a => a.slot).sort()).toEqual(['arms','chest','helm','legs','waist']);
-      if (s.key === 'hope') continue;
-      const id = pieces[0].setBonusId!;
-      expect(SET_BONUSES[id]).toBeDefined();
-      for (const n of [1, 2, 4, 5]) {
-        const equippedArmor = { ...base.equippedArmor };
-        for (const a of pieces.slice(0, n)) equippedArmor[a.slot] = a.id;
-        const stats = computeHunterStats({ ...base, equippedArmor });
-        expect(stats.activeSetBonuses).toEqual(n === 1 ? [] : [{ id, pieces: n }]);
+      const ranks = s.rank === 'low' ? (['low', 'high'] as const) : (['high'] as const);
+      for (const r of ranks) {
+        const types = WEAPON_LIST.filter(w => w.series === s.key && w.rank === r).map(w => w.type);
+        expect(types.sort(), `${s.key}:${r}`).toEqual(Object.keys(WEAPON_TYPE_META).sort());
+        const pieces = ARMOR_LIST.filter(a => a.setKey === s.key && a.rank === r);
+        expect(pieces.map(a => a.slot).sort(), `${s.key}:${r}`).toEqual(['arms','chest','helm','legs','waist']);
+        if (s.key === 'hope') continue;
+        const id = pieces[0].setBonusId!;
+        expect(SET_BONUSES[id]).toBeDefined();
+        for (const n of [1, 2, 4, 5]) {
+          const equippedArmor = { ...base.equippedArmor };
+          for (const a of pieces.slice(0, n)) equippedArmor[a.slot] = a.id;
+          const stats = computeHunterStats({ ...base, equippedArmor });
+          expect(stats.activeSetBonuses).toEqual(n === 1 ? [] : [{ id, pieces: n }]);
+        }
+      }
+    }
+  });
+
+  it('下位装备与上位装备消耗完全区分的解包素材（下位不消耗上位素材，上位必含上位专属素材）', () => {
+    for (const item of [...WEAPON_LIST, ...ARMOR_LIST]) {
+      const mats = Object.keys(item.craftCost.materials);
+      if (mats.length === 0) continue;
+      if (item.rank === 'low') {
+        expect(
+          mats.every((m) => !MATERIALS[m]?.highRankOnly),
+          `low gear should not require HR mat: ${item.id}`
+        ).toBe(true);
+      } else {
+        expect(item.unlockHr, `HR gear unlockHr >= 4: ${item.id}`).toBeGreaterThanOrEqual(4);
+        expect(
+          mats.some((m) => MATERIALS[m]?.highRankOnly),
+          `HR gear must require at least one HR mat: ${item.id}`
+        ).toBe(true);
       }
     }
   });
@@ -58,12 +83,16 @@ describe('装备完整性', () => {
   it('每件装备的素材可达，恰好扣费一次，复装免费', () => {
     const sources = new Map<string, number>([['tempered_badge', 7]]);
     for (const zone of Object.values(ZONES)) {
-      for (const d of zone.gatherPool) sources.set(d.materialId, Math.min(zone.unlockHr, sources.get(d.materialId) ?? Infinity));
+      for (const d of zone.gatherPool) {
+        const reqHr = d.highRankOnly ? Math.max(4, zone.unlockHr) : zone.unlockHr;
+        sources.set(d.materialId, Math.min(reqHr, sources.get(d.materialId) ?? Infinity));
+      }
     }
     for (const m of MONSTER_LIST) {
       for (const d of m.drops) {
         if (!d.partBreakOnly && !d.tailSeverOnly && d.chance > 0) {
-          sources.set(d.materialId, Math.min(m.unlockHr, sources.get(d.materialId) ?? Infinity));
+          const reqHr = d.highRankOnly ? Math.max(4, m.unlockHr) : m.unlockHr;
+          sources.set(d.materialId, Math.min(reqHr, sources.get(d.materialId) ?? Infinity));
         }
       }
     }
@@ -111,9 +140,9 @@ describe('装备完整性', () => {
 describe('武器循环与数值', () => {
   it('十四类武器均有攻略、实战行为及合理的持续输出', () => {
     const times: number[] = [];
-    for (const weapon of WEAPON_LIST.filter(w => w.series === 'rey_dau')) {
+    for (const weapon of WEAPON_LIST.filter(w => w.series === 'rey_dau' && w.rank === 'low')) {
       expect(WEAPON_BUILD_GUIDES[weapon.type].length).toBeGreaterThanOrEqual(2);
-      const reyPieces = ARMOR_LIST.filter(a => a.setKey === 'rey_dau');
+      const reyPieces = ARMOR_LIST.filter(a => a.setKey === 'rey_dau' && a.rank === 'low');
       const setup = { ...base, hr: 8, difficulty: 'high' as const, autoSosOnDanger: false, potions: 100,
         equippedWeaponId: weapon.id,
         equippedArmor: { ...base.equippedArmor, ...Object.fromEntries(reyPieces.map(a => [a.slot, a.id])) },
@@ -148,7 +177,7 @@ describe('武器循环与数值', () => {
 it('14 种武器 × 29 个目标 × 6 种属性：高抗只减伤不归零，且相性与实际伤害、预估输出单调一致', () => {
   const elements = ['none', 'water', 'fire', 'ice', 'dragon', 'thunder'] as const;
   let checked = 0;
-  for (const w of WEAPON_LIST.filter(w => w.series === 'hope')) {
+  for (const w of WEAPON_LIST.filter(w => w.series === 'hope' && w.rank === 'low')) {
     const original = computeHunterStats({ ...base, equippedWeaponId: w.id });
     for (const m of MONSTER_LIST) for (const element of elements) {
       const stats = { ...original, element, elementValue: element === 'none' ? 0 : 300 };
@@ -226,4 +255,57 @@ it('部位肉质表与破位肉质软化(+15%伤害 / -8%怪攻)', () => {
     stats, m, { difficulty: 'low', enraged: false, tailSevered: false, partBroken: true, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false }, () => 0.5
   );
   expect(brokenIncoming.damage).toBeLessThan(normalIncoming.damage);
+});
+
+it('下位/上位采集与讨伐掉落严格区分（下位掉大地结晶/基础鳞皮，上位掉灵鹤石/尖龙骨/坚龙骨/上位专属鳞皮）', () => {
+  const lowGather = computeOfflineProgress(
+    { ...base, hr: 6, difficulty: 'low', mode: 'gather', encounterPolicy: 'evade_all' },
+    3600,
+    () => 0.55
+  )!.report;
+  expect(lowGather.materialsGained.carbalite_ore ?? 0).toBe(0);
+  expect(lowGather.materialsGained.monster_keenbone ?? 0).toBe(0);
+
+  const highGather = computeOfflineProgress(
+    { ...base, hr: 6, difficulty: 'high', mode: 'gather', encounterPolicy: 'evade_all' },
+    3600,
+    () => 0.65
+  )!.report;
+  expect(highGather.materialsGained.earth_crystal ?? 0).toBe(0);
+  expect(highGather.materialsGained.monster_bone_s ?? 0).toBe(0);
+  expect((highGather.materialsGained.carbalite_ore ?? 0) + (highGather.materialsGained.monster_keenbone ?? 0)).toBeGreaterThan(0);
+
+  const lowHunt = computeOfflineProgress(
+    dispatchTargetHunt({ ...base, hr: 8, difficulty: 'low' }, 'chatacabra'),
+    1800,
+    () => 0.3
+  )!.report;
+  expect(lowHunt.materialsGained.chatacabra_hide ?? 0).toBeGreaterThan(0);
+  expect(lowHunt.materialsGained.chatacabra_hide_hr ?? 0).toBe(0);
+
+  const highHunt = computeOfflineProgress(
+    dispatchTargetHunt(
+      {
+        ...base,
+        hr: 8,
+        difficulty: 'high',
+        equippedWeaponId: 'arkveld_ls',
+        equippedArmor: {
+          helm: 'arkveld_helm',
+          chest: 'arkveld_chest',
+          arms: 'arkveld_arms',
+          waist: 'arkveld_waist',
+          legs: 'arkveld_legs',
+          charm: 'charm_guard',
+        },
+      },
+      'rey_dau'
+    ),
+    1800,
+    () => 0.3
+  )!.report;
+  expect(highHunt.materialsGained.rey_dau_scale ?? 0).toBe(0);
+  expect(highHunt.materialsGained.rey_dau_scale_hr ?? 0).toBeGreaterThan(0);
+  expect(highHunt.materialsGained.monster_hardbone ?? 0).toBeGreaterThan(0);
+  expect(highHunt.materialsGained.hunter_symbol_s ?? 0).toBeGreaterThan(0);
 });

@@ -731,14 +731,19 @@ export function HuntTab({
 
             {state.phase === 'gathering' && (
               <div className="mt-2 flex items-center gap-1 flex-wrap">
-                {zone.gatherPool.map((g) => (
-                  <span
-                    key={g.materialId}
-                    className="px-1.5 py-0.5 rounded-md bg-black/35 border border-white/8 text-[9px] text-[#d6cebf]"
-                  >
-                    {MATERIALS[g.materialId]?.name ?? g.materialId}
-                  </span>
-                ))}
+                {zone.gatherPool
+                  .filter((g) => (state.difficulty === 'low' ? !g.highRankOnly : !g.lowRankOnly))
+                  .map((g) => (
+                    <span
+                      key={g.materialId}
+                      className={`px-1.5 py-0.5 rounded-md bg-black/35 border text-[9px] text-[#d6cebf] ${
+                        g.highRankOnly ? 'border-amber-400/35' : 'border-white/8'
+                      }`}
+                    >
+                      {g.highRankOnly ? '[上]' : ''}
+                      {MATERIALS[g.materialId]?.name ?? g.materialId}
+                    </span>
+                  ))}
               </div>
             )}
           </div>

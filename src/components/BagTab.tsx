@@ -238,6 +238,11 @@ export function BagTab({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
+                      {mat.highRankOnly && (
+                        <span className="text-[9px] px-1 py-[1px] rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold">
+                          上位
+                        </span>
+                      )}
                       <span className="text-xs font-bold text-[#f2e8d4]">{mat.name}</span>
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/6 text-[#d6a34a]">
                         R{mat.rarity}

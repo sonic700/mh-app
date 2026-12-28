@@ -1,4 +1,5 @@
-import type { ElementType, DamageType, SkillId, WeaponDefinition, WeaponType } from '../types/game';
+import type { ElementType, DamageType, GearRank, SkillId, WeaponDefinition, WeaponType } from '../types/game';
+import { HR_MONSTER_MAT_MAP } from './materials';
 import { MONSTERS } from './monsters';
 
 export const WEAPON_TYPE_META: Record<
@@ -96,11 +97,19 @@ export const SERIES = Object.entries(series).map(([key, row]) => {
   const [prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense] = row;
   const monster = MONSTERS[key === 'gore' ? 'gore_magala' : key];
   const unlockHr = monster?.unlockHr ?? 1;
+  const rank: GearRank = unlockHr >= 4 ? 'high' : 'low';
+  const hrMain = HR_MONSTER_MAT_MAP[main] ?? 'carbalite_ore';
   const rarity: WeaponDefinition['rarity'] = !monster ? 1 : unlockHr === 1 ? 2 : unlockHr === 2 ? 3 : unlockHr <= 4 ? 4 : unlockHr === 5 ? 5 : 6;
   const price = monster?.zennyReward ?? 0;
-  return { key, prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense,
-    price, rarity, unlockHr, label: monster?.name ?? '希望' };
+  return { key, prefix, trueRaw, affinity, element, elementValue, main, hrMain, secondary, skill, defense,
+    price, rarity, unlockHr, rank, label: monster?.name ?? '希望' };
 });
+
+function hrOreForUnlock(unlockHr: number): string {
+  if (unlockHr >= 7) return 'novacrystal';
+  if (unlockHr >= 5) return 'fucium_ore';
+  return 'carbalite_ore';
+}
 
 // 动作值按完整循环校准，破坏和断尾积蓄按攻击间隔折算。
 type Profile = [suffix: string, ms: number, motion: number, wound: number, part: number, ko: number, tail: number, skill: SkillId];
@@ -145,25 +154,103 @@ const signature: Record<string, [string, WeaponDefinition['skills']]> = {
   arkveld_glaive: ['锁刃苍空操虫棍', { flayer: 2, partbreaker: 2 }],
 };
 
-export const WEAPON_LIST = SERIES.flatMap((s) =>
-  (Object.keys(profiles) as WeaponType[]).map((type): WeaponDefinition => {
+export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
+  (Object.keys(profiles) as WeaponType[]).flatMap((type): WeaponDefinition[] => {
     const [suffix, attackIntervalMs, motionValue, wound, part, ko, tail, skill] = profiles[type];
     const meta = WEAPON_TYPE_META[type];
     const initial = s.key === 'hope';
     const id = s.key + '_' + (initial && ['ls', 'db', 'gs'].includes(suffix) ? type : suffix);
-    const power = (rate: number) => Math.round(rate * attackIntervalMs / 1000 * (1 + (s.rarity - 1) * .09));
+    const power = (rate: number, rarityVal: number) =>
+      Math.round(rate * attackIntervalMs / 1000 * (1 + (rarityVal - 1) * .09));
     const skills = { [s.skill]: s.rarity >= 4 ? 2 : 1 };
     if (s.rarity >= 3) skills[skill] = (skills[skill] ?? 0) + 1;
-    return {
-      id, type, series: s.key, damageType: meta.damageType, name: signature[id]?.[0] ?? s.prefix + meta.name,
-      trueRaw: s.trueRaw, affinity: s.affinity, element: s.element, elementValue: s.elementValue,
-      rarity: s.rarity, unlockHr: s.unlockHr, sharpness: s.rarity >= 6 ? 'white' : s.rarity >= 4 ? 'blue' : 'green',
-      motionValue, attackIntervalMs, woundPower: power(wound), partBreakPower: power(part),
-      koPower: power(ko), tailSeverPower: power(tail), skills: signature[id]?.[1] ?? skills,
-      craftCost: initial ? { zenny: 0, materials: {} } : {
-        zenny: Math.round(s.price * 1.6), materials: { [s.main]: 3 + s.rarity, [s.secondary]: 1 },
-      },
-      description: s.label + '系列 · ' + meta.styleDesc,
+
+    const baseCost = initial
+      ? { zenny: 0, materials: {} }
+      : s.rank === 'high'
+        ? {
+            zenny: Math.round(s.price * 1.8),
+            materials: {
+              [s.hrMain]: 3 + s.rarity,
+              [hrOreForUnlock(s.unlockHr)]: 2,
+              ...(s.unlockHr >= 5 ? { monster_hardbone: 2, hunter_symbol_s: 1 } : { monster_keenbone: 2 }),
+              [s.secondary]: 1,
+            },
+          }
+        : {
+            zenny: Math.round(s.price * 1.6),
+            materials: { [s.main]: 3 + s.rarity, [s.secondary]: 1 },
+          };
+
+    const baseWeapon: WeaponDefinition = {
+      id,
+      type,
+      series: s.key,
+      rank: s.rank,
+      damageType: meta.damageType,
+      name: signature[id]?.[0] ?? s.prefix + meta.name,
+      trueRaw: s.trueRaw,
+      affinity: s.affinity,
+      element: s.element,
+      elementValue: s.elementValue,
+      rarity: s.rarity,
+      unlockHr: s.unlockHr,
+      sharpness: s.rarity >= 6 ? 'white' : s.rarity >= 4 ? 'blue' : 'green',
+      motionValue,
+      attackIntervalMs,
+      woundPower: power(wound, s.rarity),
+      partBreakPower: power(part, s.rarity),
+      koPower: power(ko, s.rarity),
+      tailSeverPower: power(tail, s.rarity),
+      skills: signature[id]?.[1] ?? skills,
+      craftCost: baseCost,
+      description: `${s.rank === 'high' ? '上位' : '下位'} · ${s.label}系列 · ${meta.styleDesc}`,
     };
+
+    if (s.rank === 'high') return [baseWeapon];
+
+    // Authentic MH Wilds: every Low-Rank weapon series also has a High-Rank upgraded variant (`*_hr_*`)
+    // forged strictly from High-Rank ores/bones & High-Rank monster materials (unlocks at HR 4+).
+    const hrUnlock = s.unlockHr >= 3 ? 5 : 4;
+    const hrRarity = Math.min(6, Math.max(4, s.rarity + 2)) as WeaponDefinition['rarity'];
+    const hrSkills: Partial<Record<SkillId, number>> = {
+      [s.skill]: 2,
+      [skill]: hrRarity >= 5 ? 2 : 1,
+    };
+    const hrCost = initial
+      ? { zenny: 1200, materials: { carbalite_ore: 4, monster_keenbone: 2 } }
+      : {
+          zenny: Math.round(Math.max(1100, s.price * 2.4)),
+          materials: {
+            [s.hrMain]: 4 + s.rarity,
+            [hrOreForUnlock(hrUnlock)]: 2,
+            [s.secondary]: 1,
+          },
+        };
+    const hrWeapon: WeaponDefinition = {
+      id: `${s.key}_hr_${suffix}`,
+      type,
+      series: s.key,
+      rank: 'high',
+      damageType: meta.damageType,
+      name: `${baseWeapon.name.replace(/ I$/, '')}·上位`,
+      trueRaw: initial ? 158 : s.trueRaw + 36,
+      affinity: Math.min(35, s.affinity + (initial ? 5 : 5)),
+      element: s.element,
+      elementValue: s.elementValue > 0 ? s.elementValue + 70 : 0,
+      rarity: hrRarity,
+      unlockHr: hrUnlock,
+      sharpness: hrRarity >= 6 ? 'white' : 'blue',
+      motionValue,
+      attackIntervalMs,
+      woundPower: power(wound, hrRarity),
+      partBreakPower: power(part, hrRarity),
+      koPower: power(ko, hrRarity),
+      tailSeverPower: power(tail, hrRarity),
+      skills: hrSkills,
+      craftCost: hrCost,
+      description: `上位进阶 · ${s.label}上位素材锻造 · ${meta.styleDesc}`,
+    };
+    return [baseWeapon, hrWeapon];
   })
 );

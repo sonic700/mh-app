@@ -4,6 +4,8 @@ export type DamageType = 'slash' | 'blunt' | 'ammo';
 
 export type HuntDifficulty = 'low' | 'high' | 'tempered';
 
+export type GearRank = 'low' | 'high';
+
 export type WeatherPhase = 'plenty' | 'fallow' | 'inclemency';
 
 export type ZoneId =
@@ -145,6 +147,7 @@ export interface MaterialItem {
   sellPrice: number;
   zoneId?: ZoneId;
   monsterId?: string;
+  highRankOnly?: boolean;
   description: string;
 }
 
@@ -173,6 +176,8 @@ export interface ZoneDefinition {
     minQty: number;
     maxQty: number;
     plentyBonus?: boolean;
+    highRankOnly?: boolean;
+    lowRankOnly?: boolean;
   }>;
   monsterPool: Array<{
     monsterId: string;
@@ -190,6 +195,7 @@ export interface MonsterDrop {
   partBreakOnly?: boolean;
   tailSeverOnly?: boolean;
   highRankOnly?: boolean;
+  lowRankOnly?: boolean;
 }
 
 export interface MonsterDefinition {
@@ -226,6 +232,7 @@ export interface WeaponDefinition {
   series: string;
   id: string;
   name: string;
+  rank: GearRank;
   type: WeaponType;
   damageType: DamageType;
   rarity: 1 | 2 | 3 | 4 | 5 | 6;
@@ -255,6 +262,7 @@ export interface WeaponDefinition {
 export interface ArmorDefinition {
   id: string;
   name: string;
+  rank: GearRank;
   slot: ArmorSlot;
   setName: string;
   setKey: string;

@@ -41,9 +41,9 @@ it('试穿优先显示目标套装，未知系列按胸甲、武器、希望套�
   expect(resolveAppearance(gear).portraitSet).toBe('hope');
 });
 
-it('420 把武器的类别与系列标识可区分，强化显示发光', () => {
+it('574 把下位/上位武器的类别、阶位与系列标识可区分，强化显示发光', () => {
   const models = WEAPON_LIST.map(w => model({ ...gear, equippedWeaponId: w.id }));
-  expect(new Set(models).size).toBe(420);
+  expect(new Set(models).size).toBe(574);
   expect(model({ ...gear, enhanceLevel: 5 })).toContain('drop-shadow');
 });
 
