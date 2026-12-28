@@ -176,7 +176,11 @@ try {
     $verifyZip.Dispose()
 }
 
-# 7. Publish OTA artifacts (app/MHWildsIdle-latest.apk + app/version.json)
+# 7. Publish OTA artifacts (app/MHWildsIdle-vX.Y.Z.apk + app/MHWildsIdle-latest.apk + app/version.json)
+# Using versioned apkFile avoids stale jsDelivr @main cache / SHA-256 mismatch across releases!
+Get-ChildItem -Path $OtaAppDir -Filter "MHWildsIdle-v*.apk" -ErrorAction SilentlyContinue | Remove-Item -Force
+$VersionedOtaApk = Join-Path $OtaAppDir $OutApkName
+Copy-Item -Path $FinalApk -Destination $VersionedOtaApk -Force
 $LatestApk = Join-Path $OtaAppDir "MHWildsIdle-latest.apk"
 Copy-Item -Path $FinalApk -Destination $LatestApk -Force
 
@@ -187,7 +191,7 @@ $nowIso = [DateTimeOffset]::Now.ToOffset([TimeSpan]::FromHours(8)).ToString("yyy
 $verObj = [ordered]@{
     versionCode = $VersionCode
     versionName = $VersionName
-    apkFile     = "app/MHWildsIdle-latest.apk"
+    apkFile     = "app/$OutApkName"
     sizeBytes   = $info.Length
     sha256      = $sha
     updatedAt   = $nowIso

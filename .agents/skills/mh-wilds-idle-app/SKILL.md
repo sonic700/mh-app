@@ -33,5 +33,5 @@ description: >-
 - **标准发版流程**：
   1. 递增 `android-shell/app/src/main/AndroidManifest.xml` 中的 `android:versionCode` 与 `android:versionName`（同步 `src/engine/updater.ts` 的 `WEB_VERSION_CODE`/`WEB_VERSION_NAME`）；
   2. 运行 `npm test` 确认全部单测通过；
-  3. 运行 `.\build-apk.ps1 -Changelog "vX.Y.Z: 本次更新说明"`：自动编译 Vite 前端 → 打包签名 `dist-apk/MHWildsIdle-vX.Y.Z.apk` → 同步生成 `app/MHWildsIdle-latest.apk` 与 `app/version.json`；
-  4. 将 `app/MHWildsIdle-latest.apk` 与 `app/version.json` 推送至配置的 GitHub 仓库（默认 `sonic700/mh-app`，也可在 App 内「行囊 → 更新/存档」自由改源或填私有库 Token），手机端打开即可自动弹窗一键更新！
+  3. 运行 `.\build-apk.ps1 -Changelog "vX.Y.Z: 本次更新说明"`：自动编译 Vite 前端 → 打包签名 `dist-apk/MHWildsIdle-vX.Y.Z.apk` → 同步生成带版本号的 `app/MHWildsIdle-vX.Y.Z.apk`（彻底规避 jsDelivr `@main` 同名旧缓存与 SHA-256 冲突）、`app/MHWildsIdle-latest.apk` 与 `app/version.json`（**硬红线**：APK 必须控制在 **19 MB 以内**，否则 `jsDelivr CDN` 会因 20 MB 单文件上限返回 `HTTP 403`；新增美术图须先压缩至 512~768px JPG Q84）；
+  4. 推送至 GitHub（默认 `sonic700/mh-app`），并请求 `https://purge.jsdelivr.net/gh/sonic700/mh-app@main/app/version.json` 刷新清单缓存；手机连 USB 时也可加 `-InstallAdb` 直接覆盖安装！
