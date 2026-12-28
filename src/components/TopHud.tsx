@@ -1,10 +1,12 @@
-import { CloudLightning, Coins, FastForward, Flame, Pencil, Shield, Snowflake, Sun, Wind } from 'lucide-react';
+import { CloudLightning, Coins, FastForward, Flame, Pause, Pencil, Play, Shield, Snowflake, Sun, Wind } from 'lucide-react';
 import { ZONES } from '../data/zones';
 import { hrExpNeeded } from '../engine/stats';
 import type { GameState, WeatherPhase } from '../types/game';
 
 interface TopHudProps {
   state: GameState;
+  paused: boolean;
+  onTogglePause: () => void;
   onToggleSpeed: () => void;
   onOpenRename: () => void;
 }
@@ -17,7 +19,7 @@ function WeatherIcon({ phase, hazard }: { phase: WeatherPhase; hazard: 'none' | 
   return <CloudLightning className="w-3.5 h-3.5 text-amber-400" />;
 }
 
-export function TopHud({ state, onToggleSpeed, onOpenRename }: TopHudProps) {
+export function TopHud({ state, paused, onTogglePause, onToggleSpeed, onOpenRename }: TopHudProps) {
   const zone = ZONES[state.activeZoneId];
   const weather = state.weatherByZone[state.activeZoneId];
   const wInfo = zone.weatherInfo[weather];
@@ -74,23 +76,38 @@ export function TopHud({ state, onToggleSpeed, onOpenRename }: TopHudProps) {
           </div>
         </div>
 
-        {/* Zenny & Speed */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="px-2 py-1 rounded-lg bg-black/40 border border-[#d6a34a]/20 flex items-center gap-1">
-            <Coins className="w-3.5 h-3.5 text-[#eab85c]" />
-            <span className="text-xs font-semibold text-[#f3dfb0] tabular-nums">
+        {/* Zenny, Pause & Speed */}
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="px-1.5 py-1 rounded-lg bg-black/40 border border-[#d6a34a]/20 flex items-center gap-1">
+            <Coins className="w-3 h-3 text-[#eab85c]" />
+            <span className="text-[11px] font-semibold text-[#f3dfb0] tabular-nums">
               {state.zenny.toLocaleString()}
             </span>
           </div>
           <button
             type="button"
-            onClick={onToggleSpeed}
-            className={`px-2 py-1 rounded-lg border text-[11px] font-bold tabular-nums flex items-center gap-0.5 transition active:scale-95 ${
-              state.gameSpeed === 2
-                ? 'bg-[#d6a34a]/22 border-[#f2c97d]/60 text-[#f6d99a]'
+            onClick={onTogglePause}
+            aria-label={paused ? '继续挂机' : '暂停挂机'}
+            className={`px-1.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-0.5 transition active:scale-95 ${
+              paused
+                ? 'bg-amber-500/25 border-amber-400/70 text-amber-200 animate-pulse'
                 : 'bg-white/5 border-white/10 text-[#a59f93]'
             }`}
-            title="切换挂机倍速"
+            title={paused ? '点击恢复挂机' : '点击暂停当前行动'}
+          >
+            {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleSpeed}
+            className={`px-1.5 py-1 rounded-lg border text-[11px] font-bold tabular-nums flex items-center gap-0.5 transition active:scale-95 ${
+              state.gameSpeed === 2
+                ? 'bg-[#d6a34a]/22 border-[#f2c97d]/60 text-[#f6d99a]'
+                : state.gameSpeed === 0.5
+                  ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                  : 'bg-white/5 border-white/10 text-[#a59f93]'
+            }`}
+            title="切换倍速（1x 舒缓 → 0.5x 慢速 → 2x 疾速）"
           >
             <FastForward className="w-3 h-3" />
             {state.gameSpeed}x

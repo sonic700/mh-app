@@ -36,7 +36,7 @@ export function migrateSave(value: unknown, now: number): GameState | null {
   if (typeof threshold === 'number' && threshold >= 0 && threshold <= 1) state.autoPotionThreshold = threshold;
   state.sosFlares = Math.min(SOS_FLARE_LIMIT, count(saved.sosFlares, state.sosFlares));
   if (Array.isArray(saved.cloudSosPool)) state.cloudSosPool = saved.cloudSosPool.filter(isSosProfile);
-  if (saved.gameSpeed === 2) state.gameSpeed = 2;
+  if (saved.gameSpeed === 0.5 || saved.gameSpeed === 2) state.gameSpeed = saved.gameSpeed;
 
   if (saved.mode === 'hunt') state.mode = 'hunt';
   if (saved.difficulty === 'high' || saved.difficulty === 'tempered') state.difficulty = saved.difficulty;

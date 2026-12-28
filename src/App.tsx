@@ -7,7 +7,7 @@ import { NpcsTab } from './components/NpcsTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
 import { TopHud } from './components/TopHud';
 import { ZonesTab } from './components/ZonesTab';
-import { OFFLINE_THRESHOLD_SEC } from './config/gameplay';
+import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
   buyPotionPack,
   craftOrEquipArmor,
@@ -52,12 +52,15 @@ export function App() {
   const [updateChecking, setUpdateChecking] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<{ percent: number; text: string } | null>(null);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [draftHunterName, setDraftHunterName] = useState('');
   const [draftPalicoName, setDraftPalicoName] = useState('');
 
   const stateRef = useRef(state);
   stateRef.current = state;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const lastTickRef = useRef<number>(Date.now());
 
   const stats = useMemo(() => computeHunterStats(state), [state]);
@@ -93,12 +96,14 @@ export function App() {
     return unsub;
   }, []);
 
-  // Core Idle Simulation Loop (150ms cadence, handles background sleep seamlessly)
+  // Core Idle Simulation Loop (150ms cadence, scaled by LIVE_PACE_SCALE for comfortable reading)
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now();
       const rawDelta = now - lastTickRef.current;
       lastTickRef.current = now;
+
+      if (pausedRef.current) return;
 
       // Long pauses use the offline model instead of a single simulation tick.
       if (rawDelta >= OFFLINE_THRESHOLD_SEC * 1000) {
@@ -110,10 +115,10 @@ export function App() {
       }
 
       setState((prev) => {
-        const res = stepGameState(prev, rawDelta, Math.random, now);
+        const res = stepGameState(prev, rawDelta * LIVE_PACE_SCALE, Math.random, now);
         if (res.floatingDamages.length > 0) {
           setFloatingDamages((cur) => {
-            const fresh = cur.filter((d) => now - d.createdAt < 950);
+            const fresh = cur.filter((d) => now - d.createdAt < 1250);
             return [...fresh, ...res.floatingDamages].slice(-14);
           });
         }
@@ -128,7 +133,7 @@ export function App() {
   useEffect(() => {
     const cleaner = window.setInterval(() => {
       const now = Date.now();
-      setFloatingDamages((cur) => cur.filter((d) => now - d.createdAt < 950));
+      setFloatingDamages((cur) => cur.filter((d) => now - d.createdAt < 1250));
     }, 450);
     return () => window.clearInterval(cleaner);
   }, []);
@@ -180,8 +185,16 @@ export function App() {
         {/* Top Status HUD */}
         <TopHud
           state={state}
+          paused={paused}
+          onTogglePause={() => {
+            lastTickRef.current = Date.now();
+            setPaused((v) => !v);
+          }}
           onToggleSpeed={() =>
-            setState((prev) => ({ ...prev, gameSpeed: prev.gameSpeed === 1 ? 2 : 1 }))
+            setState((prev) => ({
+              ...prev,
+              gameSpeed: prev.gameSpeed === 1 ? 0.5 : prev.gameSpeed === 0.5 ? 2 : 1,
+            }))
           }
           onOpenRename={() => {
             setDraftHunterName(state.hunterName);

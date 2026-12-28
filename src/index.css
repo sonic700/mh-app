@@ -125,7 +125,7 @@ body,
 }
 
 .animate-dmg-float {
-  animation: floatUpFade 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: floatUpFade 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes pulseSoft {

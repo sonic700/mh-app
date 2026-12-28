@@ -1,8 +1,9 @@
-export const WEATHER_DURATION_MS = 75_000;
-export const GATHER_DURATION_MS = 2_800;
+export const LIVE_PACE_SCALE = 0.58;
+export const WEATHER_DURATION_MS = 95_000;
+export const GATHER_DURATION_MS = 5_200;
 export const TRACKING_DURATION_MS = 2_200;
 export const RESTING_DURATION_MS = 4_000;
-export const EVENT_EXPIRE_MS = 14_000;
+export const EVENT_EXPIRE_MS = 28_000;
 
 export const BATTLE_LIMIT_MS = {
   targeted: { low: 60_000, high: 90_000, tempered: 180_000 },

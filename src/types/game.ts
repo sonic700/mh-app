@@ -529,7 +529,7 @@ export interface GameState {
   sosCooldownMs: number;
   autoSosOnDanger: boolean;
   cloudSosPool: SosHunterProfile[];
-  gameSpeed: 1 | 2;
+  gameSpeed: 0.5 | 1 | 2;
 
   mode: HuntMode;
   difficulty: HuntDifficulty;

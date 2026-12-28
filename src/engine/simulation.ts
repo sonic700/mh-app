@@ -608,16 +608,16 @@ export function stepGameState(
         wInfo.gatherMultiplier *
         (1 + stats.gatherBonusPct / 100) *
         (picked.plentyBonus && weather === 'plenty' ? 1.25 : 1);
-      let finalQty = Math.max(1, Math.round(baseQty * bonusMult));
+      let finalQty = Math.max(1, Math.round(baseQty * bonusMult * 1.45));
       if (state.activeNpcId === 'mina' && rng() < 0.25) finalQty += 1;
 
       state.materials = addMaterial(state.materials, picked.materialId, finalQty);
       state.totalGathers += 1;
-      const guildPts = randInt(6, 14, rng);
-      const zGain = Math.round((randInt(18, 40, rng) + state.hr * 4) * diff.rewardMult);
+      const guildPts = randInt(10, 20, rng);
+      const zGain = Math.round((randInt(28, 58, rng) + state.hr * 6) * diff.rewardMult);
       state.guildPoints += guildPts;
       state.zenny += zGain;
-      const hrRes = awardHrExp(state.hr, state.hrExp, 8 + state.hr * 2, state.logs, now);
+      const hrRes = awardHrExp(state.hr, state.hrExp, 12 + state.hr * 3, state.logs, now);
       state.hr = hrRes.hr;
       state.hrExp = hrRes.hrExp;
       state.logs = pushLog(
@@ -627,8 +627,8 @@ export function stepGameState(
         now
       );
 
-      // Roll for Monster Encounter
-      const encounterRate = Math.min(0.45, Math.max(0.1, 0.24 + wInfo.encounterRateBonus));
+      // Roll for Monster Encounter (relaxed pacing)
+      const encounterRate = Math.min(0.32, Math.max(0.08, 0.15 + wInfo.encounterRateBonus));
       if (rng() < encounterRate) {
         const monster = pickZoneMonster(state.activeZoneId, weather, state.hr, rng);
         const shouldEvade =
@@ -653,7 +653,7 @@ export function stepGameState(
           );
           return { state, floatingDamages };
         }
-      } else if (!state.activeEvent && rng() < 0.2) {
+      } else if (!state.activeEvent && rng() < 0.16) {
         const evt = spawnRandomEvent(state.activeZoneId, rng);
         if (evt) {
           state.activeEvent = evt;
