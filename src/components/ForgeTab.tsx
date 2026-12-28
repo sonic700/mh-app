@@ -15,7 +15,7 @@ import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
 import { MONSTERS } from '../data/monsters';
 import { MATERIALS } from '../data/materials';
 import { SET_BONUSES, SKILLS } from '../data/skills';
-import { SET_ACCENT_COLOR } from '../data/visuals';
+import { SET_ACCENT_COLOR, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
 import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
@@ -23,7 +23,7 @@ import {
   armorDefenseBonus,
   armorEnhanceCost,
   availableDecorationCount,
-  computeHunterStats, ELEMENT_META, matchText, targetDps,
+  computeHunterStats, ELEMENT_META, isHighRankUnlocked, matchText, targetDps,
   SHARPNESS_META,
   weaponEnhanceCost,
 } from '../engine/stats';
@@ -90,7 +90,7 @@ export function ForgeTab({
 
   const [preview, setPreview] = useState<string | null>(null);
   const [series, setSeries] = useState('all');
-  const highRankUnlocked = state.hr >= 4;
+  const highRankUnlocked = isHighRankUnlocked(state);
   const [manualRank, setManualRank] = useState<GearRank | null>(null);
   const effectiveRank: GearRank = highRankUnlocked ? (manualRank ?? 'high') : 'low';
   const [ownedOnly, setOwnedOnly] = useState(false);
@@ -262,7 +262,7 @@ export function ForgeTab({
             {renderSlotChip('arms')}
           </div>
 
-          {/* Center: High-Craft Full-Body Hunter Render */}
+          {/* Center: High-Craft Full-Body Armor Render + Separate Equipped Weapon Showcase */}
           <div className="min-w-0 flex flex-col items-center">
             <HunterPortrait
               loadout={currentLoadout(state)}
@@ -276,9 +276,22 @@ export function ForgeTab({
                 setWeaponFilter(equippedWeapon.type);
                 setLimit(15);
               }}
-              className="mt-1 w-full px-1.5 py-0.5 rounded-lg bg-[#d6a34a]/18 border border-[#d6a34a]/45 text-[9px] font-bold text-[#f6d99a] truncate text-center"
+              className="mt-1.5 w-full p-1 rounded-xl bg-black/55 border border-[#d6a34a]/45 flex items-center gap-1.5 text-left active:scale-95 transition"
             >
-              {equippedWeapon.name}
+              <img
+                src={WEAPON_HUNTER_IMAGES[equippedWeapon.type]}
+                alt={equippedWeapon.name}
+                className="w-7 h-7 rounded-lg object-cover border border-[#d6a34a]/35 shrink-0"
+                draggable={false}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[9px] font-extrabold text-[#f6d99a] truncate leading-tight">
+                  {equippedWeapon.name}
+                </div>
+                <div className="text-[8px] text-[#a8a194] truncate leading-tight">
+                  {WEAPON_TYPE_META[equippedWeapon.type].name} · {SHARPNESS_META[equippedWeapon.sharpness].label}
+                </div>
+              </div>
             </button>
           </div>
 
@@ -632,7 +645,7 @@ export function ForgeTab({
             {(
               [
                 { id: 'low', label: '下位装备' },
-                { id: 'high', label: highRankUnlocked ? '上位装备 (α)' : '上位装备 (HR4解锁)' },
+                { id: 'high', label: highRankUnlocked ? '上位装备 (α)' : '上位装备 (通关白炽龙解锁)' },
               ] as const
             ).map((opt) => {
               const locked = opt.id === 'high' && !highRankUnlocked;

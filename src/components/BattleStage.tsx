@@ -366,6 +366,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
             </span>}
             <HunterPortrait
               loadout={currentLoadout(state)}
+              battleWeaponArt
               animClass={hunterAnimClass}
               enhanceLevel={enhanceLv}
               redHpActive={Boolean(combat && combat.hunterRedHp > 1)}

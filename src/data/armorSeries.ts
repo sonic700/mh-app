@@ -134,58 +134,45 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
     const [setBonusId, skills, elementRes] = sets[s.key] ?? [undefined, [], {}];
     const primary = skills[i];
     const secondary: SkillId = primary === s.skill ? (i % 2 ? 'attack_boost' : 'critical_eye') : s.skill;
-    const baseMaterials: Record<string, number> = {};
+
+    // 1. Low-Rank armor piece (forged from Low-Rank materials during the Low-Rank campaign!)
+    const lowMaterials: Record<string, number> = {};
     if (s.price) {
-      if (s.rank === 'high') {
-        baseMaterials[s.hrMain] = 8 + s.rarity * 2 + (slot === 'chest' ? 4 : 0);
-        baseMaterials[hrOreForArmor(s.unlockHr)] = slot === 'chest' ? 8 : 5;
-        if (s.unlockHr >= 5 && (slot === 'chest' || slot === 'helm')) {
-          baseMaterials.monster_hardbone = 4;
-        }
-        if (s.unlockHr >= 5 && slot === 'chest') {
-          baseMaterials.hunter_symbol_s = 3;
-        }
-        if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) baseMaterials[s.secondary] = s.rarity >= 5 ? 2 : 1;
-        if (id === 'gore_chest') baseMaterials.gore_nyctgem = 2;
-        if (id === 'arkveld_waist') baseMaterials.tempered_badge = 4;
-      } else {
-        baseMaterials[s.main] = 6 + s.rarity * 2 + (slot === 'chest' ? 2 : 0);
-        if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) baseMaterials[s.secondary] = s.rarity >= 3 ? 2 : 1;
-      }
+      lowMaterials[s.main] = 6 + s.rarity * 2 + (slot === 'chest' ? 2 : 0);
+      if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) lowMaterials[s.secondary] = s.rarity >= 3 ? 2 : 1;
+      if (id === 'gore_chest') lowMaterials.gore_nyctgem = 1;
     }
     const rawName = specialties[id]?.[0] ?? PIECE_NAMES[s.key]?.[i] ?? s.prefix + parts[i] + 'α';
-    const baseName = s.rank === 'low' ? rawName.replace(/α$/, '') : rawName;
-    const baseSkills = specialties[id]?.[1] ?? { [primary]: s.rarity >= 4 ? 2 : 1, [secondary]: 1 };
+    const lowName = rawName.replace(/α$/, '');
+    const lowSkills = specialties[id]?.[1] ?? { [primary]: s.rarity >= 4 ? 2 : 1, [secondary]: 1 };
 
-    const basePiece: ArmorDefinition = {
+    const lowPiece: ArmorDefinition = {
       id,
-      rank: s.rank,
+      rank: 'low',
       slot,
       setKey: s.key,
-      setName: s.label + (s.rank === 'high' ? 'α' : '下位套'),
+      setName: `${s.label}下位套`,
       setBonusId,
-      name: baseName,
+      name: lowName,
       defense: s.defense + [0, 4, -2, -2, 0][i],
-      decoSlots: slotsForArmor(s.rarity, slot),
+      decoSlots: slotsForArmor(Math.min(3, s.rarity), slot),
       elementRes,
-      skills: baseSkills,
+      skills: lowSkills,
       rarity: s.rarity,
       unlockHr: s.unlockHr,
       craftCost: {
-        materials: baseMaterials,
-        zenny: Math.round(s.price * (slot === 'chest' ? 2.8 : 2.1)),
+        materials: lowMaterials,
+        zenny: Math.round(s.price * (slot === 'chest' ? 2.6 : 2.0)),
       },
-      description: `${s.rank === 'high' ? '上位α防具' : '下位防具'} · ${s.label}荒野模型复刻 · ${parts[i]}`,
+      description: `下位防具 · ${s.label}荒野模型复刻 · ${parts[i]}`,
     };
 
-    if (s.rank === 'high') return [basePiece];
-
-    // Authentic MH Wilds High-Rank α armor version (`*_hr_*`) for every Low-Rank monster set!
-    const hrUnlock = s.unlockHr >= 3 ? 5 : 4;
-    const hrRarity = Math.min(6, Math.max(4, s.rarity + 2)) as ArmorDefinition['rarity'];
+    // 2. High-Rank α armor piece (`*_hr_*`, unlocked upon beating Low-Rank final boss Zoh Shia!)
+    const hrUnlock = Math.max(4, s.unlockHr);
+    const hrRarity = Math.min(6, Math.max(4, s.rarity + 1)) as ArmorDefinition['rarity'];
     const hrSkills: Partial<Record<SkillId, number>> = {};
-    for (const [k, v] of Object.entries(baseSkills) as Array<[SkillId, number]>) {
-      hrSkills[k] = Math.min(SKILLS[k].maxLevel, v + 1);
+    for (const [k, v] of Object.entries(lowSkills) as Array<[SkillId, number]>) {
+      hrSkills[k] = Math.min(SKILLS[k].maxLevel, v + (s.rarity <= 3 ? 1 : 0));
     }
     if (Object.keys(hrSkills).length < 2) {
       hrSkills[secondary] = Math.min(SKILLS[secondary].maxLevel, (hrSkills[secondary] ?? 0) + 1);
@@ -196,9 +183,14 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
         : {
             [s.hrMain]: 8 + hrRarity * 2 + (slot === 'chest' ? 4 : 0),
             [hrOreForArmor(hrUnlock)]: slot === 'chest' ? 8 : 5,
-            ...(slot === 'chest' || slot === 'legs' ? { [s.secondary]: 2 } : {}),
+            ...(hrUnlock >= 5 && (slot === 'chest' || slot === 'helm') ? { monster_hardbone: 4 } : {}),
+            ...(hrUnlock >= 5 && slot === 'chest' ? { hunter_symbol_s: 3 } : {}),
+            ...(slot === 'chest' || slot === 'legs' ? { [s.secondary]: hrRarity >= 5 ? 2 : 1 } : {}),
+            ...(s.key === 'gore' && slot === 'chest' ? { gore_nyctgem: 2 } : {}),
+            ...(s.key === 'arkveld' && slot === 'waist' ? { tempered_badge: 4 } : {}),
           };
 
+    const hrDefBoost = s.key === 'hope' ? 40 : 34;
     const hrPiece: ArmorDefinition = {
       id: `${s.key}_hr_${slot}`,
       rank: 'high',
@@ -206,8 +198,8 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
       setKey: s.key,
       setName: `${s.label}α`,
       setBonusId,
-      name: `${baseName}α`,
-      defense: s.defense + 28 + [0, 4, -2, -2, 0][i],
+      name: `${lowName}α`,
+      defense: s.defense + hrDefBoost + [0, 4, -2, -2, 0][i],
       decoSlots: slotsForArmor(hrRarity, slot),
       elementRes,
       skills: hrSkills,
@@ -219,6 +211,6 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
       },
       description: `上位α防具 · ${s.label}上位素材复刻 · ${parts[i]}`,
     };
-    return [basePiece, hrPiece];
+    return [lowPiece, hrPiece];
   })
 );

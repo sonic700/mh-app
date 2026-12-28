@@ -25,7 +25,7 @@ import { SUPPORT_NPCS } from '../data/npcs';
 import { cycleStatus } from '../engine/weaponMechanics';
 import { WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { ZONES } from '../data/zones';
-import { DIFFICULTY_META, ELEMENT_META, SHARPNESS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
+import { DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, SHARPNESS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
 import type {
   EncounterPolicy,
   FinishPolicy,
@@ -193,8 +193,9 @@ export function HuntTab({
           <div className="grid grid-cols-3 gap-1 flex-1">
             {(['low', 'high', 'tempered'] as const).map((diffId) => {
               const meta = DIFFICULTY_META[diffId];
-              const unlocked = state.hr >= meta.unlockHr;
+              const unlocked = isDifficultyUnlocked(state, diffId);
               const active = state.difficulty === diffId;
+              const lockHint = diffId === 'high' ? '通白炽龙' : '通上位终局';
               return (
                 <button
                   key={diffId}
@@ -214,7 +215,7 @@ export function HuntTab({
                       : undefined
                   }
                 >
-                  {unlocked ? meta.shortLabel : `${meta.shortLabel}(HR${meta.unlockHr})`}
+                  {unlocked ? meta.shortLabel : `${meta.shortLabel}(${lockHint})`}
                 </button>
               );
             })}

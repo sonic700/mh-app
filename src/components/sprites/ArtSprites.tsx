@@ -154,6 +154,7 @@ export function SeikretIcon({ className = 'w-16 h-16' }: { className?: string })
 interface HunterPortraitProps {
   setKey?: string;
   loadout?: Loadout;
+  battleWeaponArt?: boolean;
   animClass?: string;
   className?: string;
   enhanceLevel?: number;
@@ -162,11 +163,13 @@ interface HunterPortraitProps {
 }
 
 /**
- * High-craft Monster Hunter Wilds full-body Hunter illustration reflecting equipped armor set.
+ * High-craft Monster Hunter Wilds full-body Hunter illustration reflecting equipped armor set
+ * (or 14-class weapon combat stance portrait when `battleWeaponArt` is true on BattleStage).
  */
 export function HunterPortrait({
   setKey = 'hope',
   loadout,
+  battleWeaponArt = false,
   animClass = 'animate-mh-breathe',
   className = 'w-28 h-28',
   enhanceLevel = 0,
@@ -184,7 +187,7 @@ export function HunterPortrait({
     <div
       className={`relative rounded-2xl overflow-hidden bg-[#101217] ${ringStyle} ${className} ${animClass} select-none shrink-0`}
     >
-      {loadout ? <HunterModel loadout={loadout} /> : <img
+      {loadout ? <HunterModel loadout={loadout} mode={battleWeaponArt ? 'weapon' : 'armor'} /> : <img
         src={src}
         alt="支援猎人立绘"
         className="w-full h-full object-cover object-top"

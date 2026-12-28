@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { HunterModel } from '../components/sprites/HunterModel';
 import { HunterPortrait } from '../components/sprites/ArtSprites';
-import { HUNTER_SET_IMAGES } from '../data/visuals';
-import { ARMOR_LIST, WEAPON_LIST } from '../data/equipment';
+import { HUNTER_SET_IMAGES, WEAPON_HUNTER_IMAGES } from '../data/visuals';
+import { ARMOR_LIST, WEAPON_LIST, WEAPON_TYPE_META } from '../data/equipment';
 import { buildMySosCard } from '../data/sosHunters';
 import { currentLoadout, resolveAppearance } from './hunterAppearance';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
@@ -41,10 +41,17 @@ it('试穿优先显示目标套装，未知系列按胸甲、武器、希望套�
   expect(resolveAppearance(gear).portraitSet).toBe('hope');
 });
 
-it('574 把下位/上位武器的类别、阶位与系列标识可区分，强化显示发光', () => {
+it('840 把下位/上位武器的类别、阶位与系列标识可区分，且战斗模式加载全14类武器专属立绘', () => {
   const models = WEAPON_LIST.map(w => model({ ...gear, equippedWeaponId: w.id }));
-  expect(new Set(models).size).toBe(574);
+  expect(new Set(models).size).toBe(840);
   expect(model({ ...gear, enhanceLevel: 5 })).toContain('drop-shadow');
+  for (const wType of Object.keys(WEAPON_TYPE_META) as Array<keyof typeof WEAPON_TYPE_META>) {
+    const sample = WEAPON_LIST.find((w) => w.type === wType)!;
+    const html = renderToStaticMarkup(
+      createElement(HunterModel, { loadout: { ...gear, equippedWeaponId: sample.id }, mode: 'weapon' })
+    );
+    expect(html, wType).toContain(`<img src="${WEAPON_HUNTER_IMAGES[wType]}"`);
+  }
 });
 
 it('单件装备独立呈现，卸下后不残留', () => {

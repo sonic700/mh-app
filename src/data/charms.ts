@@ -12,7 +12,7 @@ const recipes: [string, string, SkillId, number][] = [
   ['guard', '铁壁', 'defense_boost', 4], ['wound', '锁刃', 'flayer', 3],
   ['fury', '挑战', 'agitator', 3],
 ];
-export const CHARMS: ArmorDefinition[] = [
+const RAW_CHARMS: ArmorDefinition[] = [
   {
     id: 'charm_botanist',
     rank: 'low',
@@ -90,13 +90,17 @@ export const CHARMS: ArmorDefinition[] = [
   },
   ...recipes.map(([key, label, skill, level], i): ArmorDefinition => {
     const s = SERIES[Math.min(i + 1, SERIES.length - 1)];
-    const isHigh = s.rank === 'high';
+    const isHigh = s.unlockHr >= 4;
     const mainMat = isHigh ? (HR_MONSTER_MAT_MAP[s.main] ?? s.main) : s.main;
     return {
-      id: 'charm_' + key, rank: s.rank, slot: 'charm', name: label + '护石', setName: '护石', setKey: 'charm',
+      id: 'charm_' + key, rank: isHigh ? 'high' : 'low', slot: 'charm', name: label + '护石', setName: '护石', setKey: 'charm',
       rarity: s.rarity, defense: s.rarity * 2, elementRes: {}, skills: { [skill]: level },
       craftCost: { zenny: Math.round(s.price * 1.1), materials: { [mainMat]: 3, [s.secondary]: 1 } },
       unlockHr: s.unlockHr, description: `${isHigh ? '上位' : '下位'} · ${s.label}素材制成的${label}护石。`,
     };
   }),
 ];
+
+export const CHARMS: ArmorDefinition[] = [...RAW_CHARMS].sort(
+  (a, b) => a.unlockHr - b.unlockHr || a.rarity - b.rarity || a.defense - b.defense
+);

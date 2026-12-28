@@ -94,29 +94,49 @@ export const DIFFICULTY_META: Record<
     atkMult: ATTACK_SCALE.low,
     rewardMult: 1.0,
     color: '#6ad196',
-    desc: '开荒阶段（预计第1~4天），熟悉采集、部位破坏与下位锻造强化，攒够下位毕业装冲击HR4上位。',
+    desc: '下位主线（预计第1~5天）：推进全5张地图直至击败下位最终BOSS「白炽龙」，通关即解锁上位！',
   },
   high: {
     label: '上位任务',
     shortLabel: '上位',
-    unlockHr: 4,
+    unlockHr: 8,
     hpMult: 3.1,
     atkMult: ATTACK_SCALE.high,
     rewardMult: 1.9,
     color: '#f2b84b',
-    desc: '中期核心（预计第5~10天），产出上位专属鳞皮/灵鹤石/坚龙骨/上位狩猎证S，全面换装上位α防具！',
+    desc: '击败下位「白炽龙」解禁（预计第6~10天）！产出全29怪上位专属鳞皮、灵鹤石、坚龙骨、上位狩猎证S，全面换装上位α防具！',
   },
   tempered: {
     label: '历战个体',
     shortLabel: '历战',
-    unlockHr: 7,
+    unlockHr: 8,
     hpMult: 5.4,
     atkMult: ATTACK_SCALE.tempered,
     rewardMult: 3.2,
     color: '#c47dff',
-    desc: '终局高难（预计第11~15天），血厚攻高含致命大招，强化满级上位α防具+3级珠冲刺历战白炽龙通关！',
+    desc: '击败上位「锁刃龙」或「白炽龙」解禁（预计第11~15天）！血厚攻高含致命大招，产出重铠玉、3级珠与历战之证！',
   },
 };
+
+/** Canonical MH Wilds: High Rank unlocks after defeating Low Rank final boss Zoh Shia (白炽龙)! */
+export function isHighRankUnlocked(state: GameState): boolean {
+  return (state.codex.zoh_shia?.kills ?? 0) >= 1;
+}
+
+/** Tempered Endgame unlocks after defeating High Rank Arkveld or High Rank Zoh Shia! */
+export function isTemperedUnlocked(state: GameState): boolean {
+  return (
+    isHighRankUnlocked(state) &&
+    ((state.codex.arkveld?.highRankKills ?? 0) >= 1 ||
+      (state.codex.zoh_shia?.highRankKills ?? 0) >= 1)
+  );
+}
+
+export function isDifficultyUnlocked(state: GameState, difficulty: HuntDifficulty): boolean {
+  if (difficulty === 'low') return true;
+  if (difficulty === 'high') return isHighRankUnlocked(state);
+  return isTemperedUnlocked(state);
+}
 
 export const ARMOR_SLOTS_ALL: ArmorSlot[] = ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'];
 

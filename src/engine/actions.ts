@@ -37,6 +37,8 @@ import {
   availableDecorationCount,
   computeHunterStats,
   DIFFICULTY_META,
+  isDifficultyUnlocked,
+  isHighRankUnlocked,
   matchText,
   weaponEnhanceCost,
 } from './stats';
@@ -79,7 +81,7 @@ function deductCost(
 
 export function setHuntDifficulty(state: GameState, difficulty: HuntDifficulty): GameState {
   const meta = DIFFICULTY_META[difficulty];
-  if (state.hr < meta.unlockHr) return state;
+  if (!isDifficultyUnlocked(state, difficulty)) return state;
   return {
     ...state,
     difficulty,
@@ -288,6 +290,7 @@ export function setHunterTactics(state: GameState, tactics: HunterTactics): Game
 export function craftOrEquipWeapon(state: GameState, weaponId: string): GameState {
   const weapon = WEAPONS[weaponId];
   if (!weapon || state.hr < weapon.unlockHr) return state;
+  if (weapon.rank === 'high' && !isHighRankUnlocked(state) && !state.ownedWeaponIds.includes(weaponId)) return state;
 
   if (state.equippedWeaponId === weaponId) return state;
   const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
@@ -423,6 +426,7 @@ export function socketDecoration(
 export function craftOrEquipArmor(state: GameState, armorId: string): GameState {
   const armor = ARMORS[armorId];
   if (!armor || state.hr < armor.unlockHr || state.equippedArmor[armor.slot] === armorId) return state;
+  if (armor.rank === 'high' && !isHighRankUnlocked(state) && !state.ownedArmorIds.includes(armorId)) return state;
 
   if (state.ownedArmorIds.includes(armorId)) {
     const nextState: GameState = {

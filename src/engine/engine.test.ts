@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { GameState } from '../types/game';
 import { MONSTERS } from '../data/monsters';
 import {
   applyEquipmentLoadout,
@@ -17,7 +18,7 @@ import {
   computeOfflineProgress,
   stepGameState,
 } from './simulation';
-import { calculateHunterHit, calculateMonsterHit, computeHunterStats, recommendedDefense } from './stats';
+import { calculateHunterHit, calculateMonsterHit, computeHunterStats, isHighRankUnlocked, isTemperedUnlocked, recommendedDefense } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 
 describe('MH Wilds Datamined Idle Engine v2', () => {
@@ -182,9 +183,12 @@ describe('MH Wilds Datamined Idle Engine v2', () => {
 
   it('enforces real Tempered difficulty where undergeared hunters genuinely cart (人会死)', () => {
     // Undergeared Hope starter set fighting Tempered Arkveld with 0 potions -> MUST cart!
-    let state = {
+    let state: GameState = {
       ...createInitialGameState(1000),
       hr: 8,
+      codex: {
+        zoh_shia: { kills: 1, highRankKills: 1, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+      },
       potions: 0,
       autoBuyPotions: false,
       autoSosOnDanger: false,
@@ -341,23 +345,26 @@ it('越阶防御压制 + 自定义配装方案与智能推荐配装及存档持�
   const geared = {
     ...base,
     hr: 8,
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
     ownedWeaponIds: ['hope_longsword', 'rey_dau_ls', 'arkveld_ls'],
     ownedArmorIds: [
       ...base.ownedArmorIds,
-      'arkveld_helm',
-      'arkveld_chest',
-      'arkveld_arms',
-      'arkveld_waist',
-      'arkveld_legs',
+      'arkveld_hr_helm',
+      'arkveld_hr_chest',
+      'arkveld_hr_arms',
+      'arkveld_hr_waist',
+      'arkveld_hr_legs',
       'charm_botanist',
       'charm_guard',
     ],
     equippedArmor: {
-      helm: 'arkveld_helm',
-      chest: 'arkveld_chest',
-      arms: 'arkveld_arms',
-      waist: 'arkveld_waist',
-      legs: 'arkveld_legs',
+      helm: 'arkveld_hr_helm',
+      chest: 'arkveld_hr_chest',
+      arms: 'arkveld_hr_arms',
+      waist: 'arkveld_hr_waist',
+      legs: 'arkveld_hr_legs',
       charm: 'charm_guard',
     },
   };
@@ -386,7 +393,7 @@ it('越阶防御压制 + 自定义配装方案与智能推荐配装及存档持�
   expect(s.equippedArmor.charm).toBe('charm_guard');
 
   s = applyMetaBuildTemplate(s, 'meta_arkveld_vamp');
-  expect(s.equippedArmor.chest).toBe('arkveld_chest');
+  expect(s.equippedArmor.chest).toBe('arkveld_hr_chest');
 
   const savedId = s.savedLoadouts[0].id;
   s = applyEquipmentLoadout(s, savedId);
@@ -401,4 +408,32 @@ it('越阶防御压制 + 自定义配装方案与智能推荐配装及存档持�
 
   s = deleteEquipmentLoadout(s, savedId);
   expect(s.savedLoadouts).toHaveLength(0);
+});
+
+it('严格按怪猎荒野主线解禁：未击败下位白炽龙不可解锁上位，击败后解锁上位，击败上位锁刃/白炽解锁历战', () => {
+  const hr8NoClear = { ...createInitialGameState(1000), hr: 8 };
+  expect(isHighRankUnlocked(hr8NoClear)).toBe(false);
+  expect(isTemperedUnlocked(hr8NoClear)).toBe(false);
+  expect(setHuntDifficulty(hr8NoClear, 'high').difficulty).toBe('low');
+
+  const clearedLowZoh = {
+    ...hr8NoClear,
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+  expect(isHighRankUnlocked(clearedLowZoh)).toBe(true);
+  expect(isTemperedUnlocked(clearedLowZoh)).toBe(false);
+  expect(setHuntDifficulty(clearedLowZoh, 'high').difficulty).toBe('high');
+  expect(setHuntDifficulty(clearedLowZoh, 'tempered').difficulty).toBe('low');
+
+  const clearedHighArk = {
+    ...clearedLowZoh,
+    codex: {
+      ...clearedLowZoh.codex,
+      arkveld: { kills: 1, highRankKills: 1, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+  expect(isTemperedUnlocked(clearedHighArk)).toBe(true);
+  expect(setHuntDifficulty(clearedHighArk, 'tempered').difficulty).toBe('tempered');
 });

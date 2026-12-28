@@ -33,17 +33,15 @@ import { computeOfflineProgress, stepGameState } from './simulation';
 const base = createInitialGameState(1);
 
 describe('装备完整性', () => {
-  it('每个系列覆盖全部武器和五个部位（含11套下位系列的上位α升级版），护石单列', () => {
-    // 30 base series + 11 Low-Rank series upgraded to High-Rank = 41 series tiers
-    // 41 * 14 = 574 weapons (154 Low Rank + 420 High Rank)
-    // 41 * 5 = 205 armor pieces (55 Low Rank + 150 High Rank α) + 20 charms = 225 armors
-    expect(Object.keys(WEAPONS)).toHaveLength(574);
-    expect(Object.keys(ARMORS)).toHaveLength(225);
+  it('每个系列覆盖全部14类武器和5个防具部位（全30系列均含下位与上位α双阶位），护石单列', () => {
+    // 30 series * 2 ranks (low + high) * 14 weapon types = 840 weapons
+    // 30 series * 2 ranks (low + high) * 5 armor slots = 300 armor pieces + 20 charms = 320 armors
+    expect(Object.keys(WEAPONS)).toHaveLength(840);
+    expect(Object.keys(ARMORS)).toHaveLength(320);
     expect(ARMOR_LIST.filter(a => a.slot === 'charm')).toHaveLength(20);
     expect(SERIES).toHaveLength(30);
     for (const s of SERIES) {
-      const ranks = s.rank === 'low' ? (['low', 'high'] as const) : (['high'] as const);
-      for (const r of ranks) {
+      for (const r of ['low', 'high'] as const) {
         const types = WEAPON_LIST.filter(w => w.series === s.key && w.rank === r).map(w => w.type);
         expect(types.sort(), `${s.key}:${r}`).toEqual(Object.keys(WEAPON_TYPE_META).sort());
         const pieces = ARMOR_LIST.filter(a => a.setKey === s.key && a.rank === r);
@@ -106,7 +104,16 @@ describe('装备完整性', () => {
       for (const [k, n] of Object.entries(item.skills)) {
         expect(n).toBeLessThanOrEqual(SKILLS[k as keyof typeof SKILLS].maxLevel);
       }
-      const state = { ...base, hr: item.unlockHr, zenny, materials };
+      const hrClearedCodex = {
+        zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+      };
+      const state = {
+        ...base,
+        hr: item.unlockHr,
+        zenny,
+        materials,
+        codex: item.rank === 'high' ? hrClearedCodex : {},
+      };
       const craft = 'slot' in item ? craftOrEquipArmor : craftOrEquipWeapon;
       if (zenny > 0) {
         expect(craft({ ...state, zenny: zenny - 1 }, item.id).zenny).toBe(zenny - 1);
@@ -200,20 +207,20 @@ it('属性阈值两侧的倍率及纯物理例外', () => {
 });
 
 it('铠玉护甲强化 +5、装饰品炼金与嵌石生效并完整保留于存档', () => {
-  let state = { ...base, hr: 8, zenny: 50000, ownedArmorIds: [...base.ownedArmorIds, 'arkveld_chest'] };
-  state = craftOrEquipArmor(state, 'arkveld_chest');
+  let state = { ...base, hr: 8, zenny: 50000, ownedArmorIds: [...base.ownedArmorIds, 'arkveld_hr_chest'] };
+  state = craftOrEquipArmor(state, 'arkveld_hr_chest');
   const defBefore = computeHunterStats(state).defense;
   for (let i = 0; i < 5; i++) {
     const cost = armorEnhanceCost(i, 6);
     state = enhanceArmor(
       { ...state, materials: { ...state.materials, [cost.sphereId]: cost.sphereQty } },
-      'arkveld_chest'
+      'arkveld_hr_chest'
     );
   }
-  expect(state.armorEnhanceLevels.arkveld_chest).toBe(5);
+  expect(state.armorEnhanceLevels.arkveld_hr_chest).toBe(5);
   expect(computeHunterStats(state).defense).toBe(defBefore + 50);
 
-  // Craft & socket Lv.3 Weakness Exploit jewel into Arkveld Chest slot 0 (size 3)
+  // Craft & socket Lv.3 Weakness Exploit jewel into Arkveld HR Chest slot 0 (size 3)
   state = craftDecoration(
     { ...state, materials: { ...state.materials, dragonite_ore: 3, ancient_wyvern_coin: 1 } },
     'deco_wex'
@@ -221,15 +228,15 @@ it('铠玉护甲强化 +5、装饰品炼金与嵌石生效并完整保留于存�
   expect(availableDecorationCount(state, 'deco_wex')).toBe(1);
   const wexBefore = computeHunterStats(state).skills.weakness_exploit ?? 0;
   // Cannot socket Lv.3 jewel into Lv.1 slot (index 2)
-  expect(socketDecoration(state, 'arkveld_chest', 2, 'deco_wex')).toBe(state);
+  expect(socketDecoration(state, 'arkveld_hr_chest', 2, 'deco_wex')).toBe(state);
   // Can socket into Lv.3 slot (index 0)
-  state = socketDecoration(state, 'arkveld_chest', 0, 'deco_wex');
+  state = socketDecoration(state, 'arkveld_hr_chest', 0, 'deco_wex');
   expect(availableDecorationCount(state, 'deco_wex')).toBe(0);
   expect(computeHunterStats(state).skills.weakness_exploit).toBe(wexBefore + 1);
 
   const restored = importSaveCode(exportSaveCode(state))!;
-  expect(restored.armorEnhanceLevels.arkveld_chest).toBe(5);
-  expect(restored.armorDecorations.arkveld_chest?.[0]).toBe('deco_wex');
+  expect(restored.armorEnhanceLevels.arkveld_hr_chest).toBe(5);
+  expect(restored.armorDecorations.arkveld_hr_chest?.[0]).toBe('deco_wex');
   expect(computeHunterStats(restored).defense).toBe(computeHunterStats(state).defense);
   expect(computeHunterStats(restored).skills.weakness_exploit).toBe(wexBefore + 1);
 });

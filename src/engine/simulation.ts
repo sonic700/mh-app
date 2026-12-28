@@ -35,6 +35,7 @@ import {
   calculateMonsterHit,
   computeHunterStats,
   hrExpNeeded,
+  isTemperedUnlocked,
   npcExpNeeded,
   recommendedDefense,
 } from './stats';
@@ -191,13 +192,7 @@ function awardHrExp(
     nextLogs = pushLog(
       nextLogs,
       'system',
-      `★ 猎人等级提升至 HR ${nextHr}！${
-        nextHr === 4
-          ? '【上位任务】已解禁！'
-          : nextHr === 7
-            ? '【历战个体】高难挑战已解禁！'
-            : '新区域、强敌与 5 部位防具图纸已解禁。'
-      }`,
+      `★ 猎人等级提升至 HR ${nextHr}！新区域、强敌与 5 部位防具图纸已解禁。`,
       now
     );
   }
@@ -553,6 +548,7 @@ function finalizeVictory(
   state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult);
   state.totalKills += 1;
 
+  const wasTemperedUnlocked = isTemperedUnlocked(state);
   const prevRec = state.codex[monster.id] ?? {
     kills: 0,
     highRankKills: 0,
@@ -572,6 +568,22 @@ function finalizeVictory(
       fastestMs: isNewRecord ? combat.elapsedMs : prevRec.fastestMs,
     },
   };
+  if (monster.id === 'zoh_shia' && prevRec.kills === 0) {
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      '🌟 【下位主线通关！】成功击败下位最终BOSS【白炽龙】！【上位任务】与全 30 套【上位装备 (α)】全面解禁！',
+      now
+    );
+  }
+  if (!wasTemperedUnlocked && isTemperedUnlocked(state)) {
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      '🔥 【历战个体解禁！】成功讨伐上位终局强敌，最高难度【历战个体】已全面开放！',
+      now
+    );
+  }
 
   state.lastVictory = {
     id: makeId('vic'),

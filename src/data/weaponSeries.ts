@@ -1,4 +1,4 @@
-import type { ElementType, DamageType, GearRank, SkillId, WeaponDefinition, WeaponType } from '../types/game';
+import type { ElementType, DamageType, SkillId, WeaponDefinition, WeaponType } from '../types/game';
 import { HR_MONSTER_MAT_MAP } from './materials';
 import { MONSTERS } from './monsters';
 
@@ -57,7 +57,7 @@ export const WEAPON_TYPE_META: Record<
   bow: { name: '弓', damageType: 'ammo', tag: '蓄力', styleDesc: '以追踪箭标记目标，蓄满射出龙之箭' },
 };
 
-// 每一行代表同一批素材可打造的装备，装备解锁不能早于素材来源。
+// 每一行代表同一怪物系列：全部30套均含【下位】（下位主线通关白炽龙前锻造）与【上位】（击败下位白炽龙解锁，消耗上位专属解包素材）双阶位！
 type Series = [prefix: string, raw: number, affinity: number, element: ElementType, value: number,
   main: string, secondary: string, skill: SkillId, defense: number];
 const series: Record<string, Series> = {
@@ -67,43 +67,44 @@ const series: Record<string, Series> = {
   balahara: ['沙海涡流', 126, 5, 'water', 195, 'balahara_shell', 'balahara_pearl', 'element_boost', 28],
   doshaguma: ['辟兽刚颚', 142, 0, 'none', 0, 'doshaguma_fur', 'doshaguma_fang', 'counterstrike', 36],
   lala_barina: ['刺花蔷薇', 128, 20, 'none', 0, 'lala_barina_floret', 'scarlet_amber', 'critical_eye', 34],
-  rey_dau: ['煌雷苍鸣', 156, 10, 'thunder', 290, 'rey_dau_scale', 'rey_dau_plate', 'crit_element', 59],
-  rompopolo: ['沼喷蚀雾', 176, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 62],
-  uth_duna: ['波衣激流', 168, 5, 'water', 320, 'uth_duna_scale', 'uth_duna_gem', 'element_boost', 71],
-  ajarakan: ['赫猿熔拳', 185, 0, 'fire', 240, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 75],
-  nu_udra: ['狱焰黑炎', 181, 5, 'fire', 370, 'nu_udra_tentacle', 'nu_udra_gem', 'resentment', 80],
-  hirabami: ['风铗寒羽', 183, 15, 'ice', 300, 'hirabami_membrane', 'frost_crystal', 'focus', 82],
-  gore: ['黑蚀黯影', 194, 25, 'dragon', 310, 'gore_scale', 'gore_feeler', 'critical_boost', 87],
-  jin_dahaad: ['冻峰绝寒', 209, 0, 'ice', 420, 'jin_dahaad_plate', 'jin_dahaad_gem', 'agitator', 96],
-  arkveld: ['锁刃孤影', 218, 5, 'dragon', 360, 'arkveld_chainblade', 'arkveld_gem', 'flayer', 97],
-  congalala: ['桃毛狂野', 130, 5, 'none', 0, 'congalala_pelt', 'congalala_claw', 'health_boost', 34],
-  gypceros: ['毒怪闪光', 134, 5, 'none', 0, 'gypceros_hide', 'gypceros_crest', 'defense_boost', 36],
-  yian_kut_ku: ['怪鸟烈焰', 142, 5, 'fire', 220, 'kut_ku_scale', 'kut_ku_ear', 'element_boost', 42],
-  rathian: ['雌火翠毒', 148, 10, 'fire', 210, 'rathian_scale', 'rathian_spike', 'health_boost', 46],
-  nerscylla: ['影蛛寒螯', 154, 20, 'none', 0, 'nerscylla_shell', 'nerscylla_claw', 'critical_eye', 50],
-  rathalos: ['火龙苍炎', 178, 15, 'fire', 340, 'rathalos_scale', 'rathalos_ruby', 'critical_boost', 70],
-  gravios: ['铠龙熔岩', 190, -5, 'fire', 290, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 82],
-  blangonga: ['雪狮冰牙', 186, 5, 'ice', 350, 'blangonga_pelt', 'blangonga_fang', 'agitator', 78],
-  guardian_doshaguma: ['护辟苍力', 174, 0, 'none', 0, 'g_doshaguma_fur', 'g_doshaguma_fang', 'counterstrike', 72],
-  guardian_rathalos: ['护火白炎', 188, 15, 'fire', 360, 'g_rathalos_scale', 'g_rathalos_plate', 'weakness_exploit', 78],
-  guardian_ebony_odogaron: ['护凶暗爪', 192, 20, 'dragon', 330, 'g_ebony_sinew', 'g_ebony_gem', 'burst', 84],
-  guardian_fulgur_anjanath: ['护雷苍颚', 196, 15, 'thunder', 360, 'g_fulgur_pelt', 'g_fulgur_gem', 'maximum_might', 86],
-  xu_wu: ['暗器金刃', 200, 15, 'none', 0, 'xu_wu_hide', 'xu_wu_fang', 'attack_boost', 86],
-  guardian_arkveld: ['护锁白垩', 214, 5, 'dragon', 390, 'g_arkveld_scale', 'g_arkveld_gem', 'flayer', 95],
-  zoh_shia: ['白炽圣光', 224, 10, 'dragon', 410, 'zoh_shia_crystal', 'zoh_shia_gem', 'agitator', 100],
+  rey_dau: ['煌雷苍鸣', 152, 10, 'thunder', 260, 'rey_dau_scale', 'rey_dau_plate', 'crit_element', 44],
+  rompopolo: ['沼喷蚀雾', 162, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 46],
+  uth_duna: ['波衣激流', 158, 5, 'water', 290, 'uth_duna_scale', 'uth_duna_gem', 'element_boost', 50],
+  ajarakan: ['赫猿熔拳', 170, 0, 'fire', 220, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 52],
+  nu_udra: ['狱焰黑炎', 168, 5, 'fire', 330, 'nu_udra_tentacle', 'nu_udra_gem', 'resentment', 55],
+  hirabami: ['风铗寒羽', 170, 15, 'ice', 270, 'hirabami_membrane', 'frost_crystal', 'focus', 56],
+  gore: ['黑蚀黯影', 178, 25, 'dragon', 280, 'gore_scale', 'gore_feeler', 'critical_boost', 59],
+  jin_dahaad: ['冻峰绝寒', 186, 0, 'ice', 360, 'jin_dahaad_plate', 'jin_dahaad_gem', 'agitator', 63],
+  arkveld: ['锁刃孤影', 192, 5, 'dragon', 320, 'arkveld_chainblade', 'arkveld_gem', 'flayer', 65],
+  congalala: ['桃毛狂野', 124, 5, 'none', 0, 'congalala_pelt', 'congalala_claw', 'health_boost', 26],
+  gypceros: ['毒怪闪光', 128, 5, 'none', 0, 'gypceros_hide', 'gypceros_crest', 'defense_boost', 28],
+  yian_kut_ku: ['怪鸟烈焰', 136, 5, 'fire', 200, 'kut_ku_scale', 'kut_ku_ear', 'element_boost', 34],
+  rathian: ['雌火翠毒', 142, 10, 'fire', 195, 'rathian_scale', 'rathian_spike', 'health_boost', 38],
+  nerscylla: ['影蛛寒螯', 148, 20, 'none', 0, 'nerscylla_shell', 'nerscylla_claw', 'critical_eye', 42],
+  rathalos: ['火龙苍炎', 166, 15, 'fire', 300, 'rathalos_scale', 'rathalos_ruby', 'critical_boost', 52],
+  gravios: ['铠龙熔岩', 174, -5, 'fire', 260, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 58],
+  blangonga: ['雪狮冰牙', 172, 5, 'ice', 310, 'blangonga_pelt', 'blangonga_fang', 'agitator', 55],
+  guardian_doshaguma: ['护辟苍力', 164, 0, 'none', 0, 'g_doshaguma_fur', 'g_doshaguma_fang', 'counterstrike', 52],
+  guardian_rathalos: ['护火白炎', 172, 15, 'fire', 320, 'g_rathalos_scale', 'g_rathalos_plate', 'weakness_exploit', 56],
+  guardian_ebony_odogaron: ['护凶暗爪', 176, 20, 'dragon', 300, 'g_ebony_sinew', 'g_ebony_gem', 'burst', 58],
+  guardian_fulgur_anjanath: ['护雷苍颚', 180, 15, 'thunder', 320, 'g_fulgur_pelt', 'g_fulgur_gem', 'maximum_might', 60],
+  xu_wu: ['暗器金刃', 182, 15, 'none', 0, 'xu_wu_hide', 'xu_wu_fang', 'attack_boost', 60],
+  guardian_arkveld: ['护锁白垩', 190, 5, 'dragon', 340, 'g_arkveld_scale', 'g_arkveld_gem', 'flayer', 64],
+  zoh_shia: ['白炽圣光', 198, 10, 'dragon', 360, 'zoh_shia_crystal', 'zoh_shia_gem', 'agitator', 68],
 };
 
-export const SERIES = Object.entries(series).map(([key, row]) => {
-  const [prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense] = row;
-  const monster = MONSTERS[key === 'gore' ? 'gore_magala' : key];
-  const unlockHr = monster?.unlockHr ?? 1;
-  const rank: GearRank = unlockHr >= 4 ? 'high' : 'low';
-  const hrMain = HR_MONSTER_MAT_MAP[main] ?? 'carbalite_ore';
-  const rarity: WeaponDefinition['rarity'] = !monster ? 1 : unlockHr === 1 ? 2 : unlockHr === 2 ? 3 : unlockHr <= 4 ? 4 : unlockHr === 5 ? 5 : 6;
-  const price = monster?.zennyReward ?? 0;
-  return { key, prefix, trueRaw, affinity, element, elementValue, main, hrMain, secondary, skill, defense,
-    price, rarity, unlockHr, rank, label: monster?.name ?? '希望' };
-});
+export const SERIES = Object.entries(series)
+  .map(([key, row]) => {
+    const [prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense] = row;
+    const monster = MONSTERS[key === 'gore' ? 'gore_magala' : key];
+    const unlockHr = monster?.unlockHr ?? 1;
+    const hrMain = HR_MONSTER_MAT_MAP[main] ?? 'carbalite_ore';
+    const rarity: WeaponDefinition['rarity'] = !monster ? 1 : unlockHr === 1 ? 2 : unlockHr <= 3 ? 3 : unlockHr <= 5 ? 4 : unlockHr <= 7 ? 5 : 6;
+    const price = monster?.zennyReward ?? 0;
+    return { key, prefix, trueRaw, affinity, element, elementValue, main, hrMain, secondary, skill, defense,
+      price, rarity, unlockHr, label: monster?.name ?? '希望' };
+  })
+  .sort((a, b) => a.unlockHr - b.unlockHr || a.defense - b.defense || a.trueRaw - b.trueRaw);
 
 function hrOreForUnlock(unlockHr: number): string {
   if (unlockHr >= 7) return 'novacrystal';
@@ -162,31 +163,21 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
     const id = s.key + '_' + (initial && ['ls', 'db', 'gs'].includes(suffix) ? type : suffix);
     const power = (rate: number, rarityVal: number) =>
       Math.round(rate * attackIntervalMs / 1000 * (1 + (rarityVal - 1) * .09));
-    const skills = { [s.skill]: s.rarity >= 4 ? 2 : 1 };
-    if (s.rarity >= 3) skills[skill] = (skills[skill] ?? 0) + 1;
+    const lowSkills: Partial<Record<SkillId, number>> = { [s.skill]: s.rarity >= 4 ? 2 : 1 };
+    if (s.rarity >= 3) lowSkills[skill] = (lowSkills[skill] ?? 0) + 1;
 
-    const baseCost = initial
+    // 1. Low-Rank weapon (forged strictly from Low-Rank materials during the Low-Rank campaign!)
+    const lowCost = initial
       ? { zenny: 0, materials: {} }
-      : s.rank === 'high'
-        ? {
-            zenny: Math.round(s.price * 4.2),
-            materials: {
-              [s.hrMain]: 12 + s.rarity * 3,
-              [hrOreForUnlock(s.unlockHr)]: 8 + s.rarity,
-              ...(s.unlockHr >= 5 ? { monster_hardbone: 6, hunter_symbol_s: 3 } : { monster_keenbone: 8 }),
-              [s.secondary]: s.rarity >= 5 ? 3 : 2,
-            },
-          }
-        : {
-            zenny: Math.round(s.price * 3.2),
-            materials: { [s.main]: 8 + s.rarity * 2, [s.secondary]: s.rarity >= 3 ? 2 : 1 },
-          };
-
-    const baseWeapon: WeaponDefinition = {
+      : {
+          zenny: Math.round(s.price * 3.0),
+          materials: { [s.main]: 8 + s.rarity * 2, [s.secondary]: s.rarity >= 3 ? 2 : 1 },
+        };
+    const lowWeapon: WeaponDefinition = {
       id,
       type,
       series: s.key,
-      rank: s.rank,
+      rank: 'low',
       damageType: meta.damageType,
       name: signature[id]?.[0] ?? s.prefix + meta.name,
       trueRaw: s.trueRaw,
@@ -195,49 +186,50 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
       elementValue: s.elementValue,
       rarity: s.rarity,
       unlockHr: s.unlockHr,
-      sharpness: s.rarity >= 6 ? 'white' : s.rarity >= 4 ? 'blue' : 'green',
+      sharpness: s.rarity >= 5 ? 'blue' : 'green',
       motionValue,
       attackIntervalMs,
       woundPower: power(wound, s.rarity),
       partBreakPower: power(part, s.rarity),
       koPower: power(ko, s.rarity),
       tailSeverPower: power(tail, s.rarity),
-      skills: signature[id]?.[1] ?? skills,
-      craftCost: baseCost,
-      description: `${s.rank === 'high' ? '上位' : '下位'} · ${s.label}系列 · ${meta.styleDesc}`,
+      skills: signature[id]?.[1] ?? lowSkills,
+      craftCost: lowCost,
+      description: `下位 · ${s.label}系列 · ${meta.styleDesc}`,
     };
 
-    if (s.rank === 'high') return [baseWeapon];
-
-    // Authentic MH Wilds: every Low-Rank weapon series also has a High-Rank upgraded variant (`*_hr_*`)
-    // forged strictly from High-Rank ores/bones & High-Rank monster materials (unlocks at HR 4+).
-    const hrUnlock = s.unlockHr >= 3 ? 5 : 4;
-    const hrRarity = Math.min(6, Math.max(4, s.rarity + 2)) as WeaponDefinition['rarity'];
+    // 2. High-Rank weapon (`*_hr_*`, unlocked upon clearing Low-Rank final boss Zoh Shia!)
+    const hrUnlock = Math.max(4, s.unlockHr);
+    const hrRarity = Math.min(6, Math.max(4, s.rarity + 1)) as WeaponDefinition['rarity'];
     const hrSkills: Partial<Record<SkillId, number>> = {
-      [s.skill]: 2,
-      [skill]: hrRarity >= 5 ? 2 : 1,
+      ...(signature[id]?.[1] ?? lowSkills),
     };
-    const hrCost = initial
-      ? { zenny: 3600, materials: { carbalite_ore: 12, monster_keenbone: 8 } }
+    hrSkills[s.skill] = Math.min(3, Math.max(2, hrSkills[s.skill] ?? 2));
+    if (!hrSkills[skill]) hrSkills[skill] = hrRarity >= 5 ? 2 : 1;
+
+    const hrMaterials: Record<string, number> = initial
+      ? { carbalite_ore: 12, monster_keenbone: 8 }
       : {
-          zenny: Math.round(Math.max(3200, s.price * 4.5)),
-          materials: {
-            [s.hrMain]: 14 + s.rarity * 3,
-            [hrOreForUnlock(hrUnlock)]: 8,
-            [s.secondary]: 2,
-          },
+          [s.hrMain]: 12 + hrRarity * 3,
+          [hrOreForUnlock(hrUnlock)]: 8 + hrRarity,
+          ...(hrUnlock >= 5 ? { monster_hardbone: 6, hunter_symbol_s: 3 } : { monster_keenbone: 8 }),
+          [s.secondary]: hrRarity >= 5 ? 3 : 2,
         };
+    const hrCost: WeaponDefinition['craftCost'] = {
+      zenny: initial ? 3600 : Math.round(Math.max(3200, s.price * 4.2)),
+      materials: hrMaterials,
+    };
     const hrWeapon: WeaponDefinition = {
       id: `${s.key}_hr_${suffix}`,
       type,
       series: s.key,
       rank: 'high',
       damageType: meta.damageType,
-      name: `${baseWeapon.name.replace(/ I$/, '')}·上位`,
-      trueRaw: initial ? 158 : s.trueRaw + 36,
-      affinity: Math.min(35, s.affinity + (initial ? 5 : 5)),
+      name: `${lowWeapon.name.replace(/ I$/, '')}·上位`,
+      trueRaw: initial ? 158 : s.trueRaw + 40,
+      affinity: Math.min(35, s.affinity + 5),
       element: s.element,
-      elementValue: s.elementValue > 0 ? s.elementValue + 70 : 0,
+      elementValue: s.elementValue > 0 ? s.elementValue + 75 : 0,
       rarity: hrRarity,
       unlockHr: hrUnlock,
       sharpness: hrRarity >= 6 ? 'white' : 'blue',
@@ -251,6 +243,6 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
       craftCost: hrCost,
       description: `上位进阶 · ${s.label}上位素材锻造 · ${meta.styleDesc}`,
     };
-    return [baseWeapon, hrWeapon];
+    return [lowWeapon, hrWeapon];
   })
 );

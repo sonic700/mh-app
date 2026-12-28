@@ -1,10 +1,27 @@
 import { FINISHES } from './equipmentVisuals';
-import type { NpcId } from '../types/game';
+import type { NpcId, WeaponType } from '../types/game';
 
 /**
- * Asset mappings for generated high-craft Monster Hunter Wilds illustrations
- * and 2x2 tribal guild monster emblem sheets.
+ * Asset mappings for generated high-craft Monster Hunter Wilds illustrations,
+ * 14 weapon combat stance portraits, and 2x2 tribal guild monster emblem sheets.
  */
+
+export const WEAPON_HUNTER_IMAGES: Record<WeaponType, string> = {
+  greatsword: '/assets/weapons/greatsword.jpg',
+  longsword: '/assets/weapons/longsword.jpg',
+  sns: '/assets/weapons/sns.jpg',
+  dual_blades: '/assets/weapons/dual_blades.jpg',
+  hammer: '/assets/weapons/hammer.jpg',
+  hunting_horn: '/assets/weapons/hunting_horn.jpg',
+  lance: '/assets/weapons/lance.jpg',
+  gunlance: '/assets/weapons/gunlance.jpg',
+  switch_axe: '/assets/weapons/switch_axe.jpg',
+  charge_blade: '/assets/weapons/charge_blade.jpg',
+  insect_glaive: '/assets/weapons/insect_glaive.jpg',
+  light_bowgun: '/assets/weapons/light_bowgun.jpg',
+  heavy_bowgun: '/assets/weapons/heavy_bowgun.jpg',
+  bow: '/assets/weapons/bow.jpg',
+};
 
 export const HUNTER_SET_IMAGES = {
   hope: '/assets/hunters/hope.jpg',

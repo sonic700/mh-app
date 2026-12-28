@@ -17,7 +17,7 @@ import { WEAPONS } from '../data/equipment';
 import { immuneElements, MONSTER_LIST } from '../data/monsters';
 import { monsterPartHitzones } from '../data/monsterParts';
 import { ZONE_ORDER, ZONES } from '../data/zones';
-import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, matchText, recommendedDefense } from '../engine/stats';
+import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, matchText, recommendedDefense } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
 import { MonsterIcon } from './sprites/ArtSprites';
 
@@ -59,8 +59,9 @@ export function ZonesTab({
         <div className="grid grid-cols-3 gap-1.5">
           {(['low', 'high', 'tempered'] as const).map((diffId) => {
             const meta = DIFFICULTY_META[diffId];
-            const unlocked = state.hr >= meta.unlockHr;
+            const unlocked = isDifficultyUnlocked(state, diffId);
             const active = state.difficulty === diffId;
+            const lockHint = diffId === 'high' ? '通关下位白炽龙' : '通关上位终局';
             return (
               <button
                 key={diffId}
@@ -80,7 +81,7 @@ export function ZonesTab({
                   {meta.shortLabel}
                 </div>
                 <div className="text-[9px] text-[#9b9589] mt-0.5 tabular-nums">
-                  {unlocked ? `攻×${meta.atkMult} 奖×${meta.rewardMult}` : `HR ${meta.unlockHr} 解锁`}
+                  {unlocked ? `攻×${meta.atkMult} 奖×${meta.rewardMult}` : lockHint}
                 </div>
               </button>
             );
