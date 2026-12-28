@@ -90,42 +90,42 @@ export const DIFFICULTY_META: Record<
     label: '下位任务',
     shortLabel: '下位',
     unlockHr: 1,
-    hpMult: 1.45,
+    hpMult: 1.75,
     atkMult: ATTACK_SCALE.low,
     rewardMult: 1.0,
     color: '#6ad196',
-    desc: '开荒推荐，适合熟悉区域采集、部位肉质与破位断尾、护甲强化与初阶锻造。',
+    desc: '开荒阶段（预计第1~4天），熟悉采集、部位破坏与下位锻造强化，攒够下位毕业装冲击HR4上位。',
   },
   high: {
     label: '上位任务',
     shortLabel: '上位',
     unlockHr: 4,
-    hpMult: 2.55,
+    hpMult: 3.1,
     atkMult: ATTACK_SCALE.high,
     rewardMult: 1.9,
     color: '#f2b84b',
-    desc: '怪物血量/伤害大幅提升且会发怒（触发挑战者），掉落高阶宝玉、上铠玉与 2 级装饰品！',
+    desc: '中期核心（预计第5~10天），产出上位专属鳞皮/灵鹤石/坚龙骨/上位狩猎证S，全面换装上位α防具！',
   },
   tempered: {
     label: '历战个体',
     shortLabel: '历战',
     unlockHr: 7,
-    hpMult: 4.35,
+    hpMult: 5.4,
     atkMult: ATTACK_SCALE.tempered,
     rewardMult: 3.2,
     color: '#c47dff',
-    desc: '极高危！历战强敌血厚攻高且具备致命蓄力大招，强化满级护甲+嵌珠成型必备，产出重铠玉、3 级珠与历战之证！',
+    desc: '终局高难（预计第11~15天），血厚攻高含致命大招，强化满级上位α防具+3级珠冲刺历战白炽龙通关！',
   },
 };
 
 export const ARMOR_SLOTS_ALL: ArmorSlot[] = ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'];
 
 export function hrExpNeeded(hr: number): number {
-  return Math.round(145 * Math.pow(hr, 1.48));
+  return Math.round(1200 * Math.pow(hr, 2.55));
 }
 
 export function npcExpNeeded(level: number): number {
-  return Math.round(125 * Math.pow(level, 1.35));
+  return Math.round(680 * Math.pow(level, 1.95));
 }
 
 export function armorDefenseBonus(rarity: number, level: number): number {
@@ -145,10 +145,11 @@ export function armorEnhanceCost(
       : rarity >= 3
         ? 'armor_sphere_plus'
         : 'armor_sphere';
+  const qtyTable = [0, 3, 6, 10, 15, 22];
   return {
-    zenny: Math.round((180 + rarity * 150) * nextLv),
+    zenny: Math.round((420 + rarity * 360) * nextLv),
     sphereId,
-    sphereQty: nextLv <= 2 ? 1 : nextLv <= 4 ? 2 : 3,
+    sphereQty: qtyTable[nextLv] ?? 22,
   };
 }
 
@@ -173,16 +174,19 @@ export function weaponEnhanceCost(
   const nextLv = currentLevel + 1;
   const oreId =
     rarity >= 6
-      ? 'frost_crystal'
+      ? 'novacrystal'
       : rarity >= 5
-        ? 'dragonite_ore'
-        : rarity >= 3
-          ? 'machalite_ore'
-          : 'earth_crystal';
+        ? 'fucium_ore'
+        : rarity >= 4
+          ? 'carbalite_ore'
+          : rarity >= 3
+            ? 'machalite_ore'
+            : 'earth_crystal';
+  const qtyTable = [0, 4, 8, 13, 20, 28];
   return {
-    zenny: Math.round((240 + rarity * 200) * nextLv),
+    zenny: Math.round((520 + rarity * 440) * nextLv),
     oreId,
-    oreQty: 2 + nextLv * 2,
+    oreQty: qtyTable[nextLv] ?? 28,
   };
 }
 
@@ -912,9 +916,9 @@ export function calculateHunterHit(
 }
 
 export function recommendedDefense(monster: MonsterDefinition, difficulty: HuntDifficulty): number {
-  if (difficulty === 'tempered') return Math.round(monster.rank * 92 + (monster.isApex ? 35 : 0));
-  if (difficulty === 'high') return Math.round(monster.rank * 66 + (monster.isApex ? 20 : 0));
-  return monster.rank <= 1 ? 50 : Math.round(monster.rank * 48);
+  if (difficulty === 'tempered') return Math.round(monster.rank * 94 + (monster.isApex ? 35 : 0));
+  if (difficulty === 'high') return Math.round(monster.rank * 68 + (monster.isApex ? 20 : 0));
+  return monster.rank <= 1 ? 82 : Math.round(monster.rank * 62);
 }
 
 export function calculateMonsterHit(

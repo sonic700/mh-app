@@ -61,12 +61,12 @@ export const WEAPON_TYPE_META: Record<
 type Series = [prefix: string, raw: number, affinity: number, element: ElementType, value: number,
   main: string, secondary: string, skill: SkillId, defense: number];
 const series: Record<string, Series> = {
-  hope: ['希望', 110, 5, 'none', 0, 'earth_crystal', 'monster_bone_s', 'attack_boost', 18],
-  chatacabra: ['缠蛙砂岩', 127, 0, 'none', 0, 'chatacabra_hide', 'chatacabra_jaw', 'defense_boost', 28],
-  quematrice: ['炎尾烈焰', 121, 5, 'fire', 170, 'quematrice_scale', 'quematrice_igniter', 'attack_boost', 30],
-  balahara: ['沙海涡流', 132, 5, 'water', 200, 'balahara_shell', 'balahara_pearl', 'element_boost', 36],
-  doshaguma: ['辟兽刚颚', 149, 0, 'none', 0, 'doshaguma_fur', 'doshaguma_fang', 'counterstrike', 44],
-  lala_barina: ['刺花蔷薇', 132, 20, 'none', 0, 'lala_barina_floret', 'scarlet_amber', 'critical_eye', 40],
+  hope: ['希望', 88, 0, 'none', 0, 'earth_crystal', 'monster_bone_s', 'attack_boost', 6],
+  chatacabra: ['缠蛙砂岩', 116, 0, 'none', 0, 'chatacabra_hide', 'chatacabra_jaw', 'defense_boost', 18],
+  quematrice: ['炎尾烈焰', 114, 5, 'fire', 160, 'quematrice_scale', 'quematrice_igniter', 'attack_boost', 22],
+  balahara: ['沙海涡流', 126, 5, 'water', 195, 'balahara_shell', 'balahara_pearl', 'element_boost', 28],
+  doshaguma: ['辟兽刚颚', 142, 0, 'none', 0, 'doshaguma_fur', 'doshaguma_fang', 'counterstrike', 36],
+  lala_barina: ['刺花蔷薇', 128, 20, 'none', 0, 'lala_barina_floret', 'scarlet_amber', 'critical_eye', 34],
   rey_dau: ['煌雷苍鸣', 156, 10, 'thunder', 290, 'rey_dau_scale', 'rey_dau_plate', 'crit_element', 59],
   rompopolo: ['沼喷蚀雾', 176, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 62],
   uth_duna: ['波衣激流', 168, 5, 'water', 320, 'uth_duna_scale', 'uth_duna_gem', 'element_boost', 71],
@@ -169,17 +169,17 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
       ? { zenny: 0, materials: {} }
       : s.rank === 'high'
         ? {
-            zenny: Math.round(s.price * 1.8),
+            zenny: Math.round(s.price * 4.2),
             materials: {
-              [s.hrMain]: 3 + s.rarity,
-              [hrOreForUnlock(s.unlockHr)]: 2,
-              ...(s.unlockHr >= 5 ? { monster_hardbone: 2, hunter_symbol_s: 1 } : { monster_keenbone: 2 }),
-              [s.secondary]: 1,
+              [s.hrMain]: 12 + s.rarity * 3,
+              [hrOreForUnlock(s.unlockHr)]: 8 + s.rarity,
+              ...(s.unlockHr >= 5 ? { monster_hardbone: 6, hunter_symbol_s: 3 } : { monster_keenbone: 8 }),
+              [s.secondary]: s.rarity >= 5 ? 3 : 2,
             },
           }
         : {
-            zenny: Math.round(s.price * 1.6),
-            materials: { [s.main]: 3 + s.rarity, [s.secondary]: 1 },
+            zenny: Math.round(s.price * 3.2),
+            materials: { [s.main]: 8 + s.rarity * 2, [s.secondary]: s.rarity >= 3 ? 2 : 1 },
           };
 
     const baseWeapon: WeaponDefinition = {
@@ -218,13 +218,13 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
       [skill]: hrRarity >= 5 ? 2 : 1,
     };
     const hrCost = initial
-      ? { zenny: 1200, materials: { carbalite_ore: 4, monster_keenbone: 2 } }
+      ? { zenny: 3600, materials: { carbalite_ore: 12, monster_keenbone: 8 } }
       : {
-          zenny: Math.round(Math.max(1100, s.price * 2.4)),
+          zenny: Math.round(Math.max(3200, s.price * 4.5)),
           materials: {
-            [s.hrMain]: 4 + s.rarity,
-            [hrOreForUnlock(hrUnlock)]: 2,
-            [s.secondary]: 1,
+            [s.hrMain]: 14 + s.rarity * 3,
+            [hrOreForUnlock(hrUnlock)]: 8,
+            [s.secondary]: 2,
           },
         };
     const hrWeapon: WeaponDefinition = {

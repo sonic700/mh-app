@@ -3,6 +3,7 @@ import type { Loadout } from '../../types/game';
 import { resolveAppearance } from '../../engine/hunterAppearance';
 import { ARMORS, WEAPON_TYPE_META } from '../../data/equipment';
 import { CharmLayer } from './CharmLayer';
+import { WeaponArt } from './WeaponArt';
 
 const slots = ['helm', 'chest', 'arms', 'waist', 'legs'] as const;
 
@@ -11,6 +12,7 @@ export const HunterModel = memo(function HunterModel({ loadout, previewSet }: { 
   const { weapon, finish, enhance } = gear;
   return <div className="hunter-model">
     <img src={gear.portrait} alt={`${gear.portraitName}猎人立绘`} draggable={false} />
+    <WeaponArt weapon={weapon} finish={finish} enhance={enhance} />
     <span className="hunter-weapon" data-rank={weapon.rank} title={weapon.name} style={{
       borderColor: finish.trim, color: finish.light,
       filter: enhance ? `drop-shadow(0 0 ${1 + enhance}px ${finish.trim})` : undefined,

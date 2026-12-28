@@ -137,20 +137,20 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
     const baseMaterials: Record<string, number> = {};
     if (s.price) {
       if (s.rank === 'high') {
-        baseMaterials[s.hrMain] = 2 + Math.floor(s.rarity / 2) + (slot === 'chest' ? 1 : 0);
-        baseMaterials[hrOreForArmor(s.unlockHr)] = slot === 'chest' ? 2 : 1;
+        baseMaterials[s.hrMain] = 8 + s.rarity * 2 + (slot === 'chest' ? 4 : 0);
+        baseMaterials[hrOreForArmor(s.unlockHr)] = slot === 'chest' ? 8 : 5;
         if (s.unlockHr >= 5 && (slot === 'chest' || slot === 'helm')) {
-          baseMaterials.monster_hardbone = 1;
+          baseMaterials.monster_hardbone = 4;
         }
         if (s.unlockHr >= 5 && slot === 'chest') {
-          baseMaterials.hunter_symbol_s = 1;
+          baseMaterials.hunter_symbol_s = 3;
         }
-        if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) baseMaterials[s.secondary] = 1;
-        if (id === 'gore_chest') baseMaterials.gore_nyctgem = 1;
-        if (id === 'arkveld_waist') baseMaterials.tempered_badge = 1;
+        if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) baseMaterials[s.secondary] = s.rarity >= 5 ? 2 : 1;
+        if (id === 'gore_chest') baseMaterials.gore_nyctgem = 2;
+        if (id === 'arkveld_waist') baseMaterials.tempered_badge = 4;
       } else {
-        baseMaterials[s.main] = 2 + Math.floor(s.rarity / 2) + (slot === 'chest' ? 1 : 0);
-        if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) baseMaterials[s.secondary] = 1;
+        baseMaterials[s.main] = 6 + s.rarity * 2 + (slot === 'chest' ? 2 : 0);
+        if (slot === 'chest' || (s.rarity >= 4 && slot === 'legs')) baseMaterials[s.secondary] = s.rarity >= 3 ? 2 : 1;
       }
     }
     const rawName = specialties[id]?.[0] ?? PIECE_NAMES[s.key]?.[i] ?? s.prefix + parts[i] + 'α';
@@ -173,7 +173,7 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
       unlockHr: s.unlockHr,
       craftCost: {
         materials: baseMaterials,
-        zenny: Math.round(s.price * (slot === 'chest' ? 1.2 : 0.95)),
+        zenny: Math.round(s.price * (slot === 'chest' ? 2.8 : 2.1)),
       },
       description: `${s.rank === 'high' ? '上位α防具' : '下位防具'} · ${s.label}荒野模型复刻 · ${parts[i]}`,
     };
@@ -192,11 +192,11 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
     }
     const hrMaterials: Record<string, number> =
       s.key === 'hope'
-        ? { carbalite_ore: slot === 'chest' ? 3 : 2, monster_keenbone: 1 }
+        ? { carbalite_ore: slot === 'chest' ? 10 : 6, monster_keenbone: 4 }
         : {
-            [s.hrMain]: 2 + Math.floor(hrRarity / 2) + (slot === 'chest' ? 1 : 0),
-            [hrOreForArmor(hrUnlock)]: slot === 'chest' ? 2 : 1,
-            ...(slot === 'chest' || slot === 'legs' ? { [s.secondary]: 1 } : {}),
+            [s.hrMain]: 8 + hrRarity * 2 + (slot === 'chest' ? 4 : 0),
+            [hrOreForArmor(hrUnlock)]: slot === 'chest' ? 8 : 5,
+            ...(slot === 'chest' || slot === 'legs' ? { [s.secondary]: 2 } : {}),
           };
 
     const hrPiece: ArmorDefinition = {
@@ -215,7 +215,7 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
       unlockHr: hrUnlock,
       craftCost: {
         materials: hrMaterials,
-        zenny: Math.round(Math.max(850, s.price * 1.85) * (slot === 'chest' ? 1.2 : 0.95)),
+        zenny: Math.round(Math.max(2400, s.price * 3.8) * (slot === 'chest' ? 1.2 : 0.95)),
       },
       description: `上位α防具 · ${s.label}上位素材复刻 · ${parts[i]}`,
     };

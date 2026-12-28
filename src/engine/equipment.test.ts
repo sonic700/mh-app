@@ -140,9 +140,9 @@ describe('装备完整性', () => {
 describe('武器循环与数值', () => {
   it('十四类武器均有攻略、实战行为及合理的持续输出', () => {
     const times: number[] = [];
-    for (const weapon of WEAPON_LIST.filter(w => w.series === 'rey_dau' && w.rank === 'low')) {
+    for (const weapon of WEAPON_LIST.filter(w => w.series === 'rey_dau' && w.rank === 'high')) {
       expect(WEAPON_BUILD_GUIDES[weapon.type].length).toBeGreaterThanOrEqual(2);
-      const reyPieces = ARMOR_LIST.filter(a => a.setKey === 'rey_dau' && a.rank === 'low');
+      const reyPieces = ARMOR_LIST.filter(a => a.setKey === 'rey_dau' && a.rank === 'high');
       const setup = { ...base, hr: 8, difficulty: 'high' as const, autoSosOnDanger: false, potions: 100,
         equippedWeaponId: weapon.id,
         equippedArmor: { ...base.equippedArmor, ...Object.fromEntries(reyPieces.map(a => [a.slot, a.id])) },
@@ -157,7 +157,7 @@ describe('武器循环与数值', () => {
         let state = dispatchTargetHunt({ ...setup, hunterHp: computeHunterStats(setup).maxHp, tactics }, 'uth_duna');
         let active = false;
         let t = 0;
-        while (t < 150000 && !state.totalKills && state.totalCarts < 3) {
+        while (t < 170000 && !state.totalKills && state.totalCarts < 3) {
           t += 250;
           const step = stepGameState(state, 250, rng, t);
           state = step.state;

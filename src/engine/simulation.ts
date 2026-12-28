@@ -522,9 +522,9 @@ function finalizeVictory(
   state.materials = addMaterial(state.materials, sphereId, sphereQty);
   gainedNames.push(`${MATERIALS[sphereId].name}×${sphereQty}`);
 
-  // Appraisal Decoration Drop (宝珠鉴定奖励)
+  // Appraisal Decoration Drop (宝珠鉴定奖励 — 14-day grind cadence)
   const decoChance =
-    combat.difficulty === 'tempered' ? 0.78 : combat.difficulty === 'high' ? 0.42 : 0.22;
+    combat.difficulty === 'tempered' ? 0.38 : combat.difficulty === 'high' ? 0.18 : 0.08;
   if (rng() < decoChance) {
     const tier: 1 | 2 | 3 =
       combat.difficulty === 'tempered'
@@ -1433,7 +1433,7 @@ export function stepGameState(
       combat.npcNextAttackMs = Math.max(-deltaMs, combat.npcNextAttackMs) + npc.attackIntervalMs;
       const npcHz = (monster.hitzones[npc.damageType] ?? 60) / 60;
       const npcPower =
-        (npc.baseAttack + state.hr * 5.2 + (npcLv - 1) * 5.5) *
+        (npc.baseAttack * 0.78 + state.hr * 4.5 + (npcLv - 1) * 4.8) *
         npcHz * songMultiplier(weapon.type, combat) *
         (combat.kaiBuffRemainingMs > 0 ? 1.15 : 1) *
         (combat.minaBuffRemainingMs > 0 ? 1.12 : 1);
@@ -1511,9 +1511,9 @@ export function stepGameState(
 
     // C) Palico Support Action
     if (combat.palicoCooldownMs <= 0 && combat.monsterHp > 0) {
-      combat.palicoCooldownMs = 8500;
-      if (state.hunterHp < stats.maxHp * 0.72) {
-        const heal = Math.round(stats.maxHp * 0.16);
+      combat.palicoCooldownMs = 13500;
+      if (state.hunterHp < stats.maxHp * 0.65) {
+        const heal = Math.round(stats.maxHp * 0.11);
         state.hunterHp = Math.min(stats.maxHp, state.hunterHp + heal);
         floatingDamages.push({
           id: makeId('pheal'),

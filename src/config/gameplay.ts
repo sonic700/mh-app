@@ -6,8 +6,8 @@ export const RESTING_DURATION_MS = 4_000;
 export const EVENT_EXPIRE_MS = 28_000;
 
 export const BATTLE_LIMIT_MS = {
-  targeted: { low: 90_000, high: 120_000, tempered: 240_000 },
-  encounter: { low: 45_000, high: 65_000, tempered: 120_000 },
+  targeted: { low: 110_000, high: 165_000, tempered: 260_000 },
+  encounter: { low: 55_000, high: 80_000, tempered: 140_000 },
 };
 export const PHYSICAL_MATCH = .85;
 export const ELEMENT_MATCH = [
@@ -29,7 +29,7 @@ export const SOS_ALLY_DURATION_MS = 28_000;
 export const SOS_COOLDOWN_MS = 35_000;
 
 export const POTION = { heal: .4, delay: 800, cooldown: { low: 2000, high: 3000, tempered: 3500 } };
-export const ATTACK_SCALE = { low: 1, lateLow: 1.38, high: 2.2, tempered: 2.85, apex: 2.75, final: 2.65 };
+export const ATTACK_SCALE = { low: 1.48, lateLow: 1.72, high: 2.24, tempered: 2.9, apex: 2.8, final: 2.7 };
 
 export const STAMINA = {
   max: 100, recovery: 12, roll: 20, chainRoll: 30, perfect: 10, guard: 15,
