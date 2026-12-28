@@ -5,7 +5,9 @@ import {
   Lock,
   MapPin,
   Pickaxe,
+  RefreshCw,
   Scissors,
+  ScrollText,
   ShieldAlert,
   Sun,
   Wind,
@@ -14,9 +16,10 @@ import { useState } from 'react';
 import { MATERIALS } from '../data/materials';
 import { BATTLE_LIMIT_MS } from '../config/gameplay';
 import { WEAPONS } from '../data/equipment';
-import { immuneElements, MONSTER_LIST } from '../data/monsters';
+import { immuneElements, MONSTER_LIST, MONSTERS } from '../data/monsters';
 import { monsterPartHitzones } from '../data/monsterParts';
 import { ZONE_ORDER, ZONES } from '../data/zones';
+import { INVESTIGATION_MODIFIER_META, INVESTIGATION_REFRESH_COST } from '../engine/investigations';
 import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, matchText, recommendedDefense } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
 import { MonsterIcon } from './sprites/ArtSprites';
@@ -26,6 +29,8 @@ interface ZonesTabProps {
   onDispatchGather: (zoneId: ZoneId) => void;
   onDispatchHunt: (monsterId: string) => void;
   onSetDifficulty: (diff: HuntDifficulty) => void;
+  onAcceptInvestigation: (contractId: string) => void;
+  onRefreshInvestigations: () => void;
 }
 
 export function ZonesTab({
@@ -33,8 +38,11 @@ export function ZonesTab({
   onDispatchGather,
   onDispatchHunt,
   onSetDifficulty,
+  onAcceptInvestigation,
+  onRefreshInvestigations,
 }: ZonesTabProps) {
   const [selectedZone, setSelectedZone] = useState<ZoneId>(state.activeZoneId);
+  const [showInvestigations, setShowInvestigations] = useState(true);
   const zone = ZONES[selectedZone];
   const weather = state.weatherByZone[selectedZone];
   const wInfo = zone.weatherInfo[weather];
@@ -88,6 +96,146 @@ export function ZonesTab({
           })}
         </div>
         <div className="mt-1.5 text-[10px] text-[#9b9589]">{diffMeta.desc}</div>
+      </section>
+
+      {/* Field Investigation Contracts Board (High-Risk Modifiers / 1-Cart Gambles / 2-Monster Gauntlets) */}
+      <section className="guild-card-active rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowInvestigations((v) => !v)}
+            className="flex items-center gap-1.5 text-xs font-extrabold text-[#f7dfb0]"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-[#f2c97d]" />
+            生态高危调查任务
+            <span className="text-[10px] text-[#a8a194] font-semibold">
+              ({state.investigations?.length ?? 0}) {showInvestigations ? '▲' : '▼'}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={state.guildPoints < INVESTIGATION_REFRESH_COST}
+            onClick={onRefreshInvestigations}
+            className="px-2 py-1 rounded-lg bg-[#d6a34a]/18 border border-[#d6a34a]/45 disabled:opacity-40 text-[10px] font-bold text-[#f6d99a] flex items-center gap-1 active:scale-95"
+          >
+            <RefreshCw className="w-3 h-3" />
+            刷新({INVESTIGATION_REFRESH_COST}点)
+          </button>
+        </div>
+
+        {showInvestigations && (
+          <div className="mt-2 flex flex-col gap-2">
+            {(state.investigations ?? []).length === 0 ? (
+              <div className="py-2 text-center text-[10px] text-[#9b9589]">
+                正在生成生态调查契约...
+              </div>
+            ) : (
+              state.investigations.map((c) => {
+                const isRunning = state.activeInvestigation?.contract.id === c.id;
+                const diffUnlocked = isDifficultyUnlocked(state, c.difficulty);
+                const canAffordPts = state.guildPoints >= c.pointCost;
+                const firstM = MONSTERS[c.monsterIds[0]];
+                const unlocked = diffUnlocked && Boolean(firstM) && state.hr >= (firstM?.unlockHr ?? 1);
+                const cDiff = DIFFICULTY_META[c.difficulty];
+                const tierBorder =
+                  c.tier === 'gauntlet'
+                    ? 'border-purple-400/50 bg-purple-950/20'
+                    : c.tier === 'risk'
+                      ? 'border-amber-400/40 bg-amber-950/15'
+                      : 'border-white/10 bg-black/35';
+
+                return (
+                  <div key={c.id} className={`rounded-xl p-2 border ${tierBorder}`}>
+                    <div className="flex items-start gap-2">
+                      {/* Single or Dual Monster Icons */}
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {c.monsterIds.map((mid, idx) => (
+                          <MonsterIcon
+                            key={`${mid}_${idx}`}
+                            monsterId={mid}
+                            tempered={c.difficulty === 'tempered'}
+                            className={c.monsterIds.length > 1 ? 'w-9 h-9 rounded-lg' : 'w-11 h-11 rounded-xl'}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="text-[11px] font-extrabold text-[#fff2d6] truncate">
+                            {c.title}
+                          </div>
+                          <span
+                            className="px-1 py-[0.5px] rounded text-[9px] font-bold shrink-0"
+                            style={{ color: cDiff.color, backgroundColor: `${cDiff.color}20` }}
+                          >
+                            {cDiff.shortLabel} · ×{c.rewardMult.toFixed(1)}
+                          </span>
+                        </div>
+
+                        {/* Risk Modifier Pills */}
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {c.monsterIds.length > 1 && (
+                            <span className="px-1.5 py-[1px] rounded bg-purple-500/25 border border-purple-400/50 text-[9px] font-bold text-purple-200">
+                              ⚔双怪车轮
+                            </span>
+                          )}
+                          {c.modifiers.map((mId) => {
+                            const meta = INVESTIGATION_MODIFIER_META[mId];
+                            return (
+                              <span
+                                key={mId}
+                                title={meta.desc}
+                                className="px-1.5 py-[1px] rounded text-[9px] font-bold border"
+                                style={{
+                                  color: meta.color,
+                                  borderColor: `${meta.color}55`,
+                                  backgroundColor: `${meta.color}18`,
+                                }}
+                              >
+                                {meta.short}
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        {/* Guaranteed Jackpot Preview */}
+                        <div className="mt-1 text-[9px] text-[#e8d9b8] leading-snug">
+                          保底：
+                          {Object.entries(c.bonusMaterials)
+                            .map(([mid, qty]) => `${MATERIALS[mid]?.name ?? mid}×${qty}`)
+                            .join(' · ')}
+                          {c.guaranteedDecoCount
+                            ? ` · 💎${c.guaranteedDecoTier}级珠×${c.guaranteedDecoCount}`
+                            : ''}
+                        </div>
+
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[9px] text-[#9b9589] tabular-nums">
+                            剩余 {c.usesLeft}/{c.maxUses} 次 · {c.pointCost > 0 ? `${c.pointCost} 调查点` : '免费承接'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!unlocked || !canAffordPts || isRunning}
+                            onClick={() => onAcceptInvestigation(c.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold active:scale-95 transition ${
+                              isRunning
+                                ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                                : unlocked && canAffordPts
+                                  ? 'bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008]'
+                                  : 'bg-white/6 text-[#757067]'
+                            }`}
+                          >
+                            {isRunning ? '执行中' : !unlocked ? '未解锁' : !canAffordPts ? '点数不足' : '接单出击'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </section>
 
       {/* 4 Wilds Region Selector Grid */}

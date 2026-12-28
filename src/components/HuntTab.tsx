@@ -25,6 +25,7 @@ import { SUPPORT_NPCS } from '../data/npcs';
 import { cycleStatus } from '../engine/weaponMechanics';
 import { WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { ZONES } from '../data/zones';
+import { INVESTIGATION_MODIFIER_META } from '../engine/investigations';
 import { DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, SHARPNESS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
 import type {
   EncounterPolicy,
@@ -56,6 +57,7 @@ interface HuntTabProps {
   onToggleAutoSos: () => void;
   onResolveEvent: (choiceIndex: 0 | 1) => void;
   onQuickSwitchMode: () => void;
+  onAbandonInvestigation: () => void;
   onOpenZonesTab: () => void;
   onOpenForgeTab: () => void;
 }
@@ -93,6 +95,7 @@ export function HuntTab({
   onToggleAutoSos,
   onResolveEvent,
   onQuickSwitchMode,
+  onAbandonInvestigation,
   onOpenZonesTab,
   onOpenForgeTab,
 }: HuntTabProps) {
@@ -291,6 +294,67 @@ export function HuntTab({
         {showTactics && <Suspense fallback={<div className="text-xs">载入战术…</div>}><TacticsPanel key={weapon.type} weapon={weapon} monster={monster} tactics={tactics}
           onClose={() => setShowTactics(false)} onApply={next => { onSetTactics(next); setShowTactics(false); }} /></Suspense>}
       </section>
+
+      {/* 1-B. Active High-Risk Investigation Contract Banner */}
+      {state.activeInvestigation && (() => {
+        const inv = state.activeInvestigation;
+        const c = inv.contract;
+        const needsCaptureWarn =
+          c.modifiers.includes('capture_bounty') && (state.finishPolicy ?? 'slay') !== 'capture';
+        const needsTailWarn =
+          c.modifiers.includes('tail_bounty') && weapon.tailSeverPower <= 0;
+        return (
+          <section className="rounded-2xl p-2.5 bg-gradient-to-r from-purple-950/60 via-[#221b14] to-amber-950/50 border border-amber-400/50">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-black text-[#fde6a4] truncate">
+                  📜 {c.title}
+                  {c.monsterIds.length > 1 && (
+                    <span className="ml-1.5 px-1.5 py-[1px] rounded bg-purple-500/30 text-[9px] text-purple-200">
+                      第 {inv.stageIndex + 1}/{c.monsterIds.length} 阶段
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {c.modifiers.map((mId) => {
+                    const meta = INVESTIGATION_MODIFIER_META[mId];
+                    return (
+                      <span
+                        key={mId}
+                        className="px-1.5 py-[1px] rounded text-[9px] font-bold border"
+                        style={{
+                          color: meta.color,
+                          borderColor: `${meta.color}55`,
+                          backgroundColor: `${meta.color}18`,
+                        }}
+                      >
+                        {meta.short}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onAbandonInvestigation}
+                className="px-2 py-1 rounded-lg bg-white/8 border border-white/15 text-[10px] font-bold text-rose-200 shrink-0 active:scale-95"
+              >
+                放弃
+              </button>
+            </div>
+            {needsCaptureWarn && (
+              <div className="mt-1.5 text-[9px] font-bold text-emerald-300">
+                💡 提示：本单含【活捉悬赏】，点击上方「🕸 自动设陷捕获」即可拿双倍稀有宝玉！
+              </div>
+            )}
+            {needsTailWarn && (
+              <div className="mt-1.5 text-[9px] font-bold text-amber-300">
+                💡 提示：本单含【断尾悬赏】，当前武器无法断尾，建议去工坊换斩击武器！
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* 2. Live Animated Wilds Battle & Exploration Stage */}
       <BattleStage state={state} floatingDamages={floatingDamages} />

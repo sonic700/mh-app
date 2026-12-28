@@ -1,9 +1,9 @@
 {
-    "versionCode":  18,
-    "versionName":  "1.8.1",
-    "apkFile":  "app/MHWildsIdle-v1.8.1.apk",
-    "sizeBytes":  3430220,
-    "sha256":  "25dadca6c129b06a5e907647f8cb5db51fe6d2d655c88f71b10ca1dea09f6bda",
-    "updatedAt":  "2026-12-29T07:38:54+08:00",
-    "changelog":  "v1.8.1: 修复工坊「武器工坊」与武器「试穿」界面未同步切换至14类武器战斗立绘的问题；现在切换至武器工坊、试穿任意14类武器或点立绘左上角「切武器/切防具」均可立刻看到大剑/双剑/大锤/笛/双枪/斩斧/盾斧/操虫棍/轻重弩/弓专属人物形象！"
+    "versionCode":  19,
+    "versionName":  "1.9.0",
+    "apkFile":  "app/MHWildsIdle-v1.9.0.apk",
+    "sizeBytes":  3434316,
+    "sha256":  "7c8593ecdb251dc2aab2a5432c4ebca4266cae59a7ae12748aebbbbf9dbca0b1",
+    "updatedAt":  "2026-12-29T07:52:20+08:00",
+    "changelog":  "v1.9.0: 新增生态「高危调查任务」策略玩法（1猫赌局/极限限时/狂暴猛攻/硬化外壳/孤狼禁SOS/活捉与断尾翻倍悬赏/双怪连续车轮战），通关保底掉落稀世宝玉、铠玉与装饰品宝珠"
 }

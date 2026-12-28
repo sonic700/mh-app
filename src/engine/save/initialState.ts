@@ -74,6 +74,8 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     totalCarts: 0,
 
     combat: null,
+    investigations: [],
+    activeInvestigation: null,
     activeEvent: null,
     logs: [
       {

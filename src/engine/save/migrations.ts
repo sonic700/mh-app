@@ -63,6 +63,20 @@ export function migrateSave(value: unknown, now: number): GameState | null {
   state.materials = restoreMaterials(saved.materials);
   state.codex = restoreCodex(saved.codex);
   state.activeEvent = restoreEvent(saved.activeEvent);
+  if (Array.isArray(saved.investigations)) {
+    state.investigations = saved.investigations.filter(
+      (c): c is GameState['investigations'][number] =>
+        isRecord(c) &&
+        typeof c.id === 'string' &&
+        typeof c.title === 'string' &&
+        isKnownId(ZONES, c.zoneId) &&
+        Array.isArray(c.monsterIds) &&
+        c.monsterIds.length >= 1 &&
+        c.monsterIds.every((mid) => isKnownId(MONSTERS, mid)) &&
+        count(c.usesLeft) > 0
+    ).slice(0, 6);
+  }
+  state.activeInvestigation = null;
   state.pendingOfflineReport = restoreReport(saved.pendingOfflineReport);
   const logs = Array.isArray(saved.logs) ? saved.logs.filter(isLog) : [];
   if (logs.length) state.logs = logs;

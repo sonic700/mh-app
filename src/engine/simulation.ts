@@ -17,6 +17,7 @@ import { attackProfile, MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
 import { fireSosFlare, potionDelay } from './actions';
+import { generateInvestigations } from './investigations';
 import type {
   ActiveCombatState,
   ActiveRandomEvent,
@@ -73,16 +74,25 @@ function addMaterial(
   return { ...bag, [matId]: (bag[matId] ?? 0) + qty };
 }
 
+function consumeInvestigationUse(state: GameState, contractId: string): GameState['investigations'] {
+  return (state.investigations ?? [])
+    .map((c) => (c.id === contractId ? { ...c, usesLeft: c.usesLeft - 1 } : c))
+    .filter((c) => c.usesLeft > 0);
+}
+
 function createCombatState(
   monster: MonsterDefinition,
   difficulty: HuntDifficulty,
   source: 'encounter' | 'targeted',
   hasGoreSet: boolean,
-  hpRatio = 1
+  hpRatio = 1,
+  activeInv: GameState['activeInvestigation'] = null
 ): ActiveCombatState {
   const diff = DIFFICULTY_META[difficulty];
   const maxHp = Math.round(monster.maxHp * diff.hpMult);
   const startHp = Math.max(1, Math.round(maxHp * hpRatio));
+  const mods = activeInv?.contract.modifiers ?? [];
+  const baseLimit = BATTLE_LIMIT_MS[source][difficulty];
   return {
     monsterId: monster.id,
     difficulty,
@@ -121,10 +131,10 @@ function createCombatState(
     kaiBuffRemainingMs: 0,
     minaBuffRemainingMs: 0,
     sosAlly: null,
-    cartsUsed: 0,
-    maxCarts: 3,
+    cartsUsed: activeInv?.cartsUsed ?? 0,
+    maxCarts: mods.includes('one_cart') ? 1 : 3,
     elapsedMs: 0,
-    limitMs: BATTLE_LIMIT_MS[source][difficulty],
+    limitMs: Math.round(baseLimit * (mods.includes('tight_timer') ? 0.68 : 1)),
   };
 }
 
@@ -542,8 +552,78 @@ function finalizeVictory(
     }
   }
 
-  const zReward = Math.round(monster.zennyReward * diff.rewardMult);
-  const expReward = Math.round(monster.hrExpReward * diff.rewardMult);
+  let zReward = Math.round(monster.zennyReward * diff.rewardMult);
+  let expReward = Math.round(monster.hrExpReward * diff.rewardMult);
+
+  // Active High-Risk Field Investigation Resolution (Multi-Stage Gauntlet + Jackpot Rewards!)
+  const activeInv = state.activeInvestigation;
+  if (activeInv) {
+    const { contract, stageIndex } = activeInv;
+    const mods = contract.modifiers;
+    const stageBountyHit =
+      (mods.includes('capture_bounty') && outcome === 'captured') ||
+      (mods.includes('tail_bounty') && combat.tailSevered);
+    const bountyDone = activeInv.bountySatisfied || stageBountyHit;
+    const hasBountyMod = mods.includes('capture_bounty') || mods.includes('tail_bounty');
+
+    if (stageIndex + 1 < contract.monsterIds.length) {
+      const nextMonster = MONSTERS[contract.monsterIds[stageIndex + 1]] ?? monster;
+      state.activeInvestigation = {
+        ...activeInv,
+        stageIndex: stageIndex + 1,
+        cartsUsed: combat.cartsUsed,
+        bountySatisfied: bountyDone,
+      };
+      state.targetMonsterId = nextMonster.id;
+      state.activeZoneId = nextMonster.zoneId;
+      state.logs = pushLog(
+        state.logs,
+        'crit',
+        `⚔ 【车轮死斗 · 第 ${stageIndex + 1}/${contract.monsterIds.length} 阶段突破！】紧接着迎战下一目标【${nextMonster.name}】（保留已猫车 ${combat.cartsUsed}/${combat.maxCarts}）！`,
+        now
+      );
+    } else {
+      // Final stage cleared -> Pay out Investigation Jackpot!
+      const extraZ = Math.round(zReward * Math.max(0.4, contract.rewardMult - 1));
+      const extraExp = Math.round(expReward * Math.max(0.4, contract.rewardMult - 1));
+      zReward += extraZ;
+      expReward += extraExp;
+      let doubledFirst = false;
+      for (const [matId, baseQty] of Object.entries(contract.bonusMaterials)) {
+        const bonusMult = hasBountyMod && bountyDone && !doubledFirst ? 2 : 1;
+        if (bonusMult === 2) doubledFirst = true;
+        const qty = baseQty * bonusMult;
+        state.materials = addMaterial(state.materials, matId, qty);
+        gainedNames.push(
+          `📜${MATERIALS[matId]?.name ?? matId}×${qty}${bonusMult === 2 ? '(悬赏翻倍!)' : ''}`
+        );
+      }
+      if (contract.guaranteedDecoTier && contract.guaranteedDecoCount) {
+        const pool = DECORATION_POOL_BY_TIER[contract.guaranteedDecoTier];
+        for (let d = 0; d < contract.guaranteedDecoCount; d++) {
+          const decoId = pool[Math.floor(rng() * pool.length) % pool.length];
+          if (decoId && DECORATIONS[decoId]) {
+            state.ownedDecorations = {
+              ...state.ownedDecorations,
+              [decoId]: (state.ownedDecorations?.[decoId] ?? 0) + 1,
+            };
+            gainedNames.push(`📜保底💎${DECORATIONS[decoId].name}`);
+          }
+        }
+      }
+      state.investigations = consumeInvestigationUse(state, contract.id);
+      state.activeInvestigation = null;
+      state.logs = pushLog(
+        state.logs,
+        'crit',
+        `📜 【生态调查达成！】完成【${contract.title}】${
+          hasBountyMod ? (bountyDone ? '（悬赏条件达成 · 稀有报酬翻倍！）' : '（未触发附加悬赏）') : ''
+        }！`,
+        now
+      );
+    }
+  }
+
   state.zenny += zReward;
   state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult);
   state.totalKills += 1;
@@ -695,12 +775,19 @@ export function stepGameState(
     const activeZone = ZONES[state.activeZoneId];
     const newPhase = nextWeatherByZone[state.activeZoneId];
     const wInfo = activeZone.weatherInfo[newPhase];
+    if (!state.activeInvestigation) {
+      state.investigations = generateInvestigations(state, rng);
+    }
     state.logs = pushLog(
       state.logs,
       newPhase === 'inclemency' ? 'danger' : 'system',
-      `☁ ${activeZone.name}气候更迭 →【${wInfo.name}】：${wInfo.desc}`,
+      `☁ ${activeZone.name}气候更迭 →【${wInfo.name}】：${wInfo.desc}（生态调查板已刷新）`,
       now
     );
+  }
+
+  if (!state.investigations || state.investigations.length === 0) {
+    state.investigations = generateInvestigations(state, rng);
   }
 
   // 2. Active Random Event auto-countdown
@@ -721,9 +808,21 @@ export function stepGameState(
     const name = MONSTERS[c.monsterId].name;
     const hunt = c.source === 'targeted';
     if (remaining <= .000001) {
-      state.logs = pushLog(state.logs, hunt ? 'danger' : 'system', hunt
-        ? '【讨伐超时】' + name + ' 未被击败，任务失败，重新寻迹。'
-        : '【怪物离场】' + name + ' 离开了原野，未获得讨伐奖励。', now);
+      if (state.activeInvestigation) {
+        const invTitle = state.activeInvestigation.contract.title;
+        state.investigations = consumeInvestigationUse(state, state.activeInvestigation.contract.id);
+        state.activeInvestigation = null;
+        state.logs = pushLog(
+          state.logs,
+          'danger',
+          `☠ 【调查超时失败】未能限时完成【${invTitle}】（契约次数 -1），恢复常规挂机。`,
+          now
+        );
+      } else {
+        state.logs = pushLog(state.logs, hunt ? 'danger' : 'system', hunt
+          ? '【讨伐超时】' + name + ' 未被击败，任务失败，重新寻迹。'
+          : '【怪物离场】' + name + ' 离开了原野，未获得讨伐奖励。', now);
+      }
       state.combat = null;
       if (state.phase !== 'resting') {
         state.phase = state.mode === 'hunt' ? 'tracking' : 'gathering';
@@ -869,7 +968,14 @@ export function stepGameState(
       const target = MONSTERS[state.targetMonsterId] ?? MONSTERS.chatacabra;
       state.activeZoneId = target.zoneId;
       state.phase = 'combat';
-      state.combat = createCombatState(target, state.difficulty, 'targeted', hasGore);
+      state.combat = createCombatState(
+        target,
+        state.difficulty,
+        'targeted',
+        hasGore,
+        1,
+        state.activeInvestigation
+      );
       state.logs = pushLog(
         state.logs,
         'combat',
@@ -888,6 +994,10 @@ export function stepGameState(
     const wInfo = zone.weatherInfo[weather];
     const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
     const diff = DIFFICULTY_META[state.combat.difficulty];
+    const invMods = state.activeInvestigation?.contract.modifiers ?? [];
+    const hasIronShell = invMods.includes('iron_shell');
+    const hasFrenziedAtk = invMods.includes('frenzied_atk');
+    const hasNoSos = invMods.includes('no_sos');
     const factor = elementMatch(monster, stats.element).multiplier;
     const highResist = stats.element !== 'none' && (monster.elemHitzones[stats.element] ?? 0) === 0;
     if (highResist && !state.combat.elapsedMs) {
@@ -1109,8 +1219,9 @@ export function stepGameState(
       }
     }
 
-    // Monster Enrage trigger on High Rank & Tempered below 68% HP (triggers 挑战者!)
-    if (!combat.enraged && combat.difficulty !== 'low' && combat.monsterHp < combat.monsterMaxHp * 0.68) {
+    // Monster Enrage trigger on High Rank & Tempered below 68% HP (or 85% HP under frenzied_atk modifier!)
+    const enrageThreshold = hasFrenziedAtk ? 0.85 : 0.68;
+    if (!combat.enraged && (combat.difficulty !== 'low' || hasFrenziedAtk) && combat.monsterHp < combat.monsterMaxHp * enrageThreshold) {
       combat.enraged = true;
       state.logs = pushLog(
         state.logs,
@@ -1178,7 +1289,7 @@ export function stepGameState(
         stats,
         monster,
         combat,
-        { weaponMotionMult, weaponElemMult, extraTag, shell, intervalMs: nextInterval, zone },
+        { weaponMotionMult, weaponElemMult, extraTag, shell, intervalMs: nextInterval, zone, ironShell: hasIronShell },
         rng
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
@@ -1551,8 +1662,9 @@ export function stepGameState(
       }
     }
 
-    // Auto-SOS Flare on danger (Tempered / already carted / critical HP < 35%)!
+    // Auto-SOS Flare on danger (Tempered / already carted / critical HP < 35%) — blocked under no_sos modifier!
     if (
+      !hasNoSos &&
       state.autoSosOnDanger &&
       !combat.sosAlly &&
       state.sosFlares > 0 &&
@@ -1653,6 +1765,7 @@ export function stepGameState(
               isBigAttack: true,
               npcDamageReductionPct: npc.damageReductionPct ?? 0,
               hasRedHp: combat.hunterRedHp > 0.5,
+              frenziedAtk: hasFrenziedAtk,
             },
             rng
           );
@@ -1719,6 +1832,7 @@ export function stepGameState(
               isBigAttack: false,
               npcDamageReductionPct: npc.damageReductionPct ?? 0,
               hasRedHp: combat.hunterRedHp > 0.5,
+              frenziedAtk: hasFrenziedAtk,
             },
             rng
           );
@@ -1984,14 +2098,26 @@ export function stepGameState(
       state.phaseDurationMs = RESTING_DURATION_MS;
 
       if (nextCarts >= combat.maxCarts) {
-        // 3猫任务失败！
+        // 猫车上限任务失败！
         state.combat = null;
-        state.logs = pushLog(
-          state.logs,
-          'danger',
-          `☠ 【任务失败 · 3猫力尽】不敌 ${diff.shortLabel}·${monster.name}！已护送回大本营（-${penalty}z）。建议强化5部位防具、切换阿莱萨/锁刃再生流，或降低难度先刷素材！`,
-          now
-        );
+        if (state.activeInvestigation) {
+          const invTitle = state.activeInvestigation.contract.title;
+          state.investigations = consumeInvestigationUse(state, state.activeInvestigation.contract.id);
+          state.activeInvestigation = null;
+          state.logs = pushLog(
+            state.logs,
+            'danger',
+            `☠ 【调查任务失败 · ${combat.maxCarts}猫力尽】未能完成【${invTitle}】（契约次数 -1，-${penalty}z）！建议调整配装、强化防具或更换支援猎人后再次挑战！`,
+            now
+          );
+        } else {
+          state.logs = pushLog(
+            state.logs,
+            'danger',
+            `☠ 【任务失败 · ${combat.maxCarts}猫力尽】不敌 ${diff.shortLabel}·${monster.name}！已护送回大本营（-${penalty}z）。建议强化5部位防具、切换阿莱萨/锁刃再生流，或降低难度先刷素材！`,
+            now
+          );
+        }
       } else {
         // 1猫 / 2猫：回营地休整后继续打残血怪物
         state.combat = {

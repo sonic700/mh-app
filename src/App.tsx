@@ -9,6 +9,8 @@ import { TopHud } from './components/TopHud';
 import { ZonesTab } from './components/ZonesTab';
 import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
+  abandonInvestigation,
+  acceptInvestigation,
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
@@ -26,6 +28,7 @@ import {
   exchangeSosFlare,
   fireSosFlare,
   manualUsePotion,
+  refreshInvestigations,
   saveEquipmentLoadout,
   selectSupportNpc,
   sellMaterial,
@@ -282,6 +285,7 @@ export function App() {
                     : dispatchGatherZone(prev, prev.activeZoneId)
                 )
               }
+              onAbandonInvestigation={() => setState((prev) => abandonInvestigation(prev))}
               onOpenZonesTab={() => setActiveTab('zones')}
               onOpenForgeTab={() => setActiveTab('forge')}
             />
@@ -291,6 +295,11 @@ export function App() {
             <ZonesTab
               state={state}
               onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
+              onAcceptInvestigation={(cid) => {
+                setState((prev) => acceptInvestigation(prev, cid));
+                setActiveTab('hunt');
+              }}
+              onRefreshInvestigations={() => setState((prev) => refreshInvestigations(prev, false))}
               onDispatchGather={(zid) => {
                 setState((prev) => dispatchGatherZone(prev, zid));
                 setActiveTab('hunt');

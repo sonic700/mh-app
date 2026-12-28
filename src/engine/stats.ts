@@ -786,6 +786,7 @@ export function calculateHunterHit(
     zone?: number;
     shell?: number;
     intervalMs?: number;
+    ironShell?: boolean;
   } = {},
   rng: () => number = Math.random
 ): HitRollResult {
@@ -887,10 +888,11 @@ export function calculateHunterHit(
   const finalAff = Math.max(0, Math.min(100, baseAff + bonusAff - fatigue));
   const isCrit = rng() * 100 < finalAff;
 
-  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo + Part Break Softening!)
+  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo + Part Break Softening + Iron Shell modifier!)
   const hzVal = monster.hitzones[stats.damageType] ?? 55;
-  const softMult = combat.partBroken ? 1.15 : 1;
+  const softMult = combat.partBroken ? 1.15 : options.ironShell ? 0.82 : 1;
   if (combat.partBroken) activeSynergies.push('破位软化');
+  else if (options.ironShell) activeSynergies.push('硬化减伤');
   const effectiveHz = hzVal * (options.zone ?? (isWeak ? 1 : .72)) * softMult / 100;
   const totalRaw = (stats.trueRaw + bonusRaw) * pctRawMult;
 
@@ -952,6 +954,7 @@ export function calculateMonsterHit(
     isBigAttack: boolean;
     npcDamageReductionPct: number;
     hasRedHp: boolean;
+    frenziedAtk?: boolean;
   },
   rng: () => number = Math.random
 ): { damage: number; blessed: boolean } {
@@ -968,6 +971,7 @@ export function calculateMonsterHit(
   const npcMult = Math.max(0.55, 1 - options.npcDamageReductionPct / 100);
   const rangedMult = stats.damageType === 'ammo' ? 0.82 : 1.0;
   const enrageMult = options.enraged ? 1.22 : 1.0;
+  const frenziedMult = options.frenziedAtk ? 1.28 : 1.0;
   const tailMult = options.tailSevered ? 0.88 : 1.0;
   const breakMult = options.partBroken ? 0.92 : 1.0;
   const bigMult = options.isBigAttack ? 1.65 : 1.0;
@@ -993,6 +997,7 @@ export function calculateMonsterHit(
     npcMult *
     rangedMult *
     enrageMult *
+    frenziedMult *
     tailMult *
     breakMult *
     bigMult *

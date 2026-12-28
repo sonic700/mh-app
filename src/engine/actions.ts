@@ -32,6 +32,11 @@ import {
   type SmartLoadoutMode,
 } from './loadouts';
 import {
+  generateInvestigations,
+  INVESTIGATION_MODIFIER_META,
+  INVESTIGATION_REFRESH_COST,
+} from './investigations';
+import {
   armorDefenseBonus,
   armorEnhanceCost,
   availableDecorationCount,
@@ -85,6 +90,7 @@ export function setHuntDifficulty(state: GameState, difficulty: HuntDifficulty):
   return {
     ...state,
     difficulty,
+    activeInvestigation: null,
     combat: null,
     phase: state.mode === 'hunt' ? 'tracking' : 'gathering',
     phaseProgressMs: 0,
@@ -103,6 +109,7 @@ export function dispatchGatherZone(state: GameState, zoneId: ZoneId): GameState 
     ...state,
     mode: 'gather',
     activeZoneId: zoneId,
+    activeInvestigation: null,
     phase: 'gathering',
     phaseProgressMs: 0,
     phaseDurationMs: GATHER_DURATION_MS,
@@ -123,6 +130,7 @@ export function dispatchTargetHunt(state: GameState, monsterId: string): GameSta
     mode: 'hunt',
     activeZoneId: monster.zoneId,
     targetMonsterId: monster.id,
+    activeInvestigation: null,
     phase: 'tracking',
     phaseProgressMs: 0,
     phaseDurationMs: TRACKING_DURATION_MS,
@@ -132,6 +140,75 @@ export function dispatchTargetHunt(state: GameState, monsterId: string): GameSta
       'combat',
       `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）· 限时 ${BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒 · ${matchText(monster, WEAPONS[state.equippedWeaponId].element)}！`
     ),
+  };
+}
+
+export function refreshInvestigations(
+  state: GameState,
+  free = false,
+  rng: () => number = Math.random
+): GameState {
+  if (!free && state.guildPoints < INVESTIGATION_REFRESH_COST) return state;
+  const nextBoard = generateInvestigations(state, rng);
+  return {
+    ...state,
+    guildPoints: free ? state.guildPoints : state.guildPoints - INVESTIGATION_REFRESH_COST,
+    investigations: nextBoard,
+    logs: free
+      ? state.logs
+      : appendLog(
+          state,
+          'system',
+          `📜 消耗 ${INVESTIGATION_REFRESH_COST} 调查点数刷新了【生态高危调查任务板】（4 份新契约）！`
+        ),
+  };
+}
+
+export function acceptInvestigation(state: GameState, contractId: string): GameState {
+  const contract = (state.investigations ?? []).find((c) => c.id === contractId);
+  if (!contract || contract.usesLeft <= 0) return state;
+  if (!isDifficultyUnlocked(state, contract.difficulty)) return state;
+  if (state.guildPoints < contract.pointCost) return state;
+  const firstMonster = MONSTERS[contract.monsterIds[0]];
+  if (!firstMonster || state.hr < firstMonster.unlockHr) return state;
+
+  const modsText = contract.modifiers.map((m) => INVESTIGATION_MODIFIER_META[m].short).join(' ');
+  return {
+    ...state,
+    guildPoints: state.guildPoints - contract.pointCost,
+    mode: 'hunt',
+    difficulty: contract.difficulty,
+    activeZoneId: firstMonster.zoneId,
+    targetMonsterId: firstMonster.id,
+    activeInvestigation: {
+      contract,
+      stageIndex: 0,
+      cartsUsed: 0,
+      bountySatisfied: false,
+    },
+    phase: 'tracking',
+    phaseProgressMs: 0,
+    phaseDurationMs: TRACKING_DURATION_MS,
+    combat: null,
+    logs: appendLog(
+      state,
+      'crit',
+      `📜 已承接【${contract.title}】(${DIFFICULTY_META[contract.difficulty].shortLabel} · ${modsText})，鹭鹰龙疾驰出击！`
+    ),
+  };
+}
+
+export function abandonInvestigation(state: GameState): GameState {
+  if (!state.activeInvestigation) return state;
+  const title = state.activeInvestigation.contract.title;
+  return {
+    ...state,
+    activeInvestigation: null,
+    combat: null,
+    phase: state.mode === 'hunt' ? 'tracking' : 'gathering',
+    phaseProgressMs: 0,
+    phaseDurationMs: state.mode === 'hunt' ? TRACKING_DURATION_MS : GATHER_DURATION_MS,
+    logs: appendLog(state, 'system', `📜 已主动放弃调查任务【${title}】，恢复常规挂机。`),
   };
 }
 
@@ -546,6 +623,7 @@ export function fireSosFlare(
   isAuto = false
 ): GameState {
   if (state.phase !== 'combat' || !state.combat) return state;
+  if (state.activeInvestigation?.contract.modifiers.includes('no_sos')) return state;
   if (state.combat.sosAlly) return state;
   if (state.sosFlares <= 0 || state.sosCooldownMs > 0) return state;
 

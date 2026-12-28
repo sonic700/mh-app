@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { GameState } from '../types/game';
 import { MONSTERS } from '../data/monsters';
 import {
+  abandonInvestigation,
+  acceptInvestigation,
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
@@ -10,10 +12,12 @@ import {
   deleteEquipmentLoadout,
   dispatchTargetHunt,
   fireSosFlare,
+  refreshInvestigations,
   saveEquipmentLoadout,
   setFinishPolicy,
   setHuntDifficulty,
 } from './actions';
+import { generateInvestigations, INVESTIGATION_REFRESH_COST } from './investigations';
 import {
   computeOfflineProgress,
   stepGameState,
@@ -436,4 +440,219 @@ it('严格按怪猎荒野主线解禁：未击败下位白炽龙不可解锁上�
   };
   expect(isTemperedUnlocked(clearedHighArk)).toBe(true);
   expect(setHuntDifficulty(clearedHighArk, 'tempered').difficulty).toBe('tempered');
+});
+
+it('生态「高危调查任务」：生成4契约、词条机制(1猫/限时/硬化/狂暴/禁SOS)、双怪车轮战继承猫车与活捉悬赏翻倍', () => {
+  const base: GameState = {
+    ...createInitialGameState(1000),
+    hr: 6,
+    guildPoints: 500,
+    zenny: 20000,
+    potions: 10,
+    sosFlares: 3,
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+
+  // 1. Generate & Refresh board
+  const board = generateInvestigations(base, () => 0.25);
+  expect(board).toHaveLength(4);
+  expect(board[0].tier).toBe('standard');
+  expect(board[3].tier).toBe('gauntlet');
+  expect(board[3].monsterIds).toHaveLength(2);
+  expect(board.every((c) => c.difficulty === 'high')).toBe(true);
+
+  const refreshed = refreshInvestigations({ ...base, investigations: board }, false, () => 0.7);
+  expect(refreshed.guildPoints).toBe(500 - INVESTIGATION_REFRESH_COST);
+  expect(refreshed.investigations).toHaveLength(4);
+
+  // 2. Combat modifier math: iron_shell & frenzied_atk
+  const stats = computeHunterStats(base);
+  const monster = MONSTERS.chatacabra;
+  const dummyCombat = {
+    monsterId: monster.id,
+    difficulty: 'low' as const,
+    source: 'targeted' as const,
+    monsterHp: 1000,
+    monsterMaxHp: 1000,
+    enraged: false,
+    stamina: 100,
+    maxStamina: 100,
+    exhaustedMs: 0,
+    tripProgress: 0,
+    trips: 0,
+    downMs: 0,
+    partBreakProgress: 0,
+    partBroken: false,
+    tailSeverProgress: 0,
+    tailSevered: false,
+    koProgress: 0,
+    woundProgress: 0,
+    flayerProgress: 0,
+    hitComboCount: 0,
+    hunterRedHp: 0,
+    counterstrikeRemainingMs: 0,
+    doshagumaMightRemainingMs: 0,
+    burstRemainingMs: 0,
+    frenzyStage: 'none' as const,
+    frenzyProgress: 0,
+    frenzyTimerMs: 0,
+    potionCooldownMs: 0,
+    actionName: '',
+    actionLockMs: 0,
+    weaponCooldownMs: 0,
+    weaponGauge: 0,
+    weaponStage: 0,
+    weaponSpecialBuffMs: 0,
+    bigAttackChargeMs: 0,
+    stunRemainingMs: 0,
+    paralyzeRemainingMs: 0,
+    hunterNextAttackMs: 500,
+    monsterNextAttackMs: 1000,
+    npcNextAttackMs: 1000,
+    npcSkillCooldownMs: 2000,
+    palicoCooldownMs: 3000,
+    kaiBuffRemainingMs: 0,
+    minaBuffRemainingMs: 0,
+    sosAlly: null,
+    cartsUsed: 0,
+    maxCarts: 3,
+    elapsedMs: 0,
+    limitMs: 120000,
+  };
+  const normalHit = calculateHunterHit(stats, monster, dummyCombat, {}, () => 0.5).damage;
+  const ironHit = calculateHunterHit(stats, monster, dummyCombat, { ironShell: true }, () => 0.5).damage;
+  expect(ironHit).toBeLessThan(normalHit);
+
+  const normalIncoming = calculateMonsterHit(
+    stats,
+    monster,
+    { difficulty: 'low', enraged: false, tailSevered: false, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false },
+    () => 0.5
+  ).damage;
+  const frenziedIncoming = calculateMonsterHit(
+    stats,
+    monster,
+    { difficulty: 'low', enraged: false, tailSevered: false, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false, frenziedAtk: true },
+    () => 0.5
+  ).damage;
+  expect(frenziedIncoming).toBeGreaterThan(normalIncoming);
+
+  // 3. Accept custom risk contract (one_cart + tight_timer + no_sos)
+  const riskContract = {
+    id: 'test_risk_1',
+    title: '★★ 测试高危',
+    tier: 'risk' as const,
+    difficulty: 'low' as const,
+    zoneId: 'windward_plains' as const,
+    monsterIds: ['chatacabra'],
+    modifiers: ['one_cart', 'tight_timer', 'no_sos'] as GameState['investigations'][number]['modifiers'],
+    usesLeft: 2,
+    maxUses: 2,
+    pointCost: 30,
+    rewardMult: 2.35,
+    bonusMaterials: { chatacabra_hide: 2, armor_sphere: 4 },
+    guaranteedDecoTier: 1 as const,
+    guaranteedDecoCount: 1,
+  };
+  let s = acceptInvestigation({ ...base, investigations: [riskContract] }, 'test_risk_1');
+  expect(s.guildPoints).toBe(470);
+  expect(s.activeInvestigation?.contract.id).toBe('test_risk_1');
+  // Step tracking to enter combat
+  for (let i = 0; i < 30 && !s.combat; i++) {
+    s = stepGameState(s, 200, () => 0.5, 1000 + i * 200).state;
+  }
+  expect(s.combat).not.toBeNull();
+  expect(s.combat!.maxCarts).toBe(1);
+  expect(s.combat!.limitMs).toBeLessThan(120_000);
+  // no_sos blocks SOS flare
+  const blockedSos = fireSosFlare(s);
+  expect(blockedSos.combat?.sosAlly).toBeNull();
+  expect(blockedSos.sosFlares).toBe(s.sosFlares);
+
+  // 1-cart immediate failure consumes 1 use and clears activeInvestigation
+  const oneCartFail = stepGameState(
+    { ...s, hunterHp: 0, autoPotionThreshold: 0 },
+    100,
+    () => 0.5,
+    9999
+  ).state;
+  expect(oneCartFail.activeInvestigation).toBeNull();
+  expect(oneCartFail.combat).toBeNull();
+  expect(oneCartFail.investigations.find((c) => c.id === 'test_risk_1')?.usesLeft).toBe(1);
+
+  // 4. 2-Monster Gauntlet + capture_bounty jackpot & carryover cartsUsed
+  const gauntletContract = {
+    id: 'test_gauntlet_1',
+    title: '★★★ 双怪测试',
+    tier: 'gauntlet' as const,
+    difficulty: 'low' as const,
+    zoneId: 'windward_plains' as const,
+    monsterIds: ['chatacabra', 'quematrice'],
+    modifiers: ['capture_bounty'] as GameState['investigations'][number]['modifiers'],
+    usesLeft: 1,
+    maxUses: 1,
+    pointCost: 60,
+    rewardMult: 3.4,
+    bonusMaterials: { rey_dau_plate: 2, armor_sphere: 6 },
+    guaranteedDecoTier: 1 as const,
+    guaranteedDecoCount: 2,
+  };
+  let g = setFinishPolicy(
+    acceptInvestigation({ ...base, investigations: [gauntletContract], materials: {}, ownedDecorations: {} }, 'test_gauntlet_1'),
+    'capture'
+  );
+  // Enter stage 1 combat
+  for (let i = 0; i < 30 && !g.combat; i++) {
+    g = stepGameState(g, 200, () => 0.5, 2000 + i * 200).state;
+  }
+  expect(g.combat?.monsterId).toBe('chatacabra');
+  // Simulate 1 cart used and skull HP (<20%) so stage 1 finishes via pure-idle auto-capture (1.2s trap)
+  g = {
+    ...g,
+    combat: {
+      ...g.combat!,
+      cartsUsed: 1,
+      monsterHp: Math.floor(g.combat!.monsterMaxHp * 0.15),
+      hunterNextAttackMs: 5000,
+      npcNextAttackMs: 5000,
+      elapsedMs: 5000,
+    },
+  };
+  for (let i = 0; i < 20 && g.activeInvestigation?.stageIndex === 0; i++) {
+    g = stepGameState(g, 200, () => 0.5, 5000 + i * 200).state;
+  }
+  // Advanced to Stage 2 carrying over cartsUsed === 1 & bountySatisfied === true!
+  expect(g.activeInvestigation?.stageIndex).toBe(1);
+  expect(g.activeInvestigation?.cartsUsed).toBe(1);
+  expect(g.activeInvestigation?.bountySatisfied).toBe(true);
+  expect(g.targetMonsterId).toBe('quematrice');
+
+  // Enter stage 2 combat
+  for (let i = 0; i < 30 && !g.combat; i++) {
+    g = stepGameState(g, 200, () => 0.5, 10000 + i * 200).state;
+  }
+  expect(g.combat?.monsterId).toBe('quematrice');
+  expect(g.combat?.cartsUsed).toBe(1);
+  // Finish stage 2
+  g = { ...g, combat: { ...g.combat!, monsterHp: 1 } };
+  for (let i = 0; i < 20 && g.activeInvestigation !== null; i++) {
+    g = stepGameState(g, 200, () => 0.5, 15000 + i * 200).state;
+  }
+  expect(g.activeInvestigation).toBeNull();
+  // Capture bounty doubled rey_dau_plate (2 * 2 = 4) & paid 6 armor spheres + >=2 guaranteed decos!
+  expect(g.materials.rey_dau_plate).toBe(4);
+  expect(g.materials.armor_sphere).toBeGreaterThanOrEqual(6);
+  const totalDecos = Object.values(g.ownedDecorations).reduce((sum, n) => sum + n, 0);
+  expect(totalDecos).toBeGreaterThanOrEqual(2);
+  // Contract consumed (usesLeft reached 0 -> removed from board)
+  expect(g.investigations.find((c) => c.id === 'test_gauntlet_1')).toBeUndefined();
+
+  // 5. Abandon & save persistence
+  const accepted = acceptInvestigation({ ...base, investigations: board }, board[0].id);
+  const abandoned = abandonInvestigation(accepted);
+  expect(abandoned.activeInvestigation).toBeNull();
+  const restored = importSaveCode(exportSaveCode(abandoned))!;
+  expect(restored.investigations).toHaveLength(4);
 });

@@ -120,6 +120,39 @@ export type EncounterPolicy = 'fight_all' | 'skip_apex' | 'evade_all';
 
 export type FinishPolicy = 'slay' | 'capture';
 
+export type InvestigationModifierId =
+  | 'one_cart'
+  | 'tight_timer'
+  | 'frenzied_atk'
+  | 'iron_shell'
+  | 'no_sos'
+  | 'capture_bounty'
+  | 'tail_bounty';
+
+export interface InvestigationContract {
+  id: string;
+  title: string;
+  tier: 'standard' | 'risk' | 'gauntlet';
+  difficulty: HuntDifficulty;
+  zoneId: ZoneId;
+  monsterIds: string[];
+  modifiers: InvestigationModifierId[];
+  usesLeft: number;
+  maxUses: number;
+  pointCost: number;
+  rewardMult: number;
+  bonusMaterials: Record<string, number>;
+  guaranteedDecoTier?: 1 | 2 | 3;
+  guaranteedDecoCount?: number;
+}
+
+export interface ActiveInvestigationState {
+  contract: InvestigationContract;
+  stageIndex: number;
+  cartsUsed: number;
+  bountySatisfied: boolean;
+}
+
 export type ActivityPhase = 'gathering' | 'tracking' | 'combat' | 'resting';
 
 export interface SkillDefinition {
@@ -622,6 +655,8 @@ export interface GameState {
   totalCarts: number;
 
   combat: ActiveCombatState | null;
+  investigations: InvestigationContract[];
+  activeInvestigation: ActiveInvestigationState | null;
   activeEvent: ActiveRandomEvent | null;
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
