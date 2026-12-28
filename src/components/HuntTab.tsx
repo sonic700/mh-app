@@ -1,0 +1,784 @@
+import {
+  AlertTriangle,
+  Compass,
+  Crosshair,
+  Flame,
+  Heart,
+  Pickaxe,
+  Scissors,
+  Shield,
+  Skull,
+  Sparkles,
+  Swords,
+  Tent,
+  Zap,
+} from 'lucide-react';
+import { DAMAGE_TYPE_META, WEAPONS } from '../data/equipment';
+import { MATERIALS } from '../data/materials';
+import { MONSTERS } from '../data/monsters';
+import { SUPPORT_NPCS } from '../data/npcs';
+import { WEAPON_MECHANICS } from '../data/weaponBuilds';
+import { ZONES } from '../data/zones';
+import { DIFFICULTY_META, ELEMENT_META, SHARPNESS_META } from '../engine/stats';
+import type {
+  EncounterPolicy,
+  FloatingDamage,
+  GameState,
+  HuntDifficulty,
+  HunterDerivedStats,
+  LogEntry,
+} from '../types/game';
+import { BattleStage } from './BattleStage';
+import { NpcPortrait } from './sprites/ArtSprites';
+
+interface HuntTabProps {
+  state: GameState;
+  stats: HunterDerivedStats;
+  floatingDamages: FloatingDamage[];
+  onSetEncounterPolicy: (policy: EncounterPolicy) => void;
+  onSetDifficulty: (diff: HuntDifficulty) => void;
+  onUsePotion: () => void;
+  onFireSos: () => void;
+  onToggleAutoSos: () => void;
+  onResolveEvent: (choiceIndex: 0 | 1) => void;
+  onQuickSwitchMode: () => void;
+  onOpenZonesTab: () => void;
+}
+
+const LOG_STYLE: Record<LogEntry['kind'], { dot: string; text: string }> = {
+  gather: { dot: 'bg-emerald-400', text: 'text-[#d4dfd3]' },
+  combat: { dot: 'bg-amber-400', text: 'text-[#eee2c6]' },
+  crit: { dot: 'bg-[#f2c97d]', text: 'text-[#f8dc9d] font-medium' },
+  npc: { dot: 'bg-sky-400', text: 'text-sky-200' },
+  loot: { dot: 'bg-yellow-300', text: 'text-amber-100' },
+  event: { dot: 'bg-purple-400', text: 'text-purple-200' },
+  danger: { dot: 'bg-rose-500', text: 'text-rose-300 font-medium' },
+  system: { dot: 'bg-[#8d867a]', text: 'text-[#a8a194]' },
+};
+
+function formatTime(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+export function HuntTab({
+  state,
+  stats,
+  floatingDamages,
+  onSetEncounterPolicy,
+  onSetDifficulty,
+  onUsePotion,
+  onFireSos,
+  onToggleAutoSos,
+  onResolveEvent,
+  onQuickSwitchMode,
+  onOpenZonesTab,
+}: HuntTabProps) {
+  const zone = ZONES[state.activeZoneId];
+  const weather = state.weatherByZone[state.activeZoneId];
+  const wInfo = zone.weatherInfo[weather];
+  const npc = SUPPORT_NPCS[state.activeNpcId];
+  const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
+  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const sharpMeta = SHARPNESS_META[stats.sharpness];
+
+  const combat = state.combat;
+  const monster = combat ? MONSTERS[combat.monsterId] : MONSTERS[state.targetMonsterId];
+
+  const hunterHpPct = Math.max(0, Math.min(100, (state.hunterHp / stats.maxHp) * 100));
+  const redHpPct = combat
+    ? Math.max(0, Math.min(100 - hunterHpPct, (combat.hunterRedHp / stats.maxHp) * 100))
+    : 0;
+  const phasePct = Math.min(
+    100,
+    Math.round((state.phaseProgressMs / Math.max(1, state.phaseDurationMs)) * 100)
+  );
+
+  const weakElements = monster
+    ? (Object.entries(monster.elemHitzones) as Array<[keyof typeof ELEMENT_META, number]>)
+        .filter(([el, val]) => el !== 'none' && val >= 18)
+        .sort((a, b) => b[1] - a[1])
+    : [];
+
+  // Live Weapon-Specific Mechanic Readout
+  const weaponMech = WEAPON_MECHANICS[weapon.type];
+  const weaponStatus = (() => {
+    if (!combat) return { text: weaponMech.mechanicName, pct: 0, color: '#d6a34a' };
+    switch (weapon.type) {
+      case 'greatsword':
+        return combat.weaponStage >= 2
+          ? { text: '🔥 下刀：真蓄力斩 (2.25×)', pct: 100, color: '#ff7847' }
+          : { text: `蓄力蓄势 ${combat.weaponStage + 1}/3 · 相杀28%`, pct: (combat.weaponStage + 1) * 33, color: '#f2c97d' };
+      case 'longsword': {
+        const names = ['无刃', '白刃(+5%)', '黄刃(+10%)', '🔴 红刃(+20%/速+15%)'];
+        const colors = ['#9b9589', '#e2e8f0', '#facc15', '#fb7185'];
+        return {
+          text: `${names[Math.min(3, combat.weaponStage)]} · 居合26%`,
+          pct: combat.weaponStage >= 3 ? 100 : combat.weaponGauge,
+          color: colors[Math.min(3, combat.weaponStage)],
+        };
+      }
+      case 'sns':
+        return { text: '🛡 精准防反38% · 斩尾+盾晕双修', pct: 100, color: '#58d697' };
+      case 'dual_blades':
+        return combat.weaponSpecialBuffMs > 0
+          ? {
+              text: `💠 蓝鬼人身法 伤+20% (${(combat.weaponSpecialBuffMs / 1000).toFixed(1)}s)`,
+              pct: Math.min(100, (combat.weaponSpecialBuffMs / 10_000) * 100),
+              color: '#38bdf8',
+            }
+          : combat.weaponStage >= 1
+            ? { text: '⚡ 鬼人化激活 (速+20% / 属×1.25)', pct: 100, color: '#f43f5e' }
+            : { text: `鬼人充能 ${Math.round(combat.weaponGauge)}%`, pct: combat.weaponGauge, color: '#fb7185' };
+      case 'hammer':
+        return combat.weaponStage >= 2
+          ? { text: '💥 下击：浑身蓄力猛击 (1.95× / 高KO)', pct: 100, color: '#fb923c' }
+          : { text: `浑身蓄势 ${combat.weaponStage + 1}/3`, pct: (combat.weaponStage + 1) * 33, color: '#f5a553' };
+      case 'heavy_bowgun':
+        return combat.weaponStage === 1
+          ? {
+              text: `🔥 龙热机关龙弹扫射 (${(combat.weaponSpecialBuffMs / 1000).toFixed(1)}s)`,
+              pct: Math.min(100, (combat.weaponSpecialBuffMs / 6000) * 100),
+              color: '#f97316',
+            }
+          : { text: `龙热充能 ${Math.round(combat.weaponGauge)}% · 自动护盾30%`, pct: combat.weaponGauge, color: '#60a5fa' };
+      case 'insect_glaive': {
+        const lamps = ['采灯中', '🔴红灯', '🔴⚪双灯', '🔴⚪🟠三灯·螺旋斩蓄能'];
+        const colors = ['#9b9589', '#f87171', '#e2e8f0', '#58d697'];
+        return {
+          text: `${lamps[Math.min(3, combat.weaponStage)]} ${Math.round(combat.weaponGauge)}%`,
+          pct: combat.weaponGauge,
+          color: colors[Math.min(3, combat.weaponStage)],
+        };
+      }
+    }
+  })();
+
+  return (
+    <div className="flex flex-col gap-2.5 p-3 pb-4">
+      {/* 1. Dispatch Status, Build Archetype & Difficulty Strip */}
+      <section className="guild-card rounded-2xl p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold">
+              {state.mode === 'gather' ? (
+                <span className="flex items-center gap-1 text-[#d6a34a]">
+                  <Pickaxe className="w-3.5 h-3.5" />
+                  区域采集
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-rose-300">
+                  <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+                  指定讨伐
+                </span>
+              )}
+              <span
+                className="px-1.5 py-[1px] rounded text-[9px] font-bold truncate"
+                style={{
+                  color: stats.archetype.badgeColor,
+                  backgroundColor: `${stats.archetype.badgeColor}20`,
+                }}
+              >
+                {stats.archetype.name}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px] text-[#9b9589] truncate">
+              {zone.name} · {wInfo.name}（{Math.ceil(state.weatherTimerMs / 1000)}s）
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onQuickSwitchMode}
+              className="px-2.5 py-1.5 rounded-xl bg-[#d6a34a]/16 border border-[#d6a34a]/40 text-[11px] font-semibold text-[#f4d491] active:scale-95 transition"
+            >
+              {state.mode === 'gather' ? '切讨伐' : '切采集'}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenZonesTab}
+              className="p-1.5 rounded-xl bg-white/5 border border-white/10 text-[#b7b0a2] active:scale-95 transition"
+              title="切换区域、目标或难度"
+            >
+              <Compass className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Difficulty Tier Selector (下位 / 上位 / 历战) */}
+        <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between gap-1.5">
+          <span className="text-[10px] text-[#8f887b] shrink-0">狩猎难度</span>
+          <div className="grid grid-cols-3 gap-1 flex-1">
+            {(['low', 'high', 'tempered'] as const).map((diffId) => {
+              const meta = DIFFICULTY_META[diffId];
+              const unlocked = state.hr >= meta.unlockHr;
+              const active = state.difficulty === diffId;
+              return (
+                <button
+                  key={diffId}
+                  type="button"
+                  disabled={!unlocked}
+                  onClick={() => onSetDifficulty(diffId)}
+                  className={`py-1 rounded-lg text-[10px] font-bold transition border ${
+                    active
+                      ? 'bg-white/10 text-white'
+                      : !unlocked
+                        ? 'bg-black/25 border-white/5 text-[#5e5950]'
+                        : 'bg-black/30 border-white/5 text-[#9a9386]'
+                  }`}
+                  style={
+                    active
+                      ? { borderColor: meta.color, color: meta.color, backgroundColor: `${meta.color}1e` }
+                      : undefined
+                  }
+                >
+                  {unlocked ? meta.shortLabel : `${meta.shortLabel}(HR${meta.unlockHr})`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Encounter Strategy Toggle (Gather mode) */}
+        {state.mode === 'gather' && (
+          <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between gap-1.5">
+            <span className="text-[10px] text-[#8f887b] shrink-0">遭遇策略</span>
+            <div className="grid grid-cols-3 gap-1 flex-1">
+              {(
+                [
+                  { id: 'fight_all', label: '全迎战' },
+                  { id: 'skip_apex', label: '避霸主' },
+                  { id: 'evade_all', label: '纯采集' },
+                ] as const
+              ).map((opt) => {
+                const active = state.encounterPolicy === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onSetEncounterPolicy(opt.id)}
+                    className={`py-1 rounded-lg text-[10px] font-semibold transition border ${
+                      active
+                        ? 'bg-[#d6a34a]/22 border-[#d6a34a]/55 text-[#f6d99a]'
+                        : 'bg-black/30 border-white/5 text-[#8c8578]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 2. Live Animated Wilds Battle & Exploration Stage */}
+      <BattleStage state={state} floatingDamages={floatingDamages} />
+
+      {/* 3. Main Tactical HUD Card */}
+      <section
+        className={`relative rounded-2xl p-3 overflow-hidden transition-all ${
+          state.phase === 'combat' ? 'guild-card-active' : 'guild-card'
+        }`}
+      >
+        {state.phase === 'combat' && combat && monster ? (
+          <div className="relative z-10">
+            {/* Monster Header + Hitzones + Carts */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold border"
+                    style={{
+                      color: DIFFICULTY_META[combat.difficulty].color,
+                      borderColor: `${DIFFICULTY_META[combat.difficulty].color}55`,
+                      backgroundColor: `${DIFFICULTY_META[combat.difficulty].color}18`,
+                    }}
+                  >
+                    {DIFFICULTY_META[combat.difficulty].shortLabel}
+                  </span>
+                  {combat.enraged && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/60 text-[9px] font-bold text-rose-200">
+                      愤怒中
+                    </span>
+                  )}
+                  <span className="px-1.5 py-0.5 rounded bg-black/45 border border-white/10 text-[9px] text-[#c7bfb0] flex items-center gap-0.5 tabular-nums">
+                    <Skull className="w-2.5 h-2.5 text-rose-400" />
+                    猫车 {combat.cartsUsed}/{combat.maxCarts}
+                  </span>
+                </div>
+
+                <div className="mt-1 flex items-baseline gap-2">
+                  <h2 className="text-base font-extrabold tracking-tight text-[#fff5df]">
+                    {monster.name}
+                  </h2>
+                  <span className="text-[10px] text-[#9b9589] tabular-nums">
+                    斩{monster.hitzones.slash} / 打{monster.hitzones.blunt} / 弹{monster.hitzones.ammo}
+                  </span>
+                </div>
+              </div>
+
+              {/* Exact Elemental Absorption Pills */}
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <span className="text-[9px] text-[#9b9589]">属性吸收</span>
+                <div className="flex items-center gap-1">
+                  {weakElements.length === 0 ? (
+                    <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/6 text-[#cfc8ba]">
+                      弱物理
+                    </span>
+                  ) : (
+                    weakElements.slice(0, 2).map(([el, val]) => (
+                      <span
+                        key={el}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums"
+                        style={{
+                          color: ELEMENT_META[el].color,
+                          backgroundColor: ELEMENT_META[el].bg,
+                        }}
+                      >
+                        {ELEMENT_META[el].label}{val}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Monster HP Bar */}
+            <div className="mt-2">
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <span className="text-[#c5bdb0] font-medium">怪物生命</span>
+                <span className="font-bold text-rose-200 tabular-nums">
+                  {Math.ceil(combat.monsterHp).toLocaleString()} / {combat.monsterMaxHp.toLocaleString()}
+                </span>
+              </div>
+              <div className="h-3 rounded-full bg-black/60 border border-rose-500/25 overflow-hidden p-[2px]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#8f1d28] via-[#d9434e] to-[#f27c63] transition-all duration-150"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (combat.monsterHp / combat.monsterMaxHp) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Tactical 3-Gauge Row: Part Break + Wound + Tail Sever / KO */}
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {/* Part Break */}
+              <div className="p-1.5 rounded-xl bg-black/35 border border-white/5">
+                <div className="flex items-center justify-between text-[9px] mb-1">
+                  <span className="text-[#b6afa0] truncate">破位</span>
+                  <span className={`font-bold tabular-nums ${combat.partBroken ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {combat.partBroken
+                      ? '已破'
+                      : `${Math.min(100, Math.round((combat.partBreakProgress / (monster.partBreakThreshold * (1 + (DIFFICULTY_META[combat.difficulty].hpMult - 1) * 0.45))) * 100))}%`}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${combat.partBroken ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                    style={{
+                      width: `${combat.partBroken ? 100 : Math.min(100, (combat.partBreakProgress / (monster.partBreakThreshold * (1 + (DIFFICULTY_META[combat.difficulty].hpMult - 1) * 0.45))) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Wound / Focus Strike */}
+              <div className="p-1.5 rounded-xl bg-black/35 border border-white/5">
+                <div className="flex items-center justify-between text-[9px] mb-1">
+                  <span className="text-[#b6afa0] flex items-center gap-0.5">
+                    <Flame className="w-2.5 h-2.5 text-rose-400" />
+                    伤口
+                  </span>
+                  <span className="font-bold text-rose-300 tabular-nums">
+                    {Math.min(100, Math.round((combat.woundProgress / monster.woundThreshold) * 100))}%
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-rose-600 to-amber-300"
+                    style={{ width: `${Math.min(100, (combat.woundProgress / monster.woundThreshold) * 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Tail Sever (for Slash) OR KO Stun (for Blunt) */}
+              {weapon.damageType === 'blunt' ? (
+                <div className="p-1.5 rounded-xl bg-black/35 border border-white/5">
+                  <div className="flex items-center justify-between text-[9px] mb-1">
+                    <span className="text-orange-200">💫气绝KO</span>
+                    <span className="font-bold text-yellow-300 tabular-nums">
+                      {combat.stunRemainingMs > 0
+                        ? `${(combat.stunRemainingMs / 1000).toFixed(1)}s`
+                        : `${Math.min(100, Math.round((combat.koProgress / (monster.koThreshold * DIFFICULTY_META[combat.difficulty].hpMult * 0.72)) * 100))}%`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-yellow-400"
+                      style={{
+                        width: `${combat.stunRemainingMs > 0 ? 100 : Math.min(100, (combat.koProgress / (monster.koThreshold * DIFFICULTY_META[combat.difficulty].hpMult * 0.72)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="p-1.5 rounded-xl bg-black/35 border border-white/5">
+                  <div className="flex items-center justify-between text-[9px] mb-1">
+                    <span className="text-[#b6afa0] flex items-center gap-0.5">
+                      <Scissors className="w-2.5 h-2.5 text-amber-300" />
+                      断尾
+                    </span>
+                    <span className={`font-bold tabular-nums ${combat.tailSevered ? 'text-emerald-400' : 'text-amber-200'}`}>
+                      {!monster.canSeverTail
+                        ? '不可'
+                        : combat.tailSevered
+                          ? '已断'
+                          : weapon.tailSeverPower <= 0
+                            ? '需斩击'
+                            : `${Math.min(100, Math.round((combat.tailSeverProgress / (monster.tailSeverThreshold * (1 + (DIFFICULTY_META[combat.difficulty].hpMult - 1) * 0.45))) * 100))}%`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${combat.tailSevered ? 'bg-emerald-400' : 'bg-amber-300'}`}
+                      style={{
+                        width: `${
+                          !monster.canSeverTail
+                            ? 0
+                            : combat.tailSevered
+                              ? 100
+                              : Math.min(100, (combat.tailSeverProgress / (monster.tailSeverThreshold * (1 + (DIFFICULTY_META[combat.difficulty].hpMult - 1) * 0.45))) * 100)
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            {/* Weapon-Specific Live Mechanic Bar */}
+            <div className="mt-2 px-2 py-1.5 rounded-xl bg-black/40 border border-white/6 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between text-[9px] mb-1">
+                  <span className="text-[#9b9589] font-semibold">{weaponMech.gaugeLabel}</span>
+                  <span className="font-bold truncate ml-1" style={{ color: weaponStatus.color }}>
+                    {weaponStatus.text}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-150"
+                    style={{ width: `${weaponStatus.pct}%`, backgroundColor: weaponStatus.color }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* NON-COMBAT STAGE */
+          <div className="relative z-10 py-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-[#25211a] border border-[#d6a34a]/35 flex items-center justify-center shrink-0">
+                  {state.phase === 'resting' ? (
+                    <Tent className="w-4 h-4 text-emerald-400 animate-pulse-soft" />
+                  ) : state.phase === 'tracking' ? (
+                    <Swords className="w-4 h-4 text-rose-400 animate-pulse-soft" />
+                  ) : (
+                    <Pickaxe className="w-4 h-4 text-[#f2c97d] animate-pulse-soft" />
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[#f6ecd7]">
+                    {state.phase === 'resting'
+                      ? '大本营紧急休整中...'
+                      : state.phase === 'tracking'
+                        ? `鹭鹰龙寻迹：${DIFFICULTY_META[state.difficulty].shortLabel}·${MONSTERS[state.targetMonsterId]?.name ?? ''}`
+                        : `正在【${zone.name}】巡逻采集...`}
+                  </div>
+                  <div className="text-[10px] text-[#9b9589]">
+                    {state.phase === 'gathering'
+                      ? `采集加成 +${stats.gatherBonusPct}% · 含遭遇战与随机事件`
+                      : '准备完毕后自动无缝衔接下一轮狩猎'}
+                  </div>
+                </div>
+              </div>
+              <span className="text-xs font-bold text-[#f2c97d] tabular-nums">{phasePct}%</span>
+            </div>
+
+            <div className="mt-2.5 h-2 rounded-full bg-black/55 border border-[#d6a34a]/20 overflow-hidden p-[2px]">
+              <div
+                className={`h-full rounded-full transition-all duration-100 ${
+                  state.phase === 'resting'
+                    ? 'bg-emerald-400'
+                    : state.phase === 'tracking'
+                      ? 'bg-gradient-to-r from-rose-600 to-amber-400'
+                      : 'bg-gradient-to-r from-[#a67222] to-[#f2c97d]'
+                }`}
+                style={{ width: `${phasePct}%` }}
+              />
+            </div>
+
+            {state.phase === 'gathering' && (
+              <div className="mt-2 flex items-center gap-1 flex-wrap">
+                {zone.gatherPool.map((g) => (
+                  <span
+                    key={g.materialId}
+                    className="px-1.5 py-0.5 rounded-md bg-black/35 border border-white/8 text-[9px] text-[#d6cebf]"
+                  >
+                    {MATERIALS[g.materialId]?.name ?? g.materialId}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Hunter HP (with Visible Red Recoverable HP for 怨恨/碰瓷流!) + Potion */}
+        <div className="relative z-10 mt-2.5 pt-2.5 border-t border-white/8 grid grid-cols-12 gap-2 items-center">
+          <div className="col-span-7">
+            <div className="flex items-center justify-between text-[10px] mb-1">
+              <span className="flex items-center gap-1 text-[#dfd6c5] font-semibold truncate">
+                <Heart className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span className="truncate max-w-[72px]">{state.hunterName}</span>
+                <span
+                  className="px-1 rounded text-[9px] font-bold shrink-0"
+                  style={{ color: sharpMeta.color, backgroundColor: 'rgba(255,255,255,0.06)' }}
+                >
+                  {sharpMeta.label}
+                </span>
+                <span className="text-[9px] text-[#b4aca0] shrink-0">
+                  {DAMAGE_TYPE_META[weapon.damageType].label}
+                </span>
+              </span>
+              <span className="font-bold text-emerald-300 tabular-nums">
+                {Math.ceil(state.hunterHp)}/{stats.maxHp}
+              </span>
+            </div>
+            {/* Green HP + Red Recoverable HP Bar */}
+            <div className="h-2.5 rounded-full bg-black/65 overflow-hidden border border-white/8 flex">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  hunterHpPct < 35
+                    ? 'bg-gradient-to-r from-rose-600 to-orange-400'
+                    : 'bg-gradient-to-r from-emerald-600 to-emerald-400'
+                }`}
+                style={{ width: `${hunterHpPct}%` }}
+              />
+              {redHpPct > 0 && (
+                <div
+                  className="h-full bg-rose-500/80 animate-pulse transition-all duration-150"
+                  style={{ width: `${redHpPct}%` }}
+                  title="红血可恢复槽（触发怨恨！）"
+                />
+              )}
+            </div>
+            <div className="mt-1 flex items-center justify-between text-[10px] text-[#9c9485]">
+              <span className="truncate">
+                防{stats.defense} · {weapon.name}
+              </span>
+              <span className="tabular-nums text-[#f2c97d] font-semibold">
+                {stats.estimatedDps} DPS
+              </span>
+            </div>
+          </div>
+
+          <div className="col-span-5 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={onUsePotion}
+              disabled={state.potions <= 0 || state.hunterHp >= stats.maxHp}
+              className="w-full py-1.5 px-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-200 flex items-center justify-between disabled:opacity-45 active:scale-95 transition"
+            >
+              <span>恢复药</span>
+              <span className="tabular-nums font-bold">×{state.potions}</span>
+            </button>
+            <div className="text-[9px] text-center text-[#8d867a]">
+              自动喝药 &lt;{Math.round(state.autoPotionThreshold * 100)}%
+            </div>
+          </div>
+        </div>
+
+        {/* Fixed-State Support NPC Strip with AAA Portrait */}
+        <div className="relative z-10 mt-2.5 p-2 rounded-xl bg-black/35 border border-white/6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <NpcPortrait npcId={state.activeNpcId} animClass="" className="w-8 h-8 rounded-lg" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-[#f2eadb]">{npc.name}</span>
+                <span className="text-[9px] px-1 rounded bg-sky-500/18 text-sky-200">
+                  {npc.weaponLabel}·固定态
+                </span>
+                <span className="text-[9px] text-[#c9c1b2]">Lv.{npcLv}</span>
+              </div>
+              <div className="text-[10px] text-[#9b9589] truncate flex items-center gap-1">
+                <Shield className="w-2.5 h-2.5 text-[#d6a34a] shrink-0" />
+                {combat ? (
+                  <span>
+                    {npc.skillName.split(' ')[0]} ·{' '}
+                    {combat.npcSkillCooldownMs <= 1000
+                      ? '即将发动!'
+                      : `${Math.ceil(combat.npcSkillCooldownMs / 1000)}s`}
+                  </span>
+                ) : (
+                  <span>{npc.roleTag}</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {combat && combat.kaiBuffRemainingMs > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-bold text-emerald-200 flex items-center gap-0.5">
+                <Zap className="w-2.5 h-2.5" />
+                旋律
+              </span>
+            )}
+            {combat && combat.minaBuffRemainingMs > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-[9px] font-bold text-purple-200">
+                鬼人
+              </span>
+            )}
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/12 border border-amber-500/25 text-[9px] text-amber-200">
+              猫车 {state.totalCarts}
+            </span>
+          </div>
+        </div>
+
+        {/* SOS Flare (救难信号烟火 · 摇猛男助战!) Action Bar */}
+        <div className="relative z-10 mt-2 flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={
+              state.phase !== 'combat' ||
+              !combat ||
+              Boolean(combat.sosAlly) ||
+              state.sosFlares <= 0 ||
+              state.sosCooldownMs > 0
+            }
+            onClick={onFireSos}
+            className={`flex-1 py-2 px-2.5 rounded-xl text-[11px] font-extrabold flex items-center justify-between gap-1.5 border transition active:scale-[0.98] ${
+              combat?.sosAlly
+                ? 'bg-amber-500/22 border-amber-300/60 text-amber-100'
+                : state.phase === 'combat' && state.sosFlares > 0 && state.sosCooldownMs <= 0
+                  ? 'bg-gradient-to-r from-[#b84a27] via-[#d97b29] to-[#c9952c] border-amber-200/60 text-[#180d05] shadow-md'
+                  : 'bg-black/35 border-white/10 text-[#8c8578] disabled:opacity-60'
+            }`}
+          >
+            <span className="truncate">
+              {combat?.sosAlly
+                ? `🎆 猛男助战中：${combat.sosAlly.name}`
+                : state.sosCooldownMs > 0
+                  ? `🎆 救难烟火冷却中 (${Math.ceil(state.sosCooldownMs / 1000)}s)`
+                  : '🎆 发射救难信号 · 摇猛男帮砍'}
+            </span>
+            <span className="tabular-nums shrink-0 text-[10px] font-black">
+              {combat?.sosAlly
+                ? `${Math.ceil(combat.sosAlly.remainingMs / 1000)}s`
+                : `×${state.sosFlares}`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleAutoSos}
+            className={`px-2 py-2 rounded-xl border text-[10px] font-bold shrink-0 transition active:scale-95 ${
+              state.autoSosOnDanger
+                ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200'
+                : 'bg-black/35 border-white/10 text-[#8a8377]'
+            }`}
+            title="历战、已猫车或危急残血时自动发射救难信号烟火摇猛男救场"
+          >
+            危急自放:{state.autoSosOnDanger ? '开' : '关'}
+          </button>
+        </div>
+      </section>
+
+      {/* 4. Interactive Random Event Card */}
+      {state.activeEvent && (
+        <section className="rounded-2xl p-3 bg-gradient-to-br from-[#281e34] via-[#1c1a27] to-[#15161c] border border-purple-400/45 shadow-lg">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-purple-200">
+              <Sparkles className="w-3.5 h-3.5 text-purple-300" />
+              随机事件 · {state.activeEvent.title}
+            </div>
+            <span className="text-[10px] font-semibold text-purple-300 tabular-nums">
+              {Math.ceil(state.activeEvent.expiresInMs / 1000)}s 后自动处理
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-[#d7d0df]">
+            {state.activeEvent.description}
+          </p>
+          <div className="mt-2 h-1 rounded-full bg-black/50 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-purple-500 to-amber-300 transition-all duration-150"
+              style={{
+                width: `${Math.max(
+                  0,
+                  (state.activeEvent.expiresInMs / state.activeEvent.maxExpiresMs) * 100
+                )}%`,
+              }}
+            />
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            {state.activeEvent.choices.map((ch, idx) => (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => onResolveEvent(idx as 0 | 1)}
+                className={`p-2 rounded-xl text-left border transition active:scale-[0.98] ${
+                  idx === state.activeEvent?.autoChoiceIndex
+                    ? 'bg-purple-500/20 border-purple-300/50 text-purple-100'
+                    : 'bg-black/35 border-white/12 text-[#e6dfd2]'
+                }`}
+              >
+                <div className="text-[11px] font-bold flex items-center justify-between">
+                  <span className="truncate">{ch.label}</span>
+                  {idx === state.activeEvent?.autoChoiceIndex && (
+                    <span className="text-[9px] px-1 rounded bg-purple-400/25 text-purple-200 shrink-0 ml-1">
+                      默认
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[10px] text-[#b4acc0] leading-snug">{ch.hint}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 5. Live Hunting Log Terminal */}
+      <section className="guild-card rounded-2xl p-3 flex flex-col">
+        <div className="flex items-center justify-between pb-2 border-b border-white/6">
+          <span className="text-xs font-bold text-[#e8d9bc] flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-[#d6a34a]" />
+            实时狩猎战报
+          </span>
+          <span className="text-[10px] text-[#8d867a] tabular-nums">
+            讨伐 {state.totalKills} · 采集 {state.totalGathers}
+          </span>
+        </div>
+
+        <div className="mt-2 max-h-48 overflow-y-auto wilds-scroll flex flex-col gap-1.5 pr-1">
+          {state.logs.slice(0, 32).map((log) => {
+            const st = LOG_STYLE[log.kind];
+            return (
+              <div key={log.id} className="flex items-start gap-2 text-[11px] leading-snug">
+                <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${st.dot}`} />
+                <span className="text-[10px] text-[#736d62] tabular-nums shrink-0 mt-[1px]">
+                  {formatTime(log.timestamp)}
+                </span>
+                <span className={`flex-1 break-words ${st.text}`}>{log.text}</span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

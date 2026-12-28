@@ -1,0 +1,331 @@
+@import "tailwindcss";
+
+:root {
+  --bg-obsidian: #0d0e11;
+  --bg-slate: #15171c;
+  --bg-panel: #1a1c22;
+  --bg-elevated: #22252d;
+  --border-subtle: rgba(214, 163, 74, 0.16);
+  --border-strong: rgba(214, 163, 74, 0.38);
+  --gold-bright: #f2c97d;
+  --gold-mid: #d6a34a;
+  --gold-dim: #8a6427;
+  --crimson: #d9534f;
+  --emerald: #4cb97b;
+  --sky: #5ca4e6;
+  --text-primary: #efe8d8;
+  --text-muted: #9b9589;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #07080a;
+  color: var(--text-primary);
+  font-family:
+    "PingFang SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  overscroll-behavior: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom slim dark scrollbars */
+.wilds-scroll::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+.wilds-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.wilds-scroll::-webkit-scrollbar-thumb {
+  background: rgba(214, 163, 74, 0.25);
+  border-radius: 9999px;
+}
+
+/* Subtle metallic guild card */
+.guild-card {
+  background: linear-gradient(180deg, rgba(28, 30, 36, 0.96) 0%, rgba(18, 20, 25, 0.98) 100%);
+  border: 1px solid rgba(214, 163, 74, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 238, 198, 0.05),
+    0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.guild-card-active {
+  background: linear-gradient(180deg, rgba(38, 33, 24, 0.96) 0%, rgba(20, 19, 22, 0.98) 100%);
+  border: 1px solid rgba(214, 163, 74, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 201, 125, 0.12),
+    0 0 18px rgba(214, 163, 74, 0.12);
+}
+
+/* Xiaomi 14 20:9 Phone Frame on Desktop, Full-bleed on actual phones */
+.xiaomi14-shell {
+  width: 100%;
+  height: 100dvh;
+  max-width: 100vw;
+  background: var(--bg-obsidian);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 520px) {
+  .xiaomi14-viewport-stage {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(circle at 20% 15%, rgba(214, 163, 74, 0.08), transparent 40%),
+      radial-gradient(circle at 80% 85%, rgba(92, 164, 230, 0.06), transparent 45%),
+      #060709;
+    padding: 16px;
+  }
+
+  .xiaomi14-shell {
+    width: 400px;
+    height: min(890px, calc(100vh - 32px));
+    border-radius: 36px;
+    border: 3px solid #2b2d34;
+    box-shadow:
+      0 0 0 1px rgba(214, 163, 74, 0.15),
+      0 28px 80px rgba(0, 0, 0, 0.8),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  }
+}
+
+/* Floating combat damage number animation */
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -34px) scale(0.95);
+  }
+}
+
+.animate-dmg-float {
+  animation: floatUpFade 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pulseSoft {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulseSoft 2s ease-in-out infinite;
+}
+
+/* ===== Character & Battle Stage Keyframe Animations ===== */
+@keyframes mhBreathe {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-2.5px) scaleY(1.015);
+  }
+}
+
+@keyframes mhAttackLunge {
+  0% {
+    transform: translateX(0px) rotate(0deg);
+  }
+  28% {
+    transform: translateX(26px) translateY(-4px) rotate(6deg);
+  }
+  60% {
+    transform: translateX(18px) rotate(2deg);
+  }
+  100% {
+    transform: translateX(0px) rotate(0deg);
+  }
+}
+
+@keyframes mhGatherSwing {
+  0%, 100% {
+    transform: translateY(0px) rotate(-4deg);
+  }
+  45% {
+    transform: translateY(-3px) rotate(12deg);
+  }
+  65% {
+    transform: translateY(2px) rotate(-2deg);
+  }
+}
+
+@keyframes mhRunBob {
+  0%, 100% {
+    transform: translateY(0px) skewX(-4deg);
+  }
+  50% {
+    transform: translateY(-5px) skewX(-7deg);
+  }
+}
+
+@keyframes mhHurtShake {
+  0%, 100% {
+    transform: translateX(0px);
+    filter: brightness(1);
+  }
+  25% {
+    transform: translateX(-7px);
+    filter: brightness(1.5) sepia(0.6) hue-rotate(-30deg);
+  }
+  65% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes monsterIdle {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3.5px) scale(1.015, 0.99);
+  }
+}
+
+@keyframes monsterHurt {
+  0% {
+    transform: translateX(0px);
+    filter: brightness(1);
+  }
+  25% {
+    transform: translateX(9px) rotate(3deg);
+    filter: brightness(1.9) contrast(1.1);
+  }
+  60% {
+    transform: translateX(-3px);
+    filter: brightness(1.15);
+  }
+  100% {
+    transform: translateX(0px);
+    filter: brightness(1);
+  }
+}
+
+@keyframes monsterAttack {
+  0% {
+    transform: translateX(0px) scale(1);
+  }
+  30% {
+    transform: translateX(-28px) translateY(-5px) scale(1.05);
+  }
+  100% {
+    transform: translateX(0px) scale(1);
+  }
+}
+
+@keyframes slashFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.5) rotate(-18deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.1) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35) rotate(16deg);
+  }
+}
+
+@keyframes weatherFall {
+  0% {
+    transform: translate(12px, -18px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate(-28px, 140px);
+    opacity: 0;
+  }
+}
+
+@keyframes emberRise {
+  0% {
+    transform: translateY(20px) translateX(0px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-110px) translateX(14px);
+    opacity: 0;
+  }
+}
+
+@keyframes groundScroll {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(-48px);
+  }
+}
+
+.animate-mh-breathe {
+  animation: mhBreathe 2.2s ease-in-out infinite;
+}
+.animate-mh-lunge {
+  animation: mhAttackLunge 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.animate-mh-gather {
+  animation: mhGatherSwing 1.15s ease-in-out infinite;
+}
+.animate-mh-dash {
+  animation: mhRunBob 0.45s ease-in-out infinite;
+}
+.animate-mh-hurt {
+  animation: mhHurtShake 0.38s ease-out;
+}
+.animate-monster-idle {
+  animation: monsterIdle 2.5s ease-in-out infinite;
+}
+.animate-monster-hurt {
+  animation: monsterHurt 0.34s ease-out;
+}
+.animate-monster-attack {
+  animation: monsterAttack 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.animate-slash-flash {
+  animation: slashFlash 0.36s ease-out forwards;
+}
+.animate-weather-fall {
+  animation: weatherFall 1.3s linear infinite;
+}
+.animate-ember-rise {
+  animation: emberRise 2.2s ease-out infinite;
+}
+.animate-ground-scroll {
+  animation: groundScroll 0.6s linear infinite;
+}

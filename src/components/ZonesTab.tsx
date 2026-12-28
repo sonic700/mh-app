@@ -1,0 +1,336 @@
+import {
+  CloudLightning,
+  Crosshair,
+  Flame,
+  Lock,
+  MapPin,
+  Pickaxe,
+  Scissors,
+  ShieldAlert,
+  Sun,
+  Wind,
+} from 'lucide-react';
+import { useState } from 'react';
+import { MATERIALS } from '../data/materials';
+import { MONSTER_LIST } from '../data/monsters';
+import { ZONE_ORDER, ZONES } from '../data/zones';
+import { DIFFICULTY_META, ELEMENT_META } from '../engine/stats';
+import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
+import { MonsterIcon } from './sprites/ArtSprites';
+
+interface ZonesTabProps {
+  state: GameState;
+  onDispatchGather: (zoneId: ZoneId) => void;
+  onDispatchHunt: (monsterId: string) => void;
+  onSetDifficulty: (diff: HuntDifficulty) => void;
+}
+
+export function ZonesTab({
+  state,
+  onDispatchGather,
+  onDispatchHunt,
+  onSetDifficulty,
+}: ZonesTabProps) {
+  const [selectedZone, setSelectedZone] = useState<ZoneId>(state.activeZoneId);
+  const zone = ZONES[selectedZone];
+  const weather = state.weatherByZone[selectedZone];
+  const wInfo = zone.weatherInfo[weather];
+  const zoneUnlocked = state.hr >= zone.unlockHr;
+  const isGatheringHere = state.mode === 'gather' && state.activeZoneId === selectedZone;
+  const diffMeta = DIFFICULTY_META[state.difficulty];
+
+  const zoneMonsters = MONSTER_LIST.filter((m) => m.zoneId === selectedZone);
+
+  return (
+    <div className="flex flex-col gap-3 p-3 pb-4">
+      {/* Difficulty Rank Switcher */}
+      <section className="guild-card rounded-2xl p-2.5">
+        <div className="flex items-center justify-between mb-1.5">
+          <span className="text-[11px] font-bold text-[#f3dfb0] flex items-center gap-1">
+            <Flame className="w-3.5 h-3.5 text-amber-400" />
+            任务阶位与通关难度（3猫力尽即任务失败）
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {(['low', 'high', 'tempered'] as const).map((diffId) => {
+            const meta = DIFFICULTY_META[diffId];
+            const unlocked = state.hr >= meta.unlockHr;
+            const active = state.difficulty === diffId;
+            return (
+              <button
+                key={diffId}
+                type="button"
+                disabled={!unlocked}
+                onClick={() => onSetDifficulty(diffId)}
+                className={`p-2 rounded-xl border text-center transition ${
+                  !unlocked ? 'opacity-45 bg-black/30 border-white/5' : 'bg-black/35 border-white/8'
+                }`}
+                style={
+                  active
+                    ? { borderColor: meta.color, backgroundColor: `${meta.color}1c` }
+                    : undefined
+                }
+              >
+                <div className="text-xs font-extrabold" style={{ color: unlocked ? meta.color : '#888' }}>
+                  {meta.shortLabel}
+                </div>
+                <div className="text-[9px] text-[#9b9589] mt-0.5 tabular-nums">
+                  {unlocked ? `攻×${meta.atkMult} 奖×${meta.rewardMult}` : `HR ${meta.unlockHr} 解锁`}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-1.5 text-[10px] text-[#9b9589]">{diffMeta.desc}</div>
+      </section>
+
+      {/* 4 Wilds Region Selector Grid */}
+      <section className="grid grid-cols-2 gap-2">
+        {ZONE_ORDER.map((zid) => {
+          const z = ZONES[zid];
+          const w = state.weatherByZone[zid];
+          const unlocked = state.hr >= z.unlockHr;
+          const isSelected = selectedZone === zid;
+          const isActive = state.activeZoneId === zid;
+
+          return (
+            <button
+              key={zid}
+              type="button"
+              onClick={() => setSelectedZone(zid)}
+              className={`relative p-2.5 rounded-2xl text-left transition active:scale-[0.98] ${
+                isSelected ? 'guild-card-active' : 'guild-card'
+              } ${!unlocked ? 'opacity-65' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className="text-xs font-extrabold tracking-tight"
+                  style={{ color: unlocked ? z.accentColor : '#8e887d' }}
+                >
+                  {z.name}
+                </span>
+                {!unlocked ? (
+                  <span className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded bg-black/50 text-[#9c9588]">
+                    <Lock className="w-2.5 h-2.5" />
+                    HR{z.unlockHr}
+                  </span>
+                ) : isActive ? (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#d6a34a]/25 text-[#f6d99a] font-bold">
+                    挂机中
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-1 text-[10px] text-[#9b9589] truncate">{z.village}</div>
+              <div className="mt-1.5 flex items-center gap-1 text-[10px]">
+                {w === 'plenty' ? (
+                  <Sun className="w-3 h-3 text-emerald-400" />
+                ) : w === 'fallow' ? (
+                  <Wind className="w-3 h-3 text-amber-300" />
+                ) : (
+                  <CloudLightning className="w-3 h-3 text-orange-400" />
+                )}
+                <span
+                  className={
+                    w === 'inclemency'
+                      ? 'text-orange-300 font-semibold'
+                      : w === 'plenty'
+                        ? 'text-emerald-300'
+                        : 'text-[#c4bcb0]'
+                  }
+                >
+                  {w === 'inclemency' ? z.inclemencyName : z.weatherInfo[w].name}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </section>
+
+      {/* Selected Zone Briefing & Gather Dispatch */}
+      <section className="guild-card rounded-2xl p-3">
+        <div className="flex items-center gap-1.5">
+          <MapPin className="w-3.5 h-3.5" style={{ color: zone.accentColor }} />
+          <h2 className="text-sm font-extrabold text-[#f7ebd1]">{zone.name}</h2>
+          <span className="text-[10px] text-[#8d867a]">{zone.enName}</span>
+        </div>
+        <p className="mt-1 text-[11px] leading-relaxed text-[#aca598]">{zone.description}</p>
+
+        <div className="mt-2 p-2 rounded-xl bg-black/35 border border-white/6 text-[11px]">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-[#f0d69c]">当前气候：{wInfo.name}</span>
+            <span className="text-[10px] text-emerald-300 tabular-nums">
+              采集倍率 {Math.round(wInfo.gatherMultiplier * 100)}%
+            </span>
+          </div>
+          <div className="mt-0.5 text-[10px] text-[#9b9589]">{wInfo.desc}</div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {zone.gatherPool.map((item) => (
+            <span
+              key={item.materialId}
+              className="px-2 py-0.5 rounded-lg bg-[#20232b] border border-[#d6a34a]/18 text-[10px] text-[#e7decb]"
+            >
+              {MATERIALS[item.materialId]?.name ?? item.materialId}
+              <span className="ml-1 text-[#9b9589] tabular-nums">
+                ({state.materials[item.materialId] ?? 0})
+              </span>
+            </span>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          disabled={!zoneUnlocked}
+          onClick={() => onDispatchGather(selectedZone)}
+          className={`mt-2.5 w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+            !zoneUnlocked
+              ? 'bg-white/5 text-[#757067] cursor-not-allowed'
+              : isGatheringHere
+                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                : 'bg-gradient-to-r from-[#b57f2a] via-[#d6a34a] to-[#b57f2a] text-[#141008] shadow-md'
+          }`}
+        >
+          <Pickaxe className="w-4 h-4" />
+          {!zoneUnlocked
+            ? `需要猎人等级 HR ${zone.unlockHr} 解锁`
+            : isGatheringHere
+              ? `正在【${zone.name}】挂机采集中`
+              : `指派前往【${zone.name}】挂机采集`}
+        </button>
+      </section>
+
+      {/* Targeted Monster Hunt List with Official-Style Tribal Guild Icons & Exact Hitzones */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-xs font-bold text-[#f0dec0] flex items-center gap-1.5">
+            <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+            {zone.name} · 指定讨伐（{diffMeta.shortLabel}）
+          </h3>
+          <span className="text-[10px] text-[#8d867a]">肉质：斩/打/弹</span>
+        </div>
+
+        {zoneMonsters.map((m) => {
+          const unlocked = state.hr >= m.unlockHr;
+          const isHuntingThis = state.mode === 'hunt' && state.targetMonsterId === m.id;
+          const kills = state.codex[m.id]?.kills ?? 0;
+          const weakList = (
+            Object.entries(m.elemHitzones) as Array<[keyof typeof ELEMENT_META, number]>
+          )
+            .filter(([el, val]) => el !== 'none' && val >= 18)
+            .sort((a, b) => b[1] - a[1]);
+
+          const scaledHp = Math.round(m.maxHp * diffMeta.hpMult);
+          const scaledZenny = Math.round(m.zennyReward * diffMeta.rewardMult);
+
+          return (
+            <div
+              key={m.id}
+              className={`rounded-2xl p-2.5 transition ${
+                isHuntingThis ? 'guild-card-active' : 'guild-card'
+              } ${!unlocked ? 'opacity-65' : ''}`}
+            >
+              <div className="flex items-start gap-2.5">
+                <MonsterIcon
+                  monsterId={m.id}
+                  tempered={state.difficulty === 'tempered'}
+                  className="w-14 h-14 rounded-xl shrink-0"
+                />
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-extrabold text-[#f7edd8]">{m.name}</span>
+                      {m.isApex && (
+                        <span className="px-1 py-[1px] rounded bg-amber-500/20 border border-amber-400/40 text-[9px] font-bold text-amber-200">
+                          霸主
+                        </span>
+                      )}
+                      {m.canSeverTail && (
+                        <span className="px-1 py-[1px] rounded bg-white/8 text-[9px] text-[#e3d9c3] flex items-center gap-0.5">
+                          <Scissors className="w-2.5 h-2.5 text-amber-300" />
+                          可断尾
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-[#eab85c] font-bold tabular-nums shrink-0">
+                      +{scaledZenny}z
+                    </span>
+                  </div>
+
+                  {/* Exact Datamined Physical & Elemental Hitzones */}
+                  <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10px] tabular-nums">
+                    <span className="text-[#c5bdb0]">
+                      HP {scaledHp.toLocaleString()}
+                    </span>
+                    <span className="text-[#6d685e]">|</span>
+                    <span className="text-[#f2d699]">
+                      斩{m.hitzones.slash} 打{m.hitzones.blunt} 弹{m.hitzones.ammo}
+                    </span>
+                  </div>
+
+                  <div className="mt-1.5 flex items-center justify-between gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {weakList.length === 0 ? (
+                        <span className="px-1.5 py-0.5 rounded bg-white/6 text-[9px] text-[#cbc3b4]">
+                          弱物理
+                        </span>
+                      ) : (
+                        weakList.slice(0, 2).map(([el, val]) => (
+                          <span
+                            key={el}
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold tabular-nums"
+                            style={{
+                              color: ELEMENT_META[el].color,
+                              backgroundColor: ELEMENT_META[el].bg,
+                            }}
+                          >
+                            {ELEMENT_META[el].label}{val}
+                          </span>
+                        ))
+                      )}
+                      {kills > 0 && (
+                        <span className="text-[9px] text-[#8d867a] tabular-nums">讨伐{kills}</span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => onDispatchHunt(m.id)}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition active:scale-95 ${
+                        !unlocked
+                          ? 'bg-white/5 text-[#757067]'
+                          : isHuntingThis
+                            ? 'bg-rose-500/25 border border-rose-400/60 text-rose-100'
+                            : 'bg-rose-500/18 border border-rose-400/40 text-rose-200 hover:bg-rose-500/28'
+                      }`}
+                    >
+                      {!unlocked ? (
+                        <>
+                          <Lock className="w-3 h-3" />
+                          HR{m.unlockHr}
+                        </>
+                      ) : isHuntingThis ? (
+                        <>
+                          <ShieldAlert className="w-3 h-3" />
+                          讨伐中
+                        </>
+                      ) : (
+                        <>
+                          <Crosshair className="w-3 h-3" />
+                          指定讨伐
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}

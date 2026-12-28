@@ -1,0 +1,485 @@
+export type ElementType = 'none' | 'fire' | 'water' | 'thunder' | 'ice' | 'dragon';
+
+export type DamageType = 'slash' | 'blunt' | 'ammo';
+
+export type HuntDifficulty = 'low' | 'high' | 'tempered';
+
+export type WeatherPhase = 'plenty' | 'fallow' | 'inclemency';
+
+export type ZoneId =
+  | 'windward_plains'
+  | 'scarlet_forest'
+  | 'oilwell_basin'
+  | 'iceshard_cliffs';
+
+export type WeaponType =
+  | 'greatsword'
+  | 'longsword'
+  | 'sns'
+  | 'dual_blades'
+  | 'hammer'
+  | 'heavy_bowgun'
+  | 'insect_glaive';
+
+export type SharpnessColor = 'yellow' | 'green' | 'blue' | 'white';
+
+export type SkillId =
+  | 'attack_boost'
+  | 'critical_eye'
+  | 'weakness_exploit'
+  | 'critical_boost'
+  | 'maximum_might'
+  | 'antivirus'
+  | 'agitator'
+  | 'counterstrike'
+  | 'resentment'
+  | 'burst'
+  | 'flayer'
+  | 'element_boost'
+  | 'crit_element'
+  | 'partbreaker'
+  | 'focus'
+  | 'health_boost'
+  | 'defense_boost'
+  | 'divine_blessing'
+  | 'botanist'
+  | 'adaptability';
+
+export type SetBonusId =
+  | 'gore_eclipse'
+  | 'arkveld_hunger'
+  | 'rey_dau_voltage'
+  | 'nu_udra_mutiny'
+  | 'doshaguma_might';
+
+/** True 5-piece MH armor slots + Charm */
+export type ArmorSlot = 'helm' | 'chest' | 'arms' | 'waist' | 'legs' | 'charm';
+
+export type NpcId = 'olivia' | 'alessa' | 'rosso' | 'kai' | 'mina';
+
+export type HuntMode = 'gather' | 'hunt';
+
+export type EncounterPolicy = 'fight_all' | 'skip_apex' | 'evade_all';
+
+export type ActivityPhase = 'gathering' | 'tracking' | 'combat' | 'resting';
+
+export interface SkillDefinition {
+  id: SkillId;
+  name: string;
+  maxLevel: number;
+  category: 'offense' | 'meta' | 'defense' | 'utility';
+  shortDesc: string;
+  levelDescriptions: string[];
+}
+
+export interface SetBonusDefinition {
+  id: SetBonusId;
+  name: string;
+  setName: string;
+  twoPieceDesc: string;
+  fourPieceDesc: string;
+}
+
+export interface MaterialItem {
+  id: string;
+  name: string;
+  category: 'ore' | 'herb' | 'bone' | 'monster' | 'rare';
+  rarity: 1 | 2 | 3 | 4 | 5 | 6;
+  sellPrice: number;
+  zoneId?: ZoneId;
+  monsterId?: string;
+  description: string;
+}
+
+export interface ZoneWeatherInfo {
+  name: string;
+  desc: string;
+  gatherMultiplier: number;
+  encounterRateBonus: number;
+  envDamagePerTick: number;
+}
+
+export interface ZoneDefinition {
+  id: ZoneId;
+  name: string;
+  enName: string;
+  village: string;
+  unlockHr: number;
+  accentColor: string;
+  badgeColor: string;
+  ambientHazard: 'none' | 'heat' | 'cold';
+  inclemencyName: string;
+  weatherInfo: Record<WeatherPhase, ZoneWeatherInfo>;
+  gatherPool: Array<{
+    materialId: string;
+    weight: number;
+    minQty: number;
+    maxQty: number;
+    plentyBonus?: boolean;
+  }>;
+  monsterPool: Array<{
+    monsterId: string;
+    weight: number;
+    inclemencyBoost?: number;
+  }>;
+  description: string;
+}
+
+export interface MonsterDrop {
+  materialId: string;
+  chance: number;
+  minQty: number;
+  maxQty: number;
+  partBreakOnly?: boolean;
+  tailSeverOnly?: boolean;
+  highRankOnly?: boolean;
+}
+
+export interface MonsterDefinition {
+  id: string;
+  name: string;
+  enName: string;
+  species: string;
+  zoneId: ZoneId;
+  rank: 1 | 2 | 3 | 4 | 5 | 6;
+  isApex?: boolean;
+  unlockHr: number;
+  maxHp: number;
+  attack: number;
+  attackIntervalMs: number;
+  element: ElementType;
+  /** Authentic MH Wilds hitzones (0..80, representing % physical intake) */
+  hitzones: Record<DamageType, number>;
+  /** Authentic MH Wilds elemental hitzones (0..35) */
+  elemHitzones: Record<ElementType, number>;
+  weakPartName: string;
+  breakablePartName: string;
+  partBreakThreshold: number;
+  canSeverTail: boolean;
+  tailSeverThreshold: number;
+  koThreshold: number;
+  woundThreshold: number;
+  zennyReward: number;
+  hrExpReward: number;
+  drops: MonsterDrop[];
+  flavor: string;
+}
+
+export interface WeaponDefinition {
+  id: string;
+  name: string;
+  type: WeaponType;
+  damageType: DamageType;
+  rarity: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Authentic MH Wilds True Raw (e.g. 100..235) */
+  trueRaw: number;
+  affinity: number;
+  element: ElementType;
+  /** Authentic MH Wilds Element value (e.g. 150..420) */
+  elementValue: number;
+  sharpness: SharpnessColor;
+  /** Average motion value % per hit */
+  motionValue: number;
+  attackIntervalMs: number;
+  woundPower: number;
+  partBreakPower: number;
+  koPower: number;
+  tailSeverPower: number;
+  skills: Partial<Record<SkillId, number>>;
+  craftCost: {
+    zenny: number;
+    materials: Record<string, number>;
+  };
+  unlockHr: number;
+  description: string;
+}
+
+export interface ArmorDefinition {
+  id: string;
+  name: string;
+  slot: ArmorSlot;
+  setName: string;
+  setKey: string;
+  setBonusId?: SetBonusId;
+  rarity: 1 | 2 | 3 | 4 | 5 | 6;
+  defense: number;
+  elementRes: Partial<Record<ElementType, number>>;
+  skills: Partial<Record<SkillId, number>>;
+  craftCost: {
+    zenny: number;
+    materials: Record<string, number>;
+  };
+  unlockHr: number;
+  description: string;
+}
+
+export interface SupportNpcDefinition {
+  id: NpcId;
+  name: string;
+  enName: string;
+  title: string;
+  weaponLabel: string;
+  damageType: DamageType;
+  roleTag: string;
+  unlockHr: number;
+  baseAttack: number;
+  attackIntervalMs: number;
+  skillCooldownMs: number;
+  skillName: string;
+  skillDesc: string;
+  passiveName: string;
+  passiveDesc: string;
+  accentColor: string;
+  battleQuotes: string[];
+  damageReductionPct?: number;
+  atkBonusPct?: number;
+  affinityBonusPct?: number;
+  partBreakBonusPct?: number;
+  healPctOnSkill?: number;
+  stunDurationMs?: number;
+  paralyzeDurationMs?: number;
+}
+
+export interface BuildArchetypeInfo {
+  id: string;
+  weaponType: WeaponType;
+  name: string;
+  badgeColor: string;
+  damageSignature: string;
+  summary: string;
+}
+
+export interface HunterDerivedStats {
+  maxHp: number;
+  trueRaw: number;
+  damageType: DamageType;
+  motionValue: number;
+  element: ElementType;
+  elementValue: number;
+  affinity: number;
+  weaknessAffinity: number;
+  woundAffinity: number;
+  critMultiplier: number;
+  critElementMult: number;
+  sharpness: SharpnessColor;
+  sharpnessRawMult: number;
+  sharpnessElemMult: number;
+  defense: number;
+  elementRes: Record<ElementType, number>;
+  attackIntervalMs: number;
+  partBreakMult: number;
+  woundGainMult: number;
+  gatherBonusPct: number;
+  divineBlessingChance: number;
+  divineBlessingReduction: number;
+  adaptabilityLevel: number;
+  skills: Partial<Record<SkillId, number>>;
+  activeSetBonuses: Array<{ id: SetBonusId; pieces: number }>;
+  archetype: BuildArchetypeInfo;
+  estimatedDps: number;
+}
+
+export interface FloatingDamage {
+  id: string;
+  value: number | string;
+  isCrit?: boolean;
+  isWeak?: boolean;
+  isFocusStrike?: boolean;
+  isFlayerPop?: boolean;
+  isHeal?: boolean;
+  isNpc?: boolean;
+  isSos?: boolean;
+  isIncoming?: boolean;
+  isBigAttack?: boolean;
+  label?: string;
+  xPct: number;
+  createdAt: number;
+}
+
+export interface SosHunterProfile {
+  id: string;
+  name: string;
+  title: string;
+  hr: number;
+  setKey: string;
+  weaponName: string;
+  weaponType: WeaponType;
+  damageType: DamageType;
+  archetypeTag: string;
+  entryQuote: string;
+  leaveQuote: string;
+  attackIntervalMs: number;
+  powerMult: number;
+  isFromCloud?: boolean;
+}
+
+export interface ActiveSosAlly {
+  id: string;
+  name: string;
+  title: string;
+  hr: number;
+  setKey: string;
+  weaponName: string;
+  weaponType: WeaponType;
+  damageType: DamageType;
+  archetypeTag: string;
+  entryQuote: string;
+  leaveQuote: string;
+  remainingMs: number;
+  maxDurationMs: number;
+  nextAttackMs: number;
+  attackIntervalMs: number;
+  powerMult: number;
+  isFromCloud?: boolean;
+}
+
+export interface ActiveCombatState {
+  monsterId: string;
+  difficulty: HuntDifficulty;
+  source: 'encounter' | 'targeted';
+  monsterHp: number;
+  monsterMaxHp: number;
+  enraged: boolean;
+  partBreakProgress: number;
+  partBroken: boolean;
+  tailSeverProgress: number;
+  tailSevered: boolean;
+  koProgress: number;
+  woundProgress: number;
+  flayerProgress: number;
+  hitComboCount: number;
+  /** Red recoverable HP gauge for 怨恨 (Resentment) & 碰瓷流! */
+  hunterRedHp: number;
+  /** Active conditional buff timers (ms) */
+  counterstrikeRemainingMs: number;
+  doshagumaMightRemainingMs: number;
+  burstRemainingMs: number;
+  /** Frenzy (黑蚀龙狂龙症): infected -> overcome (+15% crit + 无我境界) */
+  frenzyStage: 'none' | 'infected' | 'overcome';
+  frenzyProgress: number;
+  frenzyTimerMs: number;
+  /** Weapon-specific live mechanic state (真蓄/红刃/蓝鬼人/精准防反/浑身蓄力/龙热机关龙弹) */
+  weaponGauge: number; // 0..100 (HBG 龙热槽 / DB 鬼人槽 / LS 气刃进度)
+  weaponStage: number; // LS 刃色 0..3 | GS/Hammer 蓄力段 0..2 | DB 0普通/1鬼人 | HBG 0普通/1龙热扫射
+  weaponSpecialBuffMs: number; // DB 蓝鬼人身法 / HBG 龙热机关龙弹剩余 / GS 相杀霸体
+  /** Tempered boss charged ultimate warning */
+  bigAttackChargeMs: number;
+  stunRemainingMs: number;
+  paralyzeRemainingMs: number;
+  hunterNextAttackMs: number;
+  monsterNextAttackMs: number;
+  npcNextAttackMs: number;
+  npcSkillCooldownMs: number;
+  palicoCooldownMs: number;
+  kaiBuffRemainingMs: number;
+  minaBuffRemainingMs: number;
+  sosAlly: ActiveSosAlly | null;
+  cartsUsed: number;
+  maxCarts: number;
+  elapsedMs: number;
+}
+
+export interface RandomEventChoice {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export interface ActiveRandomEvent {
+  id: string;
+  templateId: string;
+  title: string;
+  description: string;
+  zoneId: ZoneId;
+  choices: [RandomEventChoice, RandomEventChoice];
+  autoChoiceIndex: 0 | 1;
+  expiresInMs: number;
+  maxExpiresMs: number;
+}
+
+export interface LogEntry {
+  id: string;
+  timestamp: number;
+  kind: 'gather' | 'combat' | 'crit' | 'npc' | 'loot' | 'event' | 'system' | 'danger';
+  text: string;
+}
+
+export interface MonsterCodexRecord {
+  kills: number;
+  highRankKills: number;
+  temperedKills: number;
+  partBreaks: number;
+  tailSevers: number;
+  fastestMs: number | null;
+}
+
+export interface OfflineReport {
+  elapsedSec: number;
+  mode: HuntMode;
+  difficulty: HuntDifficulty;
+  zoneId: ZoneId;
+  targetMonsterId: string | null;
+  gatherCycles: number;
+  kills: number;
+  carts: number;
+  zennyGained: number;
+  expGained: number;
+  materialsGained: Record<string, number>;
+  eventsTriggered: number;
+}
+
+export interface GameState {
+  version: number;
+  lastSavedAt: number;
+  hunterName: string;
+  hr: number;
+  hrExp: number;
+  zenny: number;
+  guildPoints: number;
+  hunterHp: number;
+  potions: number;
+  autoPotionThreshold: number;
+  autoBuyPotions: boolean;
+  sosFlares: number;
+  sosFlareRegenMs: number;
+  sosCooldownMs: number;
+  autoSosOnDanger: boolean;
+  cloudSosPool: SosHunterProfile[];
+  gameSpeed: 1 | 2;
+
+  mode: HuntMode;
+  difficulty: HuntDifficulty;
+  activeZoneId: ZoneId;
+  targetMonsterId: string;
+  encounterPolicy: EncounterPolicy;
+  phase: ActivityPhase;
+  phaseProgressMs: number;
+  phaseDurationMs: number;
+
+  weatherByZone: Record<ZoneId, WeatherPhase>;
+  weatherTimerMs: number;
+
+  equippedWeaponId: string;
+  equippedArmor: Record<ArmorSlot, string | null>;
+  ownedWeaponIds: string[];
+  ownedArmorIds: string[];
+  weaponEnhanceLevels: Record<string, number>;
+
+  activeNpcId: NpcId;
+  npcLevels: Record<NpcId, number>;
+  npcExp: Record<NpcId, number>;
+  palicoName: string;
+  palicoLevel: number;
+
+  materials: Record<string, number>;
+  codex: Record<string, MonsterCodexRecord>;
+  totalGathers: number;
+  totalEvents: number;
+  totalKills: number;
+  totalCarts: number;
+
+  combat: ActiveCombatState | null;
+  activeEvent: ActiveRandomEvent | null;
+  logs: LogEntry[];
+  pendingOfflineReport: OfflineReport | null;
+}

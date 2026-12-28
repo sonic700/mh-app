@@ -1,0 +1,9 @@
+{
+    "versionCode":  3,
+    "versionName":  "1.0.2",
+    "apkFile":  "app/MHWildsIdle-latest.apk",
+    "sizeBytes":  9046236,
+    "sha256":  "6ce6b12daa6174d1c2fa11ca546c8c6843c10efee06f7bb56a760a60c1dc4584",
+    "updatedAt":  "2026-12-28T13:46:41+08:00",
+    "changelog":  "v1.0.2: 实装第1阶段【救难信号烟火 · 猛男助战】！战斗中一键放烟火(或开启危急/历战自动放烟火)秒召传说猛男或云端好友猛男空降帮砍28秒并撒广域生命粉尘，支持导出个人猛男名片与拉取云端好友池。"
+}

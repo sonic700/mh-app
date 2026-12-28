@@ -1,0 +1,681 @@
+import { ArrowUpCircle, BookOpen, Check, Crown, Hammer, Lock, Shield, Sparkles, Swords } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ARMOR_LIST,
+  ARMORS,
+  DAMAGE_TYPE_META,
+  WEAPON_LIST,
+  WEAPONS,
+  WEAPON_TYPE_META,
+} from '../data/equipment';
+import { MATERIALS } from '../data/materials';
+import { SET_BONUSES, SKILLS } from '../data/skills';
+import { SET_ACCENT_COLOR } from '../data/visuals';
+import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
+import { canAfford } from '../engine/actions';
+import {
+  ELEMENT_META,
+  SHARPNESS_META,
+  getDominantHunterVisualSet,
+  weaponEnhanceCost,
+} from '../engine/stats';
+import type { ArmorSlot, GameState, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
+import { HunterPortrait } from './sprites/ArtSprites';
+
+interface ForgeTabProps {
+  state: GameState;
+  stats: HunterDerivedStats;
+  onCraftOrEquipWeapon: (weaponId: string) => void;
+  onEnhanceWeapon: (weaponId: string) => void;
+  onCraftOrEquipArmor: (armorId: string) => void;
+}
+
+const SLOT_LABELS: Record<ArmorSlot, string> = {
+  helm: '头部',
+  chest: '胸甲',
+  arms: '腕甲',
+  waist: '腰甲',
+  legs: '腿甲',
+  charm: '护石',
+};
+
+export function ForgeTab({
+  state,
+  stats,
+  onCraftOrEquipWeapon,
+  onEnhanceWeapon,
+  onCraftOrEquipArmor,
+}: ForgeTabProps) {
+  const [subTab, setSubTab] = useState<'weapons' | 'armors'>('armors');
+  const [weaponFilter, setWeaponFilter] = useState<WeaponType | 'all'>('all');
+  const [armorFilter, setArmorFilter] = useState<ArmorSlot | 'all'>('all');
+  const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
+  const [showBuildGuides, setShowBuildGuides] = useState(false);
+
+  const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
+    ([, lv]) => lv > 0
+  );
+
+  const filteredWeapons = WEAPON_LIST.filter(
+    (w) => weaponFilter === 'all' || w.type === weaponFilter
+  );
+  const filteredArmors = ARMOR_LIST.filter(
+    (a) => armorFilter === 'all' || a.slot === armorFilter
+  );
+
+  const dominantSet = getDominantHunterVisualSet(state.equippedArmor);
+  const equippedWeapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const enhanceLv = state.weaponEnhanceLevels[equippedWeapon.id] ?? 0;
+  const weaponMech = WEAPON_MECHANICS[equippedWeapon.type];
+  const weaponGuides = WEAPON_BUILD_GUIDES[equippedWeapon.type];
+
+  const renderSlotChip = (slot: ArmorSlot) => {
+    const id = state.equippedArmor[slot];
+    const item = id ? ARMORS[id] : null;
+    const accent = item ? (SET_ACCENT_COLOR[item.setKey] ?? '#d6a34a') : '#524e47';
+    return (
+      <button
+        key={slot}
+        type="button"
+        onClick={() => {
+          setSubTab('armors');
+          setArmorFilter(slot);
+        }}
+        className="w-full p-1.5 rounded-xl bg-black/45 border text-left transition active:scale-95"
+        style={{ borderColor: `${accent}55` }}
+      >
+        <div className="flex items-center justify-between text-[9px]">
+          <span className="font-bold" style={{ color: accent }}>
+            {SLOT_LABELS[slot]}
+          </span>
+          <span className="text-[#8e887b] tabular-nums">{item ? `防${item.defense}` : '--'}</span>
+        </div>
+        <div className="text-[10px] font-semibold text-[#eee5d2] truncate mt-0.5">
+          {item ? item.name.replace('α', '') : '未穿戴'}
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-3 p-3 pb-4">
+      {/* AAA 5-Slot MH Wilds Equipment Paper-Doll & Active Build Archetype */}
+      <section className="guild-card-active rounded-2xl p-3">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <span
+            className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold flex items-center gap-1"
+            style={{
+              color: stats.archetype.badgeColor,
+              backgroundColor: `${stats.archetype.badgeColor}20`,
+              border: `1px solid ${stats.archetype.badgeColor}55`,
+            }}
+          >
+            <Crown className="w-3 h-3" />
+            {stats.archetype.name}
+          </span>
+          <span className="text-xs font-black text-[#f2c97d] tabular-nums">
+            {stats.estimatedDps} DPS
+          </span>
+        </div>
+
+        <p className="text-[10px] text-[#b4aca0] mb-1 leading-snug">
+          {stats.archetype.summary}
+        </p>
+
+        {/* Equipped Weapon Exclusive Mechanic + Build Guides Drawer Toggle */}
+        <div className="mb-2.5 p-2 rounded-xl bg-black/40 border border-[#d6a34a]/22">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] font-extrabold text-[#f5d896] truncate">
+                {WEAPON_TYPE_META[equippedWeapon.type].name}专属机制：{weaponMech.mechanicName}
+              </div>
+              <div className="text-[9px] text-[#a8a194] truncate mt-0.5">
+                伤害特点：{stats.archetype.damageSignature}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBuildGuides((v) => !v)}
+              className="px-2 py-1 rounded-lg bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[10px] font-bold text-[#f6d99a] flex items-center gap-1 shrink-0 active:scale-95"
+            >
+              <BookOpen className="w-3 h-3" />
+              {showBuildGuides ? '收起攻略' : '流派攻略'}
+            </button>
+          </div>
+
+          {showBuildGuides && (
+            <div className="mt-2 pt-2 border-t border-white/8 flex flex-col gap-2">
+              <div className="text-[10px] text-[#cfc7b8] leading-snug">{weaponMech.shortDesc}</div>
+              {weaponGuides.map((guide) => (
+                <div
+                  key={guide.id}
+                  className="p-2 rounded-xl bg-[#15171e] border text-[10px]"
+                  style={{ borderColor: `${guide.badgeColor}45` }}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-extrabold" style={{ color: guide.badgeColor }}>
+                      {guide.name}
+                    </span>
+                    <span className="text-[9px] text-[#9b9589]">{guide.tag}</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {guide.coreSkills.map((sk) => (
+                      <span
+                        key={sk}
+                        className="px-1.5 py-[1px] rounded bg-white/8 text-[9px] text-[#eee5d2]"
+                      >
+                        {sk}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-1 text-[9px] text-[#dfd5c1]">
+                    推荐配装：{guide.recommendedGear}
+                  </div>
+                  <div className="mt-0.5 text-[9px] text-[#9c9588] leading-snug">
+                    {guide.damageSignature}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 5-Slot Anatomical Equipment Showcase around High-Craft Hunter Illustration */}
+        <div className="grid grid-cols-12 gap-2 items-center mb-2.5">
+          {/* Left Anatomical Column: Helm / Chest / Arms */}
+          <div className="col-span-4 flex flex-col gap-1.5">
+            {renderSlotChip('helm')}
+            {renderSlotChip('chest')}
+            {renderSlotChip('arms')}
+          </div>
+
+          {/* Center: High-Craft Full-Body Hunter Render */}
+          <div className="col-span-4 flex flex-col items-center">
+            <HunterPortrait
+              setKey={dominantSet}
+              enhanceLevel={enhanceLv}
+              className="w-[108px] h-[132px]"
+            />
+            <button
+              type="button"
+              onClick={() => setSubTab('weapons')}
+              className="mt-1 w-full px-1.5 py-0.5 rounded-lg bg-[#d6a34a]/18 border border-[#d6a34a]/45 text-[9px] font-bold text-[#f6d99a] truncate text-center"
+            >
+              {equippedWeapon.name}
+            </button>
+          </div>
+
+          {/* Right Anatomical Column: Waist / Legs / Charm */}
+          <div className="col-span-4 flex flex-col gap-1.5">
+            {renderSlotChip('waist')}
+            {renderSlotChip('legs')}
+            {renderSlotChip('charm')}
+          </div>
+        </div>
+
+        {/* Datamined Core Stats Strip */}
+        <div className="grid grid-cols-4 gap-1.5 text-center">
+          <div className="p-1.5 rounded-xl bg-black/40 border border-white/5">
+            <div className="text-[9px] text-[#9b9589]">真实面板</div>
+            <div className="text-xs font-bold text-[#f4ead6] tabular-nums">{stats.trueRaw}</div>
+          </div>
+          <div className="p-1.5 rounded-xl bg-black/40 border border-white/5">
+            <div className="text-[9px] text-[#9b9589]">属性/倍率</div>
+            <div
+              className="text-xs font-bold tabular-nums"
+              style={{ color: ELEMENT_META[stats.element].color }}
+            >
+              {stats.elementValue > 0
+                ? `${ELEMENT_META[stats.element].label}${stats.elementValue}`
+                : `${stats.critMultiplier.toFixed(2)}x`}
+            </div>
+          </div>
+          <div className="p-1.5 rounded-xl bg-black/40 border border-white/5">
+            <div className="text-[9px] text-[#9b9589]">常驻/弱点暴</div>
+            <div className="text-xs font-bold text-amber-300 tabular-nums">
+              {stats.affinity}%/{stats.weaknessAffinity}%
+            </div>
+          </div>
+          <div className="p-1.5 rounded-xl bg-black/40 border border-white/5">
+            <div className="text-[9px] text-[#9b9589]">防御 / 体力</div>
+            <div className="text-xs font-bold text-emerald-300 tabular-nums">
+              {stats.defense}/{stats.maxHp}
+            </div>
+          </div>
+        </div>
+
+        {/* Active Set Bonuses (系列技能) */}
+        {stats.activeSetBonuses.length > 0 && (
+          <div className="mt-2 flex flex-col gap-1">
+            {stats.activeSetBonuses.map((sb) => {
+              const def = SET_BONUSES[sb.id];
+              return (
+                <div
+                  key={sb.id}
+                  className="px-2 py-1.5 rounded-xl bg-purple-500/12 border border-purple-400/35 text-[10px]"
+                >
+                  <div className="font-bold text-purple-200 flex items-center justify-between">
+                    <span>★ 系列技能：{def.name}</span>
+                    <span className="tabular-nums">{sb.pieces} 件已发动</span>
+                  </div>
+                  <div className="text-[#d4c8e3] mt-0.5 leading-snug">
+                    {sb.pieces >= 4 ? def.fourPieceDesc : def.twoPieceDesc}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Active Skills Pips */}
+        <div className="mt-2 flex flex-wrap gap-1">
+          {activeSkills.map(([sid, lv]) => {
+            const def = SKILLS[sid];
+            const isSel = selectedSkill === sid;
+            return (
+              <button
+                key={sid}
+                type="button"
+                onClick={() => setSelectedSkill(isSel ? null : sid)}
+                className={`px-1.5 py-0.5 rounded-lg border text-[10px] flex items-center gap-1 transition ${
+                  isSel
+                    ? 'bg-[#d6a34a]/25 border-[#f2c97d]/60 text-[#fff0c4]'
+                    : 'bg-black/35 border-[#d6a34a]/20 text-[#e4dbc9]'
+                }`}
+              >
+                <span className="font-semibold">{def.name}</span>
+                <span className="flex items-center gap-0.5">
+                  {Array.from({ length: def.maxLevel }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`w-1.5 h-1.5 rounded-[2px] ${
+                        i < lv ? 'bg-[#f2c97d]' : 'bg-white/15'
+                      }`}
+                    />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {selectedSkill && (
+          <div className="mt-2 p-2 rounded-xl bg-black/45 border border-[#d6a34a]/30 text-[10px] text-[#dfd5c1]">
+            <span className="font-bold text-[#f2c97d]">
+              {SKILLS[selectedSkill].name} Lv.{stats.skills[selectedSkill] ?? 0}/
+              {SKILLS[selectedSkill].maxLevel}：
+            </span>
+            {
+              SKILLS[selectedSkill].levelDescriptions[
+                Math.max(0, (stats.skills[selectedSkill] ?? 1) - 1)
+              ]
+            }
+          </div>
+        )}
+      </section>
+
+      {/* Main Sub-tab Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#14161b] border border-white/6">
+        <button
+          type="button"
+          onClick={() => setSubTab('armors')}
+          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+            subTab === 'armors'
+              ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
+              : 'text-[#8e877a]'
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5" />
+          5部位防具 & 护石
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('weapons')}
+          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+            subTab === 'weapons'
+              ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
+              : 'text-[#8e877a]'
+          }`}
+        >
+          <Swords className="w-3.5 h-3.5" />
+          武器工坊 (斩/打/弹)
+        </button>
+      </div>
+
+      {/* WEAPONS VIEW */}
+      {subTab === 'weapons' && (
+        <>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 wilds-scroll">
+            <button
+              type="button"
+              onClick={() => setWeaponFilter('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
+                weaponFilter === 'all'
+                  ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
+                  : 'bg-white/5 border-white/5 text-[#9b9589]'
+              }`}
+            >
+              全部
+            </button>
+            {(Object.keys(WEAPON_TYPE_META) as WeaponType[]).map((wt) => (
+              <button
+                key={wt}
+                type="button"
+                onClick={() => setWeaponFilter(wt)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
+                  weaponFilter === wt
+                    ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
+                    : 'bg-white/5 border-white/5 text-[#9b9589]'
+                }`}
+              >
+                {WEAPON_TYPE_META[wt].name}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {filteredWeapons.map((w) => {
+              const owned = state.ownedWeaponIds.includes(w.id);
+              const equipped = state.equippedWeaponId === w.id;
+              const unlocked = state.hr >= w.unlockHr;
+              const affordable = canAfford(state, w.craftCost);
+              const enhLv = state.weaponEnhanceLevels[w.id] ?? 0;
+              const enhCost = weaponEnhanceCost(enhLv, w.rarity);
+              const canEnh =
+                owned &&
+                enhLv < 5 &&
+                state.zenny >= enhCost.zenny &&
+                (state.materials[enhCost.oreId] ?? 0) >= enhCost.oreQty;
+              const sharp = SHARPNESS_META[w.sharpness];
+              const dmgMeta = DAMAGE_TYPE_META[w.damageType];
+
+              return (
+                <div
+                  key={w.id}
+                  className={`rounded-2xl p-3 ${equipped ? 'guild-card-active' : 'guild-card'} ${
+                    !unlocked ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-extrabold text-[#f7edd8]">
+                          {w.name}
+                          {enhLv > 0 && <span className="ml-1 text-xs text-[#f2c97d]">+{enhLv}</span>}
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ color: dmgMeta.color, backgroundColor: `${dmgMeta.color}1e` }}
+                        >
+                          {dmgMeta.label}·{WEAPON_TYPE_META[w.type].name}
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ color: sharp.color, backgroundColor: 'rgba(255,255,255,0.06)' }}
+                        >
+                          {sharp.label}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-[11px] text-[#cfc7b8] tabular-nums flex-wrap">
+                        <span>攻 {Math.round(w.trueRaw * (1 + enhLv * 0.055))}</span>
+                        <span>动作值 {w.motionValue}</span>
+                        <span>会心 {w.affinity}%</span>
+                        <span style={{ color: ELEMENT_META[w.element].color }}>
+                          {w.element === 'none'
+                            ? '纯物理'
+                            : `${ELEMENT_META[w.element].label}${Math.round(
+                                w.elementValue * (1 + enhLv * 0.05)
+                              )}`}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#9b9589]">{w.description}</div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked || (!owned && !affordable)}
+                      onClick={() => onCraftOrEquipWeapon(w.id)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
+                        equipped
+                          ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                          : owned
+                            ? 'bg-[#d6a34a]/22 border border-[#d6a34a]/50 text-[#f6d99a]'
+                            : !unlocked
+                              ? 'bg-white/5 text-[#757067]'
+                              : affordable
+                                ? 'bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008]'
+                                : 'bg-white/5 border border-white/10 text-[#857e72]'
+                      }`}
+                    >
+                      {equipped ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          已装
+                        </>
+                      ) : owned ? (
+                        '装备'
+                      ) : !unlocked ? (
+                        <>
+                          <Lock className="w-3 h-3" />
+                          HR{w.unlockHr}
+                        </>
+                      ) : (
+                        <>
+                          <Hammer className="w-3.5 h-3.5" />
+                          锻造
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {(Object.entries(w.skills) as Array<[SkillId, number]>).map(([sid, lv]) => (
+                      <span
+                        key={sid}
+                        className="px-1.5 py-0.5 rounded bg-[#d6a34a]/14 border border-[#d6a34a]/25 text-[10px] text-[#f2d699]"
+                      >
+                        {SKILLS[sid].name} Lv.{lv}
+                      </span>
+                    ))}
+                  </div>
+
+                  {!owned ? (
+                    <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5 text-[10px]">
+                      <span
+                        className={`px-1.5 py-0.5 rounded tabular-nums ${
+                          state.zenny >= w.craftCost.zenny
+                            ? 'bg-emerald-500/12 text-emerald-300'
+                            : 'bg-rose-500/12 text-rose-300'
+                        }`}
+                      >
+                        {w.craftCost.zenny}z
+                      </span>
+                      {Object.entries(w.craftCost.materials).map(([matId, need]) => {
+                        const have = state.materials[matId] ?? 0;
+                        return (
+                          <span
+                            key={matId}
+                            className={`px-1.5 py-0.5 rounded tabular-nums ${
+                              have >= need
+                                ? 'bg-emerald-500/12 text-emerald-300'
+                                : 'bg-rose-500/12 text-rose-300'
+                            }`}
+                          >
+                            {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between gap-2 text-[10px]">
+                      {enhLv >= 5 ? (
+                        <span className="text-[#f2c97d] font-semibold">★ 已强化至满级 (+5)</span>
+                      ) : (
+                        <>
+                          <span className="text-[#9b9589] tabular-nums">
+                            强化 +{enhLv + 1}：{enhCost.zenny}z · {MATERIALS[enhCost.oreId]?.name}{' '}
+                            {state.materials[enhCost.oreId] ?? 0}/{enhCost.oreQty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canEnh}
+                            onClick={() => onEnhanceWeapon(w.id)}
+                            className="px-2 py-1 rounded-lg bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[#f6d99a] font-bold flex items-center gap-1 disabled:opacity-35 active:scale-95 transition shrink-0"
+                          >
+                            <ArrowUpCircle className="w-3 h-3" />
+                            强化
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* 5-SLOT ARMORS & CHARMS VIEW */}
+      {subTab === 'armors' && (
+        <>
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 wilds-scroll">
+            {(['all', 'helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const).map((slot) => (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => setArmorFilter(slot)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
+                  armorFilter === slot
+                    ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
+                    : 'bg-white/5 border-white/5 text-[#9b9589]'
+                }`}
+              >
+                {slot === 'all' ? '全部位' : SLOT_LABELS[slot]}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {filteredArmors.map((a) => {
+              const owned = state.ownedArmorIds.includes(a.id);
+              const equipped = state.equippedArmor[a.slot] === a.id;
+              const unlocked = state.hr >= a.unlockHr;
+              const affordable = canAfford(state, a.craftCost);
+              const accent = SET_ACCENT_COLOR[a.setKey] ?? '#d6a34a';
+
+              return (
+                <div
+                  key={a.id}
+                  className={`rounded-2xl p-3 ${equipped ? 'guild-card-active' : 'guild-card'} ${
+                    !unlocked ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ color: accent, backgroundColor: `${accent}20` }}
+                        >
+                          {SLOT_LABELS[a.slot]}
+                        </span>
+                        <span className="text-sm font-extrabold text-[#f7edd8]">{a.name}</span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-[#b4aca0] tabular-nums flex items-center gap-2 flex-wrap">
+                        <span>防御 +{a.defense}</span>
+                        {a.setBonusId && (
+                          <span className="text-[10px] text-purple-300 flex items-center gap-0.5">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            {SET_BONUSES[a.setBonusId].name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#9b9589]">{a.description}</div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked || (!owned && !affordable)}
+                      onClick={() => onCraftOrEquipArmor(a.id)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
+                        equipped
+                          ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                          : owned
+                            ? 'bg-[#d6a34a]/22 border border-[#d6a34a]/50 text-[#f6d99a]'
+                            : !unlocked
+                              ? 'bg-white/5 text-[#757067]'
+                              : affordable
+                                ? 'bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008]'
+                                : 'bg-white/5 border border-white/10 text-[#857e72]'
+                      }`}
+                    >
+                      {equipped ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          穿戴中
+                        </>
+                      ) : owned ? (
+                        '穿戴'
+                      ) : !unlocked ? (
+                        <>
+                          <Lock className="w-3 h-3" />
+                          HR{a.unlockHr}
+                        </>
+                      ) : (
+                        <>
+                          <Hammer className="w-3.5 h-3.5" />
+                          锻造
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {(Object.entries(a.skills) as Array<[SkillId, number]>).map(([sid, lv]) => (
+                      <span
+                        key={sid}
+                        className="px-1.5 py-0.5 rounded bg-[#d6a34a]/14 border border-[#d6a34a]/25 text-[10px] text-[#f2d699]"
+                      >
+                        {SKILLS[sid].name} Lv.{lv}
+                      </span>
+                    ))}
+                  </div>
+
+                  {!owned && (
+                    <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5 text-[10px]">
+                      <span
+                        className={`px-1.5 py-0.5 rounded tabular-nums ${
+                          state.zenny >= a.craftCost.zenny
+                            ? 'bg-emerald-500/12 text-emerald-300'
+                            : 'bg-rose-500/12 text-rose-300'
+                        }`}
+                      >
+                        {a.craftCost.zenny}z
+                      </span>
+                      {Object.entries(a.craftCost.materials).map(([matId, need]) => {
+                        const have = state.materials[matId] ?? 0;
+                        return (
+                          <span
+                            key={matId}
+                            className={`px-1.5 py-0.5 rounded tabular-nums ${
+                              have >= need
+                                ? 'bg-emerald-500/12 text-emerald-300'
+                                : 'bg-rose-500/12 text-rose-300'
+                            }`}
+                          >
+                            {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

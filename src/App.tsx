@@ -1,0 +1,416 @@
+import { Backpack, CloudDownload, Compass, Hammer, Swords, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BagTab } from './components/BagTab';
+import { ForgeTab } from './components/ForgeTab';
+import { HuntTab } from './components/HuntTab';
+import { NpcsTab } from './components/NpcsTab';
+import { OfflineReportModal } from './components/OfflineReportModal';
+import { TopHud } from './components/TopHud';
+import { ZonesTab } from './components/ZonesTab';
+import {
+  buyPotionPack,
+  craftOrEquipArmor,
+  craftOrEquipWeapon,
+  craftPotionsFromHerbs,
+  dispatchGatherZone,
+  dispatchTargetHunt,
+  enhanceEquippedWeapon,
+  exchangeSosFlare,
+  fireSosFlare,
+  manualUsePotion,
+  selectSupportNpc,
+  sellMaterial,
+  setEncounterPolicy,
+  setHuntDifficulty,
+} from './engine/actions';
+import {
+  computeOfflineProgress,
+  resolveRandomEventChoice,
+  stepGameState,
+} from './engine/simulation';
+import { computeHunterStats } from './engine/stats';
+import { clearGameState, importSaveCode, loadGameState, saveGameState } from './engine/storage';
+import {
+  getAppInfo,
+  subscribeUpdateEvents,
+  triggerCheckUpdate,
+  triggerDownloadAndInstall,
+  type UpdateCheckResult,
+} from './engine/updater';
+import type { FloatingDamage, GameState } from './types/game';
+
+type TabId = 'hunt' | 'zones' | 'forge' | 'npcs' | 'bag';
+
+export function App() {
+  const [state, setState] = useState<GameState>(() => loadGameState());
+  const [activeTab, setActiveTab] = useState<TabId>('hunt');
+  const [floatingDamages, setFloatingDamages] = useState<FloatingDamage[]>([]);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{ percent: number; text: string } | null>(null);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [renameModalOpen, setRenameModalOpen] = useState(false);
+  const [draftHunterName, setDraftHunterName] = useState('');
+  const [draftPalicoName, setDraftPalicoName] = useState('');
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const lastTickRef = useRef<number>(Date.now());
+
+  const stats = useMemo(() => computeHunterStats(state), [state]);
+
+  // Subscribe to native/web OTA auto-update events & auto-check silently on Android APK launch
+  useEffect(() => {
+    const unsub = subscribeUpdateEvents((evt) => {
+      if (evt.type === 'check_result') {
+        setUpdateChecking(false);
+        setUpdateCheck(evt.payload as UpdateCheckResult);
+      } else if (evt.type === 'download_progress') {
+        const p = evt.payload as { percent: number; statusText: string };
+        setDownloadProgress({ percent: p.percent, text: p.statusText });
+        setUpdateMessage(null);
+      } else if (evt.type === 'download_complete') {
+        setDownloadProgress({ percent: 100, text: String(evt.payload) });
+        setUpdateMessage(String(evt.payload));
+      } else if (evt.type === 'download_error' || evt.type === 'permission_needed') {
+        setDownloadProgress(null);
+        setUpdateMessage(String(evt.payload));
+      }
+    });
+
+    if (getAppInfo().isNative) {
+      const bootCheck = window.setTimeout(() => {
+        void triggerCheckUpdate();
+      }, 2500);
+      return () => {
+        window.clearTimeout(bootCheck);
+        unsub();
+      };
+    }
+    return unsub;
+  }, []);
+
+  // Core Idle Simulation Loop (150ms cadence, handles background sleep seamlessly)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const rawDelta = now - lastTickRef.current;
+      lastTickRef.current = now;
+
+      // If browser/phone slept > 30s, calculate offline progress instead of huge single tick
+      if (rawDelta >= 30_000) {
+        setState((prev) => {
+          const offline = computeOfflineProgress(prev, rawDelta / 1000);
+          return offline ? offline.nextState : prev;
+        });
+        return;
+      }
+
+      setState((prev) => {
+        const res = stepGameState(prev, rawDelta, Math.random, now);
+        if (res.floatingDamages.length > 0) {
+          setFloatingDamages((cur) => {
+            const fresh = cur.filter((d) => now - d.createdAt < 950);
+            return [...fresh, ...res.floatingDamages].slice(-14);
+          });
+        }
+        return res.state;
+      });
+    }, 150);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Periodic floating damage cleanup
+  useEffect(() => {
+    const cleaner = window.setInterval(() => {
+      const now = Date.now();
+      setFloatingDamages((cur) => cur.filter((d) => now - d.createdAt < 950));
+    }, 450);
+    return () => window.clearInterval(cleaner);
+  }, []);
+
+  // Auto-save every 4s & on page hide
+  useEffect(() => {
+    const saveTimer = window.setInterval(() => {
+      saveGameState(stateRef.current);
+    }, 4000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        saveGameState(stateRef.current);
+      } else {
+        const now = Date.now();
+        const elapsed = (now - lastTickRef.current) / 1000;
+        lastTickRef.current = now;
+        if (elapsed >= 30) {
+          setState((prev) => {
+            const offline = computeOfflineProgress(prev, elapsed);
+            return offline ? offline.nextState : prev;
+          });
+        }
+      }
+    };
+
+    const handleUnload = () => saveGameState(stateRef.current);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.clearInterval(saveTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, []);
+
+  const navItems: Array<{ id: TabId; label: string; icon: typeof Swords; badge?: boolean }> = [
+    { id: 'hunt', label: '狩猎', icon: Swords, badge: Boolean(state.activeEvent) },
+    { id: 'zones', label: '原野', icon: Compass },
+    { id: 'forge', label: '工坊', icon: Hammer },
+    { id: 'npcs', label: '同行', icon: Users },
+    { id: 'bag', label: '行囊', icon: Backpack },
+  ];
+
+  return (
+    <div className="xiaomi14-viewport-stage">
+      <div className="xiaomi14-shell">
+        {/* Top Status HUD */}
+        <TopHud
+          state={state}
+          onToggleSpeed={() =>
+            setState((prev) => ({ ...prev, gameSpeed: prev.gameSpeed === 1 ? 2 : 1 }))
+          }
+          onOpenRename={() => {
+            setDraftHunterName(state.hunterName);
+            setDraftPalicoName(state.palicoName);
+            setRenameModalOpen(true);
+          }}
+        />
+
+        {/* Silent Startup OTA Update Notification Banner */}
+        {updateCheck?.success && updateCheck.hasUpdate && updateCheck.info && (
+          <div className="shrink-0 px-3 py-1.5 bg-gradient-to-r from-[#3a2a10] via-[#2b2112] to-[#3a2a10] border-b border-[#f2c97d]/45 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-[#f7dca0] flex items-center gap-1.5 truncate">
+              <CloudDownload className="w-3.5 h-3.5 shrink-0" />
+              发现新版本 v{updateCheck.info.versionName}
+            </span>
+            <button
+              type="button"
+              onClick={() => triggerDownloadAndInstall()}
+              className="px-2.5 py-0.5 rounded-lg bg-[#d6a34a] text-[#141008] font-extrabold text-[10px] shrink-0 active:scale-95"
+            >
+              一键更新
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable Viewport Body */}
+        <main className="flex-1 overflow-y-auto wilds-scroll bg-[#0d0e11]">
+          {activeTab === 'hunt' && (
+            <HuntTab
+              state={state}
+              stats={stats}
+              floatingDamages={floatingDamages}
+              onSetEncounterPolicy={(p) => setState((prev) => setEncounterPolicy(prev, p))}
+              onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
+              onUsePotion={() => setState((prev) => manualUsePotion(prev))}
+              onFireSos={() => setState((prev) => fireSosFlare(prev))}
+              onToggleAutoSos={() =>
+                setState((prev) => ({ ...prev, autoSosOnDanger: !prev.autoSosOnDanger }))
+              }
+              onResolveEvent={(idx) =>
+                setState((prev) => resolveRandomEventChoice(prev, idx, false))
+              }
+              onQuickSwitchMode={() =>
+                setState((prev) =>
+                  prev.mode === 'gather'
+                    ? dispatchTargetHunt(prev, prev.targetMonsterId)
+                    : dispatchGatherZone(prev, prev.activeZoneId)
+                )
+              }
+              onOpenZonesTab={() => setActiveTab('zones')}
+            />
+          )}
+
+          {activeTab === 'zones' && (
+            <ZonesTab
+              state={state}
+              onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
+              onDispatchGather={(zid) => {
+                setState((prev) => dispatchGatherZone(prev, zid));
+                setActiveTab('hunt');
+              }}
+              onDispatchHunt={(mid) => {
+                setState((prev) => dispatchTargetHunt(prev, mid));
+                setActiveTab('hunt');
+              }}
+            />
+          )}
+
+          {activeTab === 'forge' && (
+            <ForgeTab
+              state={state}
+              stats={stats}
+              onCraftOrEquipWeapon={(wid) => setState((prev) => craftOrEquipWeapon(prev, wid))}
+              onEnhanceWeapon={(wid) => setState((prev) => enhanceEquippedWeapon(prev, wid))}
+              onCraftOrEquipArmor={(aid) => setState((prev) => craftOrEquipArmor(prev, aid))}
+            />
+          )}
+
+          {activeTab === 'npcs' && (
+            <NpcsTab
+              state={state}
+              onSelectNpc={(nid) => setState((prev) => selectSupportNpc(prev, nid))}
+            />
+          )}
+
+          {activeTab === 'bag' && (
+            <BagTab
+              state={state}
+              updateCheck={updateCheck}
+              updateChecking={updateChecking}
+              downloadProgress={downloadProgress}
+              updateMessage={updateMessage}
+              onStartCheckUpdate={() => {
+                setUpdateChecking(true);
+                setUpdateMessage(null);
+              }}
+              onRenameProfile={(hName, pName) =>
+                setState((prev) => ({
+                  ...prev,
+                  hunterName: hName,
+                  palicoName: pName,
+                }))
+              }
+              onSyncCloudSos={(hunters) =>
+                setState((prev) => ({ ...prev, cloudSosPool: hunters }))
+              }
+              onExchangeSosFlare={() => setState((prev) => exchangeSosFlare(prev))}
+              onCraftPotions={() => setState((prev) => craftPotionsFromHerbs(prev))}
+              onBuyPotions={() => setState((prev) => buyPotionPack(prev))}
+              onToggleAutoBuy={() =>
+                setState((prev) => ({ ...prev, autoBuyPotions: !prev.autoBuyPotions }))
+              }
+              onSetPotionThreshold={(th) =>
+                setState((prev) => ({ ...prev, autoPotionThreshold: th }))
+              }
+              onSellMaterial={(matId, qty) => setState((prev) => sellMaterial(prev, matId, qty))}
+              onSimulateOffline={() =>
+                setState((prev) => {
+                  const res = computeOfflineProgress(prev, 1800);
+                  return res ? res.nextState : prev;
+                })
+              }
+              onImportSave={(code) => {
+                const loaded = importSaveCode(code);
+                if (!loaded) return false;
+                setState(loaded);
+                saveGameState(loaded);
+                return true;
+              }}
+              onResetSave={() => setState(clearGameState())}
+            />
+          )}
+        </main>
+
+        {/* Bottom 5-Tab Thumb Navigation (Xiaomi 14 Gesture Safe Area) */}
+        <nav
+          className="shrink-0 grid grid-cols-5 border-t border-[#d6a34a]/18 bg-[#12141a]/95 backdrop-blur-md px-1.5 pt-1.5"
+          style={{ paddingBottom: 'max(var(--safe-bottom), 10px)' }}
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+                  active
+                    ? 'text-[#f6d99a] bg-[#d6a34a]/14'
+                    : 'text-[#847e72] hover:text-[#cbc3b4]'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 1.9} />
+                  {item.badge && !active && (
+                    <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-purple-400 animate-ping" />
+                  )}
+                </div>
+                <span className="text-[10px] font-semibold tracking-tight">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Offline Hunt Report Modal */}
+        {state.pendingOfflineReport && (
+          <OfflineReportModal
+            report={state.pendingOfflineReport}
+            onDismiss={() => setState((prev) => ({ ...prev, pendingOfflineReport: null }))}
+          />
+        )}
+
+        {/* Quick Hunter & Palico Rename Modal */}
+        {renameModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+            <div className="w-full max-w-[348px] guild-card-active rounded-2xl p-4 text-[#efe8d8]">
+              <h3 className="text-sm font-extrabold text-[#f7ebd1]">自定义猎人名片</h3>
+              <p className="mt-0.5 text-[10px] text-[#9b9589]">
+                将同步显示于顶部信息栏、实时战斗舞台与未来联机救难信号中。
+              </p>
+              <div className="mt-3 flex flex-col gap-2.5">
+                <div>
+                  <label className="text-[10px] text-[#b8b0a1] block mb-1">猎人名字（最多12字）</label>
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={draftHunterName}
+                    onChange={(e) => setDraftHunterName(e.target.value)}
+                    placeholder="输入你的猎人名"
+                    className="w-full px-3 py-2 rounded-xl bg-black/50 border border-[#d6a34a]/35 text-xs text-[#f6ecd7] focus:outline-none focus:border-[#f2c97d]"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-[#b8b0a1] block mb-1">随从艾露猫名字（最多8字）</label>
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={draftPalicoName}
+                    onChange={(e) => setDraftPalicoName(e.target.value)}
+                    placeholder="输入艾露猫名字"
+                    className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-xs text-[#f6ecd7] focus:outline-none focus:border-[#f2c97d]"
+                  />
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRenameModalOpen(false)}
+                  className="py-2 rounded-xl bg-white/8 text-xs font-semibold text-[#cfc7b8]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const h = draftHunterName.trim() || '封禁之地猎人';
+                    const p = draftPalicoName.trim() || '艾露';
+                    setState((prev) => ({ ...prev, hunterName: h, palicoName: p }));
+                    setRenameModalOpen(false);
+                  }}
+                  className="py-2 rounded-xl bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008] text-xs font-extrabold"
+                >
+                  确认改名
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,806 @@
+import { ARMORS, WEAPONS } from '../data/equipment';
+import { SUPPORT_NPCS } from '../data/npcs';
+import { SKILLS } from '../data/skills';
+import { WEAPON_MECHANICS } from '../data/weaponBuilds';
+import type {
+  ActiveCombatState,
+  ArmorSlot,
+  BuildArchetypeInfo,
+  ElementType,
+  GameState,
+  HuntDifficulty,
+  HunterDerivedStats,
+  MonsterDefinition,
+  SetBonusId,
+  SharpnessColor,
+  SkillId,
+  WeaponType,
+} from '../types/game';
+
+/** Authentic MH Wilds Sharpness Raw & Element multipliers */
+export const SHARPNESS_RAW_MULT: Record<SharpnessColor, number> = {
+  yellow: 1.0,
+  green: 1.05,
+  blue: 1.2,
+  white: 1.32,
+};
+
+export const SHARPNESS_ELEM_MULT: Record<SharpnessColor, number> = {
+  yellow: 0.75,
+  green: 1.0,
+  blue: 1.0625,
+  white: 1.15,
+};
+
+export const SHARPNESS_META: Record<SharpnessColor, { label: string; color: string }> = {
+  yellow: { label: '黄斩', color: '#e5c14b' },
+  green: { label: '绿斩', color: '#58c97a' },
+  blue: { label: '蓝斩', color: '#56a6f5' },
+  white: { label: '白斩', color: '#f1f5f9' },
+};
+
+export const ELEMENT_META: Record<ElementType, { label: string; color: string; bg: string }> = {
+  none: { label: '物理', color: '#b5afa2', bg: 'rgba(181,175,162,0.14)' },
+  fire: { label: '火', color: '#f2784b', bg: 'rgba(242,120,75,0.18)' },
+  water: { label: '水', color: '#57b3f5', bg: 'rgba(87,179,245,0.18)' },
+  thunder: { label: '雷', color: '#f2cf52', bg: 'rgba(242,207,82,0.18)' },
+  ice: { label: '冰', color: '#7ee0f2', bg: 'rgba(126,224,242,0.18)' },
+  dragon: { label: '龙', color: '#c07af5', bg: 'rgba(192,122,245,0.18)' },
+};
+
+export const DIFFICULTY_META: Record<
+  HuntDifficulty,
+  {
+    label: string;
+    shortLabel: string;
+    unlockHr: number;
+    hpMult: number;
+    atkMult: number;
+    rewardMult: number;
+    color: string;
+    desc: string;
+  }
+> = {
+  low: {
+    label: '下位任务',
+    shortLabel: '下位',
+    unlockHr: 1,
+    hpMult: 1.0,
+    atkMult: 1.0,
+    rewardMult: 1.0,
+    color: '#6ad196',
+    desc: '开荒推荐，适合熟悉区域采集、断尾/气绝与初阶锻造。',
+  },
+  high: {
+    label: '上位任务',
+    shortLabel: '上位',
+    unlockHr: 4,
+    hpMult: 2.05,
+    atkMult: 1.68,
+    rewardMult: 1.9,
+    color: '#f2b84b',
+    desc: '怪物血量/伤害大幅提升且会发怒（触发挑战者），掉落高阶宝玉！',
+  },
+  tempered: {
+    label: '历战个体',
+    shortLabel: '历战',
+    unlockHr: 7,
+    hpMult: 3.35,
+    atkMult: 2.48,
+    rewardMult: 3.2,
+    color: '#c47dff',
+    desc: '极高危！历战强敌具备致命蓄力大招，防具/流派不成形极易3猫失败，产出历战狩猎之证！',
+  },
+};
+
+export const ARMOR_SLOTS_ALL: ArmorSlot[] = ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'];
+
+export function hrExpNeeded(hr: number): number {
+  return Math.round(145 * Math.pow(hr, 1.48));
+}
+
+export function npcExpNeeded(level: number): number {
+  return Math.round(125 * Math.pow(level, 1.35));
+}
+
+export function weaponEnhanceCost(
+  currentLevel: number,
+  rarity: number
+): { zenny: number; oreId: string; oreQty: number } {
+  const nextLv = currentLevel + 1;
+  const oreId =
+    rarity >= 5
+      ? 'frost_crystal'
+      : rarity >= 4
+        ? 'dragonite_ore'
+        : rarity >= 2
+          ? 'machalite_ore'
+          : 'earth_crystal';
+  return {
+    zenny: Math.round((240 + rarity * 200) * nextLv),
+    oreId,
+    oreQty: 2 + nextLv * 2,
+  };
+}
+
+export function getDominantHunterVisualSet(equippedArmor: Record<ArmorSlot, string | null>): string {
+  // Prioritize Chest visual if high-tier set, else count matching setKeys across 5 armor pieces
+  const counts: Record<string, number> = {};
+  for (const slot of ['helm', 'chest', 'arms', 'waist', 'legs'] as const) {
+    const id = equippedArmor[slot];
+    if (!id) continue;
+    const armor = ARMORS[id];
+    if (!armor || armor.setKey === 'charm') continue;
+    counts[armor.setKey] = (counts[armor.setKey] ?? 0) + (slot === 'chest' ? 1.5 : 1);
+  }
+  let best = 'hope';
+  let bestScore = 0;
+  for (const [k, score] of Object.entries(counts)) {
+    if (score > bestScore) {
+      bestScore = score;
+      best = k;
+    }
+  }
+  return best;
+}
+
+function detectBuildArchetype(
+  weaponType: WeaponType,
+  skills: Partial<Record<SkillId, number>>,
+  setBonuses: Array<{ id: SetBonusId; pieces: number }>,
+  elementValue: number,
+  maxAffinity: number,
+  npcId: string
+): BuildArchetypeInfo {
+  const hasSet = (id: SetBonusId, minP = 2) =>
+    setBonuses.some((s) => s.id === id && s.pieces >= minP);
+
+  const counterScore =
+    (skills.counterstrike ?? 0) * 2 +
+    (skills.resentment ?? 0) +
+    (hasSet('nu_udra_mutiny') ? 4 : 0) +
+    (hasSet('doshaguma_might') ? 3 : 0);
+  const critScore =
+    (hasSet('gore_eclipse') ? 5 : 0) +
+    (skills.antivirus ?? 0) * 1.5 +
+    (skills.maximum_might ?? 0) * (weaponType === 'dual_blades' ? 0.6 : 2) +
+    (skills.critical_boost ?? 0) +
+    (maxAffinity >= 75 ? 3 : 0);
+  const flayerScore = (hasSet('arkveld_hunger') ? 5 : 0) + (skills.flayer ?? 0) * 1.6;
+  const elemScore =
+    elementValue >= 200
+      ? (skills.crit_element ?? 0) * 2.2 +
+        (skills.element_boost ?? 0) * 1.8 +
+        (hasSet('rey_dau_voltage') ? 4 : 0) +
+        (weaponType === 'dual_blades' || weaponType === 'heavy_bowgun' ? 2 : 0)
+      : 0;
+  const tankScore =
+    (skills.defense_boost ?? 0) +
+    (skills.divine_blessing ?? 0) * 2 +
+    (skills.health_boost ?? 0) * 1.5 +
+    (npcId === 'alessa' ? 2 : 0);
+
+  // Weapon-specific archetype routing!
+  switch (weaponType) {
+    case 'greatsword':
+      if (counterScore >= 5) {
+        return {
+          id: 'gs_counter',
+          weaponType,
+          name: '大剑 · 碰瓷相杀真蓄流',
+          badgeColor: '#ff7847',
+          damageSignature: '相杀霸体+逆袭怨恨 · 单发真蓄核爆',
+          summary: '利用相杀斩吃招留红血触发逆袭(+25攻)+怨恨(+25攻)，真蓄力斩单跳破千！',
+        };
+      }
+      if (critScore >= 6) {
+        return {
+          id: 'gs_crit',
+          weaponType,
+          name: '大剑 · 黑蚀满暴真蓄流',
+          badgeColor: '#c382ff',
+          damageSignature: '100%真蓄超会心 · 极速切尾',
+          summary: '吃满精神抖擞+黑蚀狂龙克服，真蓄力斩刀刀满暴轻松斩断历战龙尾！',
+        };
+      }
+      return {
+        id: 'gs_standard',
+        weaponType,
+        name: '大剑 · 集中相杀真蓄流',
+        badgeColor: '#f2c97d',
+        damageSignature: '3段真蓄2.25× · 相杀反击',
+        summary: '每第3刀释放2.25×真蓄力斩，受击28%触发相杀斩减伤并反斩！',
+      };
+
+    case 'longsword':
+      if (critScore >= 7 && critScore >= flayerScore) {
+        return {
+          id: 'gore_full_crit',
+          weaponType,
+          name: '太刀 · 黑蚀无我红刃满暴流',
+          badgeColor: '#c382ff',
+          damageSignature: '红刃+20% × 100%超会心 · 居合无伤',
+          summary: '黑蚀4+无我境界+精神抖擞堆满暴击，红刃连斩与居合见切输出拉满！',
+        };
+      }
+      if (flayerScore >= 5) {
+        return {
+          id: 'ls_arkveld',
+          weaponType,
+          name: '太刀 · 锁刃红刃再生刺击流',
+          badgeColor: '#e2e8f0',
+          damageSignature: '红刃吸血续航 · 280刺击固伤',
+          summary: '红刃攻速高频触发加速再生回血与锁刃刺击，站撸历战极度安逸！',
+        };
+      }
+      if (counterScore >= 6) {
+        return {
+          id: 'counter_resentment',
+          weaponType,
+          name: '太刀 · 逆袭怨恨红刃反击流',
+          badgeColor: '#ff7847',
+          damageSignature: '霸体换血+红刃高攻',
+          summary: '兼顾居合升刃与逆袭怨恨爆发，高风险高上限。',
+        };
+      }
+      return {
+        id: 'ls_standard',
+        weaponType,
+        name: '太刀 · 居合红刃连斩流',
+        badgeColor: '#e8bd68',
+        damageSignature: '白→黄→红刃递增 · 见切无伤弹反',
+        summary: '持续斩击点亮红刃（攻+20%/速+15%），见切无伤跳升刃色。',
+      };
+
+    case 'sns':
+      if (flayerScore >= 5 || tankScore >= 6) {
+        return {
+          id: 'sns_guard_arkveld',
+          weaponType,
+          name: '片手 · 精准防反不死锁刃流',
+          badgeColor: '#58d697',
+          damageSignature: '38%精准防反 · 吸血盾击全能',
+          summary: '高概率精准防御挡下历战大招并瞬发反击旋风刈，吸血稳挂0猫车！',
+        };
+      }
+      if (elemScore >= 4) {
+        return {
+          id: 'sns_elem',
+          weaponType,
+          name: '片手 · 速攻属性防反流',
+          badgeColor: '#69c9ff',
+          damageSignature: '高频属性贴身 · 盾打兼顾断尾',
+          summary: '高攻速持续倾泻属性伤害，同时兼顾斩击断尾与盾击气绝！',
+        };
+      }
+      return {
+        id: 'sns_standard',
+        weaponType,
+        name: '片手 · 精准防反全能流',
+        badgeColor: '#72d6a3',
+        damageSignature: '防反旋风刈 · 断尾+气绝双修',
+        summary: '全游最全能武器，既有精准格挡反击，又能切尾巴与盾击打晕。',
+      };
+
+    case 'dual_blades':
+      if (elemScore >= 4) {
+        return {
+          id: 'db_elem_blue',
+          weaponType,
+          name: '双剑 · 蓝鬼人属性会心流',
+          badgeColor: '#69c9ff',
+          damageSignature: '鬼人属伤×1.25 · 蓝鬼人无伤增伤',
+          summary: '鬼人化放大属性伤害+精准回避蓝鬼人+20%增伤，融化高属吸收弱点！',
+        };
+      }
+      if (flayerScore >= 5) {
+        return {
+          id: 'db_vamp',
+          weaponType,
+          name: '双剑 · 鬼人加速再生吸血流',
+          badgeColor: '#e2e8f0',
+          damageSignature: '极速每5击吸血 · 连击绞肉机',
+          summary: '超高速鬼人连斩疯狂触发锁刃加速再生，几乎每秒都在回血！',
+        };
+      }
+      if (counterScore >= 6) {
+        return {
+          id: 'counter_resentment',
+          weaponType,
+          name: '双剑 · 逆袭怨恨狂斩流',
+          badgeColor: '#ff7847',
+          damageSignature: '红血怨恨+黑炎高频灼伤',
+          summary: '利用狱焰蛸黑炎双刃+红血怨恨，每一刀都附带灼热高伤！',
+        };
+      }
+      return {
+        id: 'db_standard',
+        weaponType,
+        name: '双剑 · 鬼人蓝身法极速流',
+        badgeColor: '#7cc9f7',
+        damageSignature: '攻速+20% · 32%完美回避蓝鬼人',
+        summary: '极速叠满鬼人化与蓝鬼人闪避增伤（注意双剑耗耐不依赖精神抖擞）。',
+      };
+
+    case 'hammer':
+      if (counterScore >= 5) {
+        return {
+          id: 'hm_counter',
+          weaponType,
+          name: '大锤 · 逆袭怨恨浑身一锤流',
+          badgeColor: '#ff7847',
+          damageSignature: '霸体换血 · 浑身蓄力1.95×破千',
+          summary: '逆袭+怨恨+辟兽之力叠满面板，浑身蓄力猛击砸晕并打出恐怖重创！',
+        };
+      }
+      if (critScore >= 6) {
+        return {
+          id: 'hm_crit',
+          weaponType,
+          name: '大锤 · 黑蚀满暴气绝流',
+          badgeColor: '#c382ff',
+          damageSignature: '满暴浑身重击 · 全程KO控场',
+          summary: '高会心超心放大浑身蓄力伤害，配合打击气绝让怪物躺着挨打！',
+        };
+      }
+      return {
+        id: 'hm_ko_control',
+        weaponType,
+        name: '大锤 · 气绝浑身破甲流',
+        badgeColor: '#f5a553',
+        damageSignature: '超高KO眩晕 · 浑身蓄力打断大招',
+        summary: '每第3击释放1.95×浑身蓄力猛击，高频砸晕倒地并极速破坏硬甲！',
+      };
+
+    case 'heavy_bowgun':
+      if (critScore >= 6) {
+        return {
+          id: 'hbg_crit_ignition',
+          weaponType,
+          name: '重弩 · 抖擞黑蚀机关龙弹流',
+          badgeColor: '#c382ff',
+          damageSignature: '100%吃满精神抖擞 · 满暴加特林',
+          summary: '重弩零耗耐完美吃满精神抖擞+黑蚀狂龙，龙热机关龙弹枪枪暴击！',
+        };
+      }
+      if (elemScore >= 4) {
+        return {
+          id: 'hbg_elem_turret',
+          weaponType,
+          name: '重弩 · 龙热属性贯通炮台流',
+          badgeColor: '#69c9ff',
+          damageSignature: '远程减伤+护盾 · 高频属性贯通',
+          summary: '安全距离倾泻属性弹并积蓄龙热槽，远程融化弱弹/弱属强敌！',
+        };
+      }
+      return {
+        id: 'hbg_standard',
+        weaponType,
+        name: '重弩 · 龙热护盾炮台流',
+        badgeColor: '#69b8f5',
+        damageSignature: '龙热机关扫射1.8×射速 · 自动护盾',
+        summary: '射击攒满龙热槽开启6秒机关龙弹扫射，兼具远程18%减伤与自动护盾！',
+      };
+
+    case 'insect_glaive':
+      if (critScore >= 6 && critScore >= flayerScore) {
+        return {
+          id: 'ig_spiral_crit',
+          weaponType,
+          name: '虫棍 · 黑蚀三灯螺旋满暴流',
+          badgeColor: '#c382ff',
+          damageSignature: '三灯全开(+20%攻/+15%速) · 2.4×满暴飞天螺旋斩',
+          summary: '三灯强化叠加满会心超心，飞天螺旋斩多段贯通切尾破背，空战输出炸裂！',
+        };
+      }
+      if (flayerScore >= 5) {
+        return {
+          id: 'ig_arkveld_aerial',
+          weaponType,
+          name: '虫棍 · 锁刃苍空连击吸血流',
+          badgeColor: '#58d697',
+          damageSignature: '橙灯减伤15%+跃空闪避24% · 连击吸血',
+          summary: '三灯连击高频触发锁刃加速再生与280刺击固伤，高空游龙安逸站撸历战！',
+        };
+      }
+      if (counterScore >= 6) {
+        return {
+          id: 'ig_counter',
+          weaponType,
+          name: '虫棍 · 三灯逆袭螺旋流',
+          badgeColor: '#ff7847',
+          damageSignature: '橙灯霸体+逆袭怨恨 · 螺旋反打',
+          summary: '橙灯减伤配合逆袭怨恨，以高机动三灯循环打出爆发螺旋斩！',
+        };
+      }
+      return {
+        id: 'ig_standard',
+        weaponType,
+        name: '虫棍 · 猎虫三灯飞天螺旋流',
+        badgeColor: '#63d9a8',
+        damageSignature: '红白橙三灯全面强化 · 2.4×飞天螺旋斩',
+        summary: '猎虫自动点亮红/白/橙三灯，满灯释放2.4×飞天螺旋斩并24%跃空闪避！',
+      };
+  }
+}
+
+export function computeHunterStats(state: GameState): HunterDerivedStats {
+  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const enhanceLv = state.weaponEnhanceLevels[weapon.id] ?? 0;
+  const npc = SUPPORT_NPCS[state.activeNpcId];
+  const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
+
+  const rawSkills: Partial<Record<SkillId, number>> = {};
+  const addSkills = (source?: Partial<Record<SkillId, number>>) => {
+    if (!source) return;
+    for (const [k, v] of Object.entries(source) as Array<[SkillId, number]>) {
+      const cap = SKILLS[k]?.maxLevel ?? 5;
+      rawSkills[k] = Math.min(cap, (rawSkills[k] ?? 0) + v);
+    }
+  };
+
+  addSkills(weapon.skills);
+
+  let defense = 10 + state.hr * 3;
+  const elementRes: Record<ElementType, number> = {
+    none: 0,
+    fire: 0,
+    water: 0,
+    thunder: 0,
+    ice: 0,
+    dragon: 0,
+  };
+
+  const setPieceCounts: Partial<Record<SetBonusId, number>> = {};
+
+  for (const slot of ARMOR_SLOTS_ALL) {
+    const armorId = state.equippedArmor[slot];
+    if (!armorId) continue;
+    const armor = ARMORS[armorId];
+    if (!armor) continue;
+    defense += armor.defense;
+    addSkills(armor.skills);
+    if (armor.setBonusId) {
+      setPieceCounts[armor.setBonusId] = (setPieceCounts[armor.setBonusId] ?? 0) + 1;
+    }
+    for (const [el, val] of Object.entries(armor.elementRes) as Array<[ElementType, number]>) {
+      elementRes[el] += val;
+    }
+  }
+
+  const activeSetBonuses = (Object.entries(setPieceCounts) as Array<[SetBonusId, number]>)
+    .filter(([, count]) => count >= 2)
+    .map(([id, pieces]) => ({ id, pieces }));
+
+  const hasRey2 = activeSetBonuses.some((s) => s.id === 'rey_dau_voltage' && s.pieces >= 2);
+
+  // Skill levels
+  const atkLv = rawSkills.attack_boost ?? 0;
+  const critEyeLv = rawSkills.critical_eye ?? 0;
+  const wexLv = rawSkills.weakness_exploit ?? 0;
+  const cbLv = rawSkills.critical_boost ?? 0;
+  const mmLv = rawSkills.maximum_might ?? 0;
+  const elemLv = rawSkills.element_boost ?? 0;
+  const ceLv = rawSkills.crit_element ?? 0;
+  const pbLv = rawSkills.partbreaker ?? 0;
+  const focusLv = rawSkills.focus ?? 0;
+  const hpLv = rawSkills.health_boost ?? 0;
+  const defLv = rawSkills.defense_boost ?? 0;
+  const dbLv = rawSkills.divine_blessing ?? 0;
+  const botLv = rawSkills.botanist ?? 0;
+  const adaptLv = rawSkills.adaptability ?? 0;
+
+  // Authentic MH Wilds Attack Boost
+  const flatAtk = [0, 3, 5, 7, 8, 9][atkLv] ?? 0;
+  const pctAtk = [0, 0, 0, 0, 0.02, 0.04][atkLv] ?? 0;
+  const npcAtkBonus = ((npc.atkBonusPct ?? 0) + Math.min(10, (npcLv - 1) * 1.1)) / 100;
+  const enhanceMult = 1 + enhanceLv * 0.055;
+
+  const trueRaw = Math.round((weapon.trueRaw * enhanceMult + flatAtk + state.hr * 1.4) * (1 + pctAtk + npcAtkBonus));
+
+  const sharpnessRawMult = SHARPNESS_RAW_MULT[weapon.sharpness];
+  const sharpnessElemMult = SHARPNESS_ELEM_MULT[weapon.sharpness];
+
+  // Element
+  const elemPct = ([0, 0.1, 0.2, 0.3][elemLv] ?? 0) + (hasRey2 ? 0.14 : 0);
+  const elemFlat = [0, 0, 20, 40][elemLv] ?? 0;
+  const elementValue =
+    weapon.element === 'none'
+      ? 0
+      : Math.round((weapon.elementValue * (1 + enhanceLv * 0.05) + elemFlat) * (1 + elemPct));
+
+  // Affinity (Base + Crit Eye + Max Might [50% uptime on stamina-heavy Dual Blades!] + NPC + Rey2)
+  const critEyeBonus = [0, 4, 8, 12, 16, 20][critEyeLv] ?? 0;
+  const maxMightRaw = [0, 10, 20, 30][mmLv] ?? 0;
+  const maxMightBonus = WEAPON_MECHANICS[weapon.type].staminaHeavy
+    ? Math.round(maxMightRaw * 0.5)
+    : maxMightRaw;
+  const npcAffBonus = npc.affinityBonusPct ?? 0;
+  const affinity = Math.min(100, weapon.affinity + critEyeBonus + maxMightBonus + npcAffBonus + (hasRey2 ? 6 : 0));
+
+  // Datamined 5-level Weakness Exploit (weakspot +5..30%, wound extra +3..20%)
+  const wexWeak = [0, 5, 10, 15, 20, 30][wexLv] ?? 0;
+  const wexWound = [0, 3, 5, 10, 15, 20][wexLv] ?? 0;
+  const weaknessAffinity = Math.min(100, affinity + wexWeak);
+  const woundAffinity = Math.min(100, affinity + wexWeak + wexWound);
+
+  // Datamined 5-level Critical Boost (1.25 -> 1.40)
+  const critMultiplier = [1.25, 1.28, 1.31, 1.34, 1.37, 1.4][cbLv] ?? 1.25;
+  const critElementMult = [1.0, 1.15, 1.25, 1.35][ceLv] ?? 1.0;
+
+  // Defense & HP
+  const defBonus = [0, 15, 30, 48, 70, 95][defLv] ?? 0;
+  const allResBonus = [0, 0, 2, 4, 6, 10][defLv] ?? 0;
+  defense += defBonus;
+  for (const el of ['fire', 'water', 'thunder', 'ice', 'dragon'] as const) {
+    elementRes[el] += allResBonus;
+  }
+
+  const hpBonus = [0, 25, 50, 85][hpLv] ?? 0;
+  const maxHp = 100 + (state.hr - 1) * 5 + hpBonus;
+
+  const speedReduction = [0, 0.04, 0.08, 0.12][focusLv] ?? 0;
+  const attackIntervalMs = Math.max(540, Math.round(weapon.attackIntervalMs * (1 - speedReduction)));
+  const woundGainMult = 1 + ([0, 0.15, 0.3, 0.45][focusLv] ?? 0);
+
+  const partBreakMult =
+    1 + ([0, 0.1, 0.2, 0.3][pbLv] ?? 0) + (npc.partBreakBonusPct ?? 0) / 100;
+
+  const divineBlessingChance = [0, 0.25, 0.3, 0.35][dbLv] ?? 0;
+  const divineBlessingReduction = [0, 0.25, 0.38, 0.5][dbLv] ?? 0;
+  const gatherBonusPct = [0, 25, 55, 90][botLv] ?? 0;
+
+  const archetype = detectBuildArchetype(
+    weapon.type,
+    rawSkills,
+    activeSetBonuses,
+    elementValue,
+    weaknessAffinity,
+    state.activeNpcId
+  );
+
+  // Representative DPS preview against a standard 62 hitzone / 18 elem monster
+  const goreBonusAff = activeSetBonuses.some((s) => s.id === 'gore_eclipse')
+    ? 15 + ([0, 3, 6, 10][rawSkills.antivirus ?? 0] ?? 0)
+    : 0;
+  const avgAff = Math.max(0, Math.min(100, weaknessAffinity + goreBonusAff * 0.7)) / 100;
+  const avgRaw = trueRaw * (weapon.motionValue / 100) * sharpnessRawMult * 0.62 * (1 + avgAff * (critMultiplier - 1));
+  const avgElem = (elementValue / 10) * sharpnessElemMult * 0.18 * (1 + avgAff * (critElementMult - 1));
+  const estimatedDps = Math.round(((avgRaw + avgElem) / (attackIntervalMs / 1000)) * 10) / 10;
+
+  return {
+    maxHp,
+    trueRaw,
+    damageType: weapon.damageType,
+    motionValue: weapon.motionValue,
+    element: weapon.element,
+    elementValue,
+    affinity,
+    weaknessAffinity,
+    woundAffinity,
+    critMultiplier,
+    critElementMult,
+    sharpness: weapon.sharpness,
+    sharpnessRawMult,
+    sharpnessElemMult,
+    defense,
+    elementRes,
+    attackIntervalMs,
+    partBreakMult,
+    woundGainMult,
+    gatherBonusPct,
+    divineBlessingChance,
+    divineBlessingReduction,
+    adaptabilityLevel: adaptLv,
+    skills: rawSkills,
+    activeSetBonuses,
+    archetype,
+    estimatedDps,
+  };
+}
+
+export interface HitRollResult {
+  damage: number;
+  isCrit: boolean;
+  isWeak: boolean;
+  activeSynergies: string[];
+}
+
+export function calculateHunterHit(
+  stats: HunterDerivedStats,
+  monster: MonsterDefinition,
+  combat: Partial<ActiveCombatState>,
+  options: {
+    isFocusStrike?: boolean;
+    weaponMotionMult?: number;
+    weaponElemMult?: number;
+    extraTag?: string;
+  } = {},
+  rng: () => number = Math.random
+): HitRollResult {
+  const activeSynergies: string[] = [];
+  if (options.extraTag) activeSynergies.push(options.extraTag);
+  const isStunned = (combat.stunRemainingMs ?? 0) > 0;
+  const isParalyzed = (combat.paralyzeRemainingMs ?? 0) > 0;
+  const enraged = Boolean(combat.enraged);
+  const hasWound = (combat.woundProgress ?? 0) >= monster.woundThreshold * 0.45;
+  const isWeak = Boolean(options.isFocusStrike || isStunned || rng() < 0.62);
+
+  // Conditional True Raw bonuses (real MH Wilds meta skills!)
+  let bonusRaw = 0;
+  let bonusElem = 0;
+  let bonusAff = 0;
+  let pctRawMult = 1;
+
+  // 1. 黑蚀龙之力 (Frenzy) + 无我境界 (Antivirus)
+  const goreSet = stats.activeSetBonuses.find((s) => s.id === 'gore_eclipse');
+  if (goreSet) {
+    if (combat.frenzyStage === 'infected' && goreSet.pieces >= 4) {
+      bonusRaw += 10;
+    } else if (combat.frenzyStage === 'overcome') {
+      const antiAff = [0, 3, 6, 10][stats.skills.antivirus ?? 0] ?? 0;
+      bonusAff += 15 + antiAff;
+      if (goreSet.pieces >= 4) bonusRaw += 15;
+      activeSynergies.push('狂龙克服');
+    }
+  }
+
+  // 2. 逆袭 (Counterstrike) — 碰瓷流核心!
+  const csLv = stats.skills.counterstrike ?? 0;
+  if (csLv > 0 && (combat.counterstrikeRemainingMs ?? 0) > 0) {
+    bonusRaw += [0, 10, 15, 25][csLv] ?? 0;
+    activeSynergies.push('逆袭');
+  }
+
+  // 3. 怨恨 (Resentment) + 狱焰蛸之叛逆 — 碰瓷红血流核心!
+  const resLv = stats.skills.resentment ?? 0;
+  const nuSet = stats.activeSetBonuses.find((s) => s.id === 'nu_udra_mutiny');
+  let flatBonusDamage = 0;
+  if ((combat.hunterRedHp ?? 0) > 0.5) {
+    if (resLv > 0) {
+      bonusRaw += [0, 5, 10, 15, 20, 25][resLv] ?? 0;
+      activeSynergies.push('怨恨');
+    }
+    if (nuSet) {
+      flatBonusDamage += 35;
+      if (nuSet.pieces >= 4) pctRawMult *= 1.12;
+      activeSynergies.push('黑炎叛逆');
+    }
+  }
+
+  // 4. 挑战者 (Agitator) — Monster Enraged!
+  const agiLv = stats.skills.agitator ?? 0;
+  if (agiLv > 0 && enraged) {
+    bonusRaw += [0, 4, 8, 12, 16, 20][agiLv] ?? 0;
+    bonusAff += [0, 3, 5, 7, 10, 15][agiLv] ?? 0;
+    activeSynergies.push('挑战者');
+  }
+
+  // 5. 连击 (Burst)
+  const burstLv = stats.skills.burst ?? 0;
+  if (burstLv > 0 && (combat.burstRemainingMs ?? 0) > 0) {
+    bonusRaw += [0, 8, 10, 12, 15, 18][burstLv] ?? 0;
+    bonusElem += [0, 20, 30, 40, 50, 60][burstLv] ?? 0;
+    activeSynergies.push('连击');
+  }
+
+  // 6. 辟兽之力
+  const doshaSet = stats.activeSetBonuses.find((s) => s.id === 'doshaguma_might');
+  if (doshaSet && (combat.doshagumaMightRemainingMs ?? 0) > 0) {
+    bonusRaw += doshaSet.pieces >= 4 ? 24 : 12;
+    activeSynergies.push('辟兽之力');
+  }
+
+  // 7. NPC Melody/Powder Buffs
+  if ((combat.kaiBuffRemainingMs ?? 0) > 0) {
+    pctRawMult *= 1.15;
+    bonusAff += 12;
+  }
+  if ((combat.minaBuffRemainingMs ?? 0) > 0) {
+    pctRawMult *= 1.12;
+  }
+  if (isStunned) pctRawMult *= 1.2;
+  if (isParalyzed) pctRawMult *= 1.12;
+
+  // Affinity Roll
+  const baseAff = hasWound && isWeak ? stats.woundAffinity : isWeak ? stats.weaknessAffinity : stats.affinity;
+  const finalAff = Math.max(0, Math.min(100, baseAff + bonusAff));
+  const isCrit = rng() * 100 < finalAff;
+
+  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo!)
+  const hzVal = monster.hitzones[stats.damageType] ?? 55;
+  const effectiveHz = (isWeak ? hzVal : Math.round(hzVal * 0.72)) / 100;
+  const totalRaw = (stats.trueRaw + bonusRaw) * pctRawMult;
+
+  let physDamage =
+    totalRaw *
+    (stats.motionValue / 100) *
+    (options.weaponMotionMult ?? 1) *
+    stats.sharpnessRawMult *
+    effectiveHz;
+  if (isCrit) physDamage *= stats.critMultiplier;
+
+  // Authentic MH Wilds Elemental Hitzone Formula
+  const elemHz = (monster.elemHitzones[stats.element] ?? 0) / 100;
+  let elemDamage =
+    stats.element === 'none'
+      ? 0
+      : ((stats.elementValue + bonusElem) / 10) *
+        (options.weaponElemMult ?? 1) *
+        stats.sharpnessElemMult *
+        elemHz;
+  if (isCrit) elemDamage *= stats.critElementMult;
+
+  let total = physDamage + elemDamage + flatBonusDamage;
+
+  if (options.isFocusStrike) {
+    const pbMult = 1 + ([0, 0.1, 0.2, 0.3][stats.skills.partbreaker ?? 0] ?? 0);
+    total *= 2.25 * pbMult;
+    const reySet = stats.activeSetBonuses.find((s) => s.id === 'rey_dau_voltage');
+    if (reySet && reySet.pieces >= 4) {
+      total += 180;
+      activeSynergies.push('煌雷爆伤');
+    }
+  }
+
+  const variance = 0.94 + rng() * 0.12;
+  return {
+    damage: Math.max(6, Math.round(total * variance)),
+    isCrit,
+    isWeak,
+    activeSynergies,
+  };
+}
+
+export function calculateMonsterHit(
+  stats: HunterDerivedStats,
+  monster: MonsterDefinition,
+  options: {
+    difficulty: HuntDifficulty;
+    enraged: boolean;
+    tailSevered: boolean;
+    isBigAttack: boolean;
+    npcDamageReductionPct: number;
+    hasRedHp: boolean;
+  },
+  rng: () => number = Math.random
+): { damage: number; blessed: boolean } {
+  const diff = DIFFICULTY_META[options.difficulty];
+  // Real MH Defense formula: 160 / (160 + defense) so Low Rank vs Tempered feels genuinely dangerous!
+  const defMult = 160 / (160 + stats.defense);
+  const res = stats.elementRes[monster.element] ?? 0;
+  const resMult = Math.max(0.65, Math.min(1.22, 1 - res * 0.015));
+  const npcMult = Math.max(0.55, 1 - options.npcDamageReductionPct / 100);
+  const rangedMult = stats.damageType === 'ammo' ? 0.82 : 1.0;
+  const enrageMult = options.enraged ? 1.22 : 1.0;
+  const tailMult = options.tailSevered ? 0.88 : 1.0;
+  const bigMult = options.isBigAttack ? 1.85 : 1.0;
+  const nu4Mult =
+    options.hasRedHp && stats.activeSetBonuses.some((s) => s.id === 'nu_udra_mutiny' && s.pieces >= 4)
+      ? 0.85
+      : 1.0;
+
+  let dmg =
+    monster.attack *
+    diff.atkMult *
+    defMult *
+    resMult *
+    npcMult *
+    rangedMult *
+    enrageMult *
+    tailMult *
+    bigMult *
+    nu4Mult;
+
+  let blessed = false;
+  if (stats.divineBlessingChance > 0 && rng() < stats.divineBlessingChance) {
+    dmg *= 1 - stats.divineBlessingReduction;
+    blessed = true;
+  }
+
+  const variance = 0.92 + rng() * 0.16;
+  return {
+    damage: Math.max(4, Math.round(dmg * variance)),
+    blessed,
+  };
+}

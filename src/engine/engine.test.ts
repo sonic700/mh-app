@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import { MONSTERS } from '../data/monsters';
+import {
+  craftOrEquipArmor,
+  craftOrEquipWeapon,
+  dispatchTargetHunt,
+  fireSosFlare,
+  setHuntDifficulty,
+} from './actions';
+import { computeOfflineProgress, stepGameState } from './simulation';
+import { calculateHunterHit, computeHunterStats } from './stats';
+import { createInitialGameState } from './storage';
+
+describe('MH Wilds Datamined Idle Engine v2', () => {
+  it('activates Gore 4pc Full-Crit archetype & Nu Udra Counterstrike/Resentment archetype across 5 armor slots', () => {
+    const base = {
+      ...createInitialGameState(1000),
+      hr: 8,
+      zenny: 50000,
+      ownedWeaponIds: ['hope_longsword', 'gore_ls', 'nu_udra_db', 'rey_dau_ls'],
+      ownedArmorIds: [
+        'hope_helm',
+        'hope_chest',
+        'hope_arms',
+        'hope_waist',
+        'hope_legs',
+        'gore_helm',
+        'gore_chest',
+        'gore_arms',
+        'gore_waist',
+        'gore_legs',
+        'nu_udra_helm',
+        'nu_udra_chest',
+        'nu_udra_arms',
+        'nu_udra_waist',
+        'nu_udra_legs',
+        'charm_crit',
+        'charm_counter',
+      ],
+    };
+
+    // 1. Build 黑蚀无我·满会心超心流
+    let goreBuild = craftOrEquipWeapon(base, 'gore_ls');
+    for (const id of ['gore_helm', 'gore_chest', 'gore_arms', 'gore_waist', 'gore_legs', 'charm_crit']) {
+      goreBuild = craftOrEquipArmor(goreBuild, id);
+    }
+    const goreStats = computeHunterStats(goreBuild);
+    expect(goreStats.activeSetBonuses.some((s) => s.id === 'gore_eclipse' && s.pieces === 5)).toBe(true);
+    expect(goreStats.archetype.id).toBe('gore_full_crit');
+    expect(goreStats.weaknessAffinity).toBeGreaterThanOrEqual(80);
+    expect(goreStats.woundAffinity).toBeGreaterThanOrEqual(95);
+    expect(goreStats.critMultiplier).toBeGreaterThanOrEqual(1.37);
+
+    // 2. Build 逆袭怨恨·碰瓷反击流
+    let counterBuild = craftOrEquipWeapon(base, 'nu_udra_db');
+    for (const id of ['nu_udra_helm', 'nu_udra_chest', 'nu_udra_arms', 'nu_udra_waist', 'nu_udra_legs', 'charm_counter']) {
+      counterBuild = craftOrEquipArmor(counterBuild, id);
+    }
+    const counterStats = computeHunterStats(counterBuild);
+    expect(counterStats.activeSetBonuses.some((s) => s.id === 'nu_udra_mutiny' && s.pieces === 5)).toBe(true);
+    expect(counterStats.archetype.weaponType).toBe('dual_blades');
+    expect(counterStats.archetype.name).toContain('双剑');
+
+    // Counterstrike + Red HP Resentment dramatically spikes hit damage!
+    const calmHit = calculateHunterHit(counterStats, MONSTERS.arkveld, { hunterRedHp: 0, counterstrikeRemainingMs: 0 }, {}, () => 0.5);
+    const enragedCounterHit = calculateHunterHit(
+      counterStats,
+      MONSTERS.arkveld,
+      { hunterRedHp: 25, counterstrikeRemainingMs: 20000, enraged: true },
+      {},
+      () => 0.5
+    );
+    expect(enragedCounterHit.damage).toBeGreaterThan(calmHit.damage * 1.45);
+  });
+
+  it('differentiates build archetypes and core mechanics across all 6 weapon types', () => {
+    const base = {
+      ...createInitialGameState(1000),
+      hr: 8,
+      ownedWeaponIds: ['hope_greatsword', 'gore_ls', 'hope_dual_blades', 'hope_hammer', 'uth_duna_hbg', 'hope_sns'],
+      ownedArmorIds: ['gore_helm', 'gore_chest', 'gore_arms', 'gore_waist', 'gore_legs', 'nu_udra_helm', 'nu_udra_chest', 'nu_udra_arms', 'nu_udra_waist', 'nu_udra_legs', 'rey_dau_helm', 'rey_dau_chest', 'rey_dau_arms', 'rey_dau_waist', 'hope_legs'],
+    };
+
+    // Same Gore 4pc armor on Dual Blades vs Heavy Bowgun -> HBG gets full Maximum Might (+30%), DB gets half (+15%)!
+    let dbGore = craftOrEquipWeapon(base, 'hope_dual_blades');
+    let hbgGore = craftOrEquipWeapon(base, 'uth_duna_hbg');
+    for (const id of ['gore_helm', 'gore_chest', 'gore_arms', 'gore_waist', 'gore_legs']) {
+      dbGore = craftOrEquipArmor(dbGore, id);
+      hbgGore = craftOrEquipArmor(hbgGore, id);
+    }
+    const dbStats = computeHunterStats(dbGore);
+    const hbgStats = computeHunterStats(hbgGore);
+    expect(hbgStats.affinity).toBeGreaterThan(dbStats.affinity);
+    expect(hbgStats.archetype.id).toBe('hbg_crit_ignition');
+
+    // Greatsword + Nu Udra = 碰瓷相杀真蓄流
+    let gsNu = craftOrEquipWeapon(base, 'hope_greatsword');
+    for (const id of ['nu_udra_helm', 'nu_udra_chest', 'nu_udra_arms', 'nu_udra_waist', 'nu_udra_legs']) {
+      gsNu = craftOrEquipArmor(gsNu, id);
+    }
+    expect(computeHunterStats(gsNu).archetype.id).toBe('gs_counter');
+
+    // Hammer = 气绝浑身破甲流
+    const hmState = craftOrEquipWeapon(base, 'hope_hammer');
+    expect(computeHunterStats(hmState).archetype.id).toBe('hm_ko_control');
+
+    // Longsword spirit gauge levels up in combat
+    let lsCombat = dispatchTargetHunt(craftOrEquipWeapon(base, 'gore_ls'), 'rey_dau');
+    let now = 1000;
+    let sawStageUp = false;
+    for (let i = 0; i < 60; i++) {
+      now += 350;
+      const res = stepGameState(lsCombat, 350, () => 0.45, now);
+      lsCombat = res.state;
+      if (lsCombat.combat && lsCombat.combat.weaponStage >= 1) {
+        sawStageUp = true;
+        break;
+      }
+    }
+    expect(sawStageUp).toBe(true);
+
+    // Insect Glaive builds triple extract (红/白/橙三灯) and activates 虫棍·黑蚀三灯螺旋满暴流!
+    let igState = craftOrEquipWeapon(
+      { ...base, ownedWeaponIds: [...base.ownedWeaponIds, 'gore_glaive'] },
+      'gore_glaive'
+    );
+    for (const id of ['gore_helm', 'gore_chest', 'gore_arms', 'gore_waist', 'gore_legs']) {
+      igState = craftOrEquipArmor(igState, id);
+    }
+    expect(computeHunterStats(igState).archetype.id).toBe('ig_spiral_crit');
+    let igCombat = dispatchTargetHunt(igState, 'rey_dau');
+    let sawTripleExtract = false;
+    for (let i = 0; i < 80; i++) {
+      now += 350;
+      const res = stepGameState(igCombat, 350, () => 0.45, now);
+      igCombat = res.state;
+      if (igCombat.combat && igCombat.combat.weaponStage >= 3) {
+        sawTripleExtract = true;
+        break;
+      }
+    }
+    expect(sawTripleExtract).toBe(true);
+  });
+
+  it('respects elemental absorption hitzones and Slash tail-severing vs Blunt KO', () => {
+    const base = {
+      ...createInitialGameState(1000),
+      hr: 8,
+      ownedWeaponIds: ['hope_longsword', 'rey_dau_ls'],
+    };
+    const thunderBuild = craftOrEquipWeapon(base, 'rey_dau_ls');
+    const tStats = computeHunterStats(thunderBuild);
+    // Uth Duna has 28 thunder absorption vs Rey Dau 0 thunder absorption
+    const hitUth = calculateHunterHit(tStats, MONSTERS.uth_duna, {}, {}, () => 0.5);
+    const hitRey = calculateHunterHit(tStats, MONSTERS.rey_dau, {}, {}, () => 0.5);
+    expect(hitUth.damage).toBeGreaterThan(hitRey.damage);
+
+    // Slash weapon (longsword) can sever Quematrice tail!
+    let state = dispatchTargetHunt(createInitialGameState(1000), 'quematrice');
+    let severed = false;
+    let now = 1000;
+    for (let i = 0; i < 120; i++) {
+      now += 400;
+      const res = stepGameState(state, 400, () => 0.4, now);
+      state = res.state;
+      if (state.codex.quematrice?.tailSevers && state.codex.quematrice.tailSevers > 0) {
+        severed = true;
+        break;
+      }
+    }
+    expect(severed).toBe(true);
+  });
+
+  it('enforces real Tempered difficulty where undergeared hunters genuinely cart (人会死)', () => {
+    // Undergeared Hope starter set fighting Tempered Arkveld with 0 potions -> MUST cart!
+    let state = {
+      ...createInitialGameState(1000),
+      hr: 8,
+      potions: 0,
+      autoBuyPotions: false,
+      autoSosOnDanger: false,
+    };
+    state = setHuntDifficulty(state, 'tempered');
+    state = dispatchTargetHunt(state, 'arkveld');
+
+    let now = 1000;
+    for (let i = 0; i < 120; i++) {
+      now += 400;
+      const res = stepGameState(state, 400, () => 0.5, now);
+      state = res.state;
+      if (state.totalCarts > 0) break;
+    }
+    expect(state.totalCarts).toBeGreaterThan(0);
+  });
+
+  it('summons a Chad Hunter via SOS Flare who heals on arrival and deals heavy damage', () => {
+    let state = { ...createInitialGameState(1000), hr: 4, hunterHp: 60, autoSosOnDanger: false };
+    state = dispatchTargetHunt(state, 'rey_dau');
+    // Advance tracking -> combat
+    let now = 1000;
+    for (let i = 0; i < 10; i++) {
+      now += 400;
+      state = stepGameState(state, 400, () => 0.45, now).state;
+      if (state.phase === 'combat') break;
+    }
+    expect(state.phase).toBe('combat');
+    const hpBeforeFlare = state.hunterHp;
+    const flaresBefore = state.sosFlares;
+
+    // Fire SOS Flare!
+    state = fireSosFlare(state, () => 0.1);
+    expect(state.sosFlares).toBe(flaresBefore - 1);
+    expect(state.hunterHp).toBeGreaterThan(hpBeforeFlare);
+    expect(state.combat?.sosAlly).not.toBeNull();
+
+    // Verify Chad deals floating SOS damage on next combat ticks
+    let sawSosDmg = false;
+    for (let i = 0; i < 12; i++) {
+      now += 400;
+      const res = stepGameState(state, 400, () => 0.45, now);
+      state = res.state;
+      if (res.floatingDamages.some((d) => d.isSos)) {
+        sawSosDmg = true;
+        break;
+      }
+    }
+    expect(sawSosDmg).toBe(true);
+  });
+
+  it('computes offline progress cleanly across difficulties', () => {
+    const state = dispatchTargetHunt(createInitialGameState(1000), 'chatacabra');
+    const offline = computeOfflineProgress(state, 1800, () => 0.4);
+    expect(offline).not.toBeNull();
+    expect(offline!.report.kills).toBeGreaterThan(10);
+    expect(offline!.report.zennyGained).toBeGreaterThan(0);
+  });
+});

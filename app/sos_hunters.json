@@ -1,0 +1,32 @@
+[
+  {
+    "id": "cloud_chad_sample_1",
+    "name": "封禁老猎人·真蓄猛男",
+    "title": "群友支援·白之孤影",
+    "hr": 999,
+    "setKey": "arkveld",
+    "weaponName": "冻峰绝寒巨剑 +5",
+    "weaponType": "greatsword",
+    "damageType": "slash",
+    "archetypeTag": "大剑 · 碰瓷相杀真蓄流",
+    "entryQuote": "「看到救难烟火火速赶来！这一刀真蓄帮你直接斩首！」",
+    "leaveQuote": "「打完收工，祝你这把必出逆鳞！」",
+    "attackIntervalMs": 1550,
+    "powerMult": 1.6
+  },
+  {
+    "id": "cloud_chad_sample_2",
+    "name": "黑蚀无伤·居合剑圣",
+    "title": "群友支援·满暴太刀",
+    "hr": 888,
+    "setKey": "gore",
+    "weaponName": "黑蚀黯影太刀 +5",
+    "weaponType": "longsword",
+    "damageType": "slash",
+    "archetypeTag": "太刀 · 黑蚀无我红刃满暴流",
+    "entryQuote": "「叮！红刃就位，满屏暴击红字看我秀！」",
+    "leaveQuote": "「收刀！下把历战继续放烟火！」",
+    "attackIntervalMs": 1000,
+    "powerMult": 1.2
+  }
+]
