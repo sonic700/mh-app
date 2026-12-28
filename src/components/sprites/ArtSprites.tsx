@@ -36,6 +36,7 @@ interface MonsterIconProps {
   className?: string;
   tempered?: boolean;
   enraged?: boolean;
+  dying?: boolean;
   stunned?: boolean;
   paralyzed?: boolean;
   woundRatio?: number;
@@ -52,6 +53,7 @@ export function MonsterIcon({
   className = 'w-24 h-24',
   tempered = false,
   enraged = false,
+  dying = false,
   stunned = false,
   paralyzed = false,
   woundRatio = 0,
@@ -81,6 +83,13 @@ export function MonsterIcon({
       {/* Enrage Red Pulse Rim */}
       {enraged && (
         <div className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-rose-500/70 animate-pulse" />
+      )}
+
+      {/* Classic MH Dying Skull Badge (<=20% HP) */}
+      {dying && (
+        <span className="pointer-events-none absolute top-1 right-1 px-1 py-[1px] rounded bg-rose-950/90 border border-rose-400/80 text-[8px] font-black text-rose-200 animate-pulse shadow">
+          💀濒死
+        </span>
       )}
 
       {/* MH Wilds Glowing Red Wound Mark */}

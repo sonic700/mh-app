@@ -7,7 +7,13 @@ import {
   fireSosFlare,
   setHuntDifficulty,
 } from './actions';
-import { computeOfflineProgress, stepGameState } from './simulation';
+import {
+  attemptCapture,
+  computeOfflineProgress,
+  stepGameState,
+  triggerFinalStrike,
+  triggerPowerClash,
+} from './simulation';
 import { calculateHunterHit, computeHunterStats } from './stats';
 import { createInitialGameState } from './storage';
 
@@ -262,4 +268,57 @@ it('离线估算考虑装备不变时的药品供应和战术', () => {
   expect(empty.kills).toBeGreaterThan(0);
   expect(supplied.kills).toBeGreaterThan(empty.kills);
   expect(supplied.carts / supplied.kills).toBeLessThanOrEqual(empty.carts / empty.kills);
+});
+
+it('三幕剧高潮战斗：开场咆哮、拼刀角力击倒、濒死骷髅绝命一击与捕获结算', () => {
+  let state = dispatchTargetHunt({ ...createInitialGameState(1000), hr: 8 }, 'rey_dau');
+  for (let i = 0; i < 10 && state.phase !== 'combat'; i++) {
+    state = stepGameState(state, 400, () => 0.5, 1000 + i * 400).state;
+  }
+  expect(state.phase).toBe('combat');
+  // Tick 1 triggers Act 1 Opening Roar
+  state = stepGameState(state, 200, () => 0.5, 5000).state;
+  expect(state.combat?.roarDone).toBe(true);
+  expect(state.logs.some((l) => l.text.includes('生态咆哮'))).toBe(true);
+
+  // Drop HP to 55% -> Act 2 Power Clash window opens
+  state.combat!.monsterHp = Math.round(state.combat!.monsterMaxHp * 0.55);
+  state.combat!.bigAttackChargeMs = 2000;
+  state = stepGameState(state, 200, () => 0.5, 5200).state;
+  expect(state.combat?.actPhase).toBe('climax');
+  expect(state.combat?.clashWindowMs).toBeGreaterThan(0);
+
+  // Manual Power Clash -> knocks down 4.5s, cancels big attack, records clash win
+  const clashRes = triggerPowerClash(state, () => 0.5, 5400);
+  state = clashRes.state;
+  expect(clashRes.floatingDamages.length).toBe(1);
+  expect(state.combat?.clashesWon).toBe(1);
+  expect(state.combat?.downMs).toBeGreaterThanOrEqual(4500);
+  expect(state.combat?.bigAttackChargeMs).toBe(0);
+  expect(state.combat?.clashWindowMs).toBe(0);
+
+  // Drop HP to 18% -> Act 3 Dying Skull + Final Strike + Capture
+  state.combat!.monsterHp = Math.round(state.combat!.monsterMaxHp * 0.18);
+  state = stepGameState(state, 200, () => 0.5, 5600).state;
+  expect(state.combat?.actPhase).toBe('dying');
+  expect(state.combat?.dyingAnnounced).toBe(true);
+
+  const hpBeforeFinal = state.combat!.monsterHp;
+  const finalRes = triggerFinalStrike(state, () => 0.5, 5800);
+  state = finalRes.state;
+  expect(finalRes.floatingDamages.length).toBe(1);
+  expect(state.combat ? state.combat.monsterHp < hpBeforeFinal : state.totalKills === 1).toBe(true);
+
+  // Test Capture on a fresh dying monster
+  let capState = dispatchTargetHunt({ ...createInitialGameState(1000), hr: 8 }, 'rey_dau');
+  for (let i = 0; i < 10 && capState.phase !== 'combat'; i++) {
+    capState = stepGameState(capState, 400, () => 0.5, 1000 + i * 400).state;
+  }
+  capState.combat!.monsterHp = Math.round(capState.combat!.monsterMaxHp * 0.15);
+  const capRes = attemptCapture(capState, () => 0.5, 6000);
+  expect(capRes.state.totalKills).toBe(1);
+  expect(capRes.state.combat).toBeNull();
+  expect(capRes.state.lastVictory?.outcome).toBe('captured');
+  expect(capRes.state.lastVictory?.isNewRecord).toBe(true);
+  expect(capRes.state.lastVictory?.rewards.some((r) => r.includes('捕获追加'))).toBe(true);
 });

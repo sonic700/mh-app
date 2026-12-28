@@ -62,6 +62,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
   const [npcAnim, setNpcAnim] = useState<'idle' | 'attack' | 'skill'>('idle');
   const [sosAnim, setSosAnim] = useState<'idle' | 'attack'>('idle');
   const [monsterAnim, setMonsterAnim] = useState<'idle' | 'hurt' | 'attack'>('idle');
+  const [stageShake, setStageShake] = useState(false);
   const [slashVfx, setSlashVfx] = useState<{
     id: string;
     focus: boolean;
@@ -122,6 +123,10 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
       } else if (!fd.isHeal) {
         setHunterAnim('attack');
         setMonsterAnim('hurt');
+        if (fd.isFocusStrike || fd.isFlayerPop) {
+          setStageShake(true);
+          timers.push(window.setTimeout(() => setStageShake(false), 360));
+        }
         setSlashVfx({
           id: fd.id,
           focus: Boolean(fd.isFocusStrike),
@@ -170,7 +175,13 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
 
   return (
     <div
-      className="relative w-full h-[184px] rounded-2xl overflow-hidden border border-[#d6a34a]/28 shadow-lg"
+      className={`relative w-full h-[184px] rounded-2xl overflow-hidden border shadow-lg ${
+        combat?.clashWindowMs
+          ? 'border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.45)]'
+          : combat?.actPhase === 'dying'
+            ? 'border-rose-400/80 shadow-[0_0_20px_rgba(244,63,94,0.35)]'
+            : 'border-[#d6a34a]/28'
+      } ${stageShake ? 'animate-stage-shake' : ''}`}
       style={{
         background: `linear-gradient(180deg, ${pal.skyTop} 0%, ${pal.skyBottom} 66%, ${pal.ground} 100%)`,
       }}
@@ -293,8 +304,15 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         </div>
       </div>
 
+      {/* Power Clash Active Alert Banner */}
+      {combat && (combat.clashWindowMs ?? 0) > 0 && (
+        <div className="absolute top-8 inset-x-4 z-20 px-2 py-1 rounded-lg bg-amber-950/92 border border-amber-300 text-center text-[10px] font-black text-amber-100 animate-pulse shadow-lg">
+          ⚡ 荒野拼刀角力！（{((combat.clashWindowMs ?? 0) / 1000).toFixed(1)}s）· 速点下方【拼刀角力】完美压制！
+        </div>
+      )}
+
       {/* Tempered Lethal Ultimate Charge Alert Banner */}
-      {combat && combat.bigAttackChargeMs > 0 && (
+      {combat && !(combat.clashWindowMs ?? 0) && combat.bigAttackChargeMs > 0 && (
         <div className="absolute top-8 inset-x-4 z-20 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-400/80 text-center text-[10px] font-extrabold text-rose-200 animate-pulse shadow-lg">
           ⚠ 历战必杀蓄力中（{(combat.bigAttackChargeMs / 1000).toFixed(1)}s）· 气绝/破伤口可打断！
         </div>
@@ -371,6 +389,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
                 monsterId={monster.id}
                 tempered={combat.difficulty === 'tempered'}
                 enraged={combat.enraged}
+                dying={combat.actPhase === 'dying'}
                 stunned={combat.stunRemainingMs > 0}
                 paralyzed={combat.paralyzeRemainingMs > 0}
                 woundRatio={woundRatio}

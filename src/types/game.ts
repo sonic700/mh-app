@@ -401,6 +401,27 @@ export interface ActiveSosAlly {
   isFromCloud?: boolean;
 }
 
+export type CombatActPhase = 'opening' | 'climax' | 'dying';
+
+export interface VictoryHighlight {
+  id: string;
+  monsterId: string;
+  monsterName: string;
+  difficulty: HuntDifficulty;
+  outcome: 'slain' | 'captured';
+  elapsedMs: number;
+  isNewRecord: boolean;
+  maxSingleHit: number;
+  headBroken: boolean;
+  partBroken: boolean;
+  tailSevered: boolean;
+  clashesWon: number;
+  zennyGained: number;
+  expGained: number;
+  rewards: string[];
+  createdAt: number;
+}
+
 export interface ActiveCombatState {
   stamina: number;
   recoveryDelayMs: number;
@@ -463,6 +484,15 @@ export interface ActiveCombatState {
   maxCarts: number;
   elapsedMs: number;
   limitMs: number;
+  /** 3-Act Climax Combat Drama fields */
+  actPhase?: CombatActPhase;
+  roarDone?: boolean;
+  clashWindowMs?: number;
+  clashTriggered?: boolean;
+  clashesWon?: number;
+  dyingAnnounced?: boolean;
+  finalStrikeUsed?: boolean;
+  maxSingleHit?: number;
 }
 
 export interface RandomEventChoice {
@@ -574,4 +604,5 @@ export interface GameState {
   activeEvent: ActiveRandomEvent | null;
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
+  lastVictory?: VictoryHighlight | null;
 }

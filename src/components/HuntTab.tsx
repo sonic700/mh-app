@@ -48,6 +48,10 @@ interface HuntTabProps {
   onSetEncounterPolicy: (policy: EncounterPolicy) => void;
   onSetDifficulty: (diff: HuntDifficulty) => void;
   onUsePotion: () => void;
+  onPowerClash: () => void;
+  onFinalStrike: () => void;
+  onCapture: () => void;
+  onDismissVictory: () => void;
   onFireSos: () => void;
   onToggleAutoSos: () => void;
   onResolveEvent: (choiceIndex: 0 | 1) => void;
@@ -82,6 +86,10 @@ export function HuntTab({
   onSetEncounterPolicy,
   onSetDifficulty,
   onUsePotion,
+  onPowerClash,
+  onFinalStrike,
+  onCapture,
+  onDismissVictory,
   onFireSos,
   onToggleAutoSos,
   onResolveEvent,
@@ -255,6 +263,112 @@ export function HuntTab({
       {/* 2. Live Animated Wilds Battle & Exploration Stage */}
       <BattleStage state={state} floatingDamages={floatingDamages} />
 
+      {/* 2-B. High-Adrenaline Climax Interactive Controls (Power Clash / Dying Capture & Final Strike) */}
+      {state.phase === 'combat' && combat && (combat.clashWindowMs ?? 0) > 0 && (
+        <button
+          type="button"
+          onClick={onPowerClash}
+          className="w-full py-2.5 px-3 rounded-2xl bg-gradient-to-r from-[#b86b14] via-[#f2b84b] to-[#b86b14] border border-amber-200 text-[#180f04] font-black text-xs flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(242,184,75,0.5)] animate-pulse active:scale-[0.98] transition"
+        >
+          <Zap className="w-4 h-4 fill-current" />
+          拼刀角力 · 完美相杀压制！（{((combat.clashWindowMs ?? 0) / 1000).toFixed(1)}s）
+        </button>
+      )}
+
+      {state.phase === 'combat' &&
+        combat &&
+        combat.monsterHp / Math.max(1, combat.monsterMaxHp) <= 0.2 && (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onCapture}
+              className="py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-600 border border-emerald-300/70 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-[0_0_16px_rgba(16,185,129,0.35)] active:scale-95 transition"
+            >
+              🕸 设陷捕获（+稀有报酬）
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(combat.finalStrikeUsed)}
+              onClick={onFinalStrike}
+              className="py-2.5 px-2.5 rounded-2xl bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 border border-amber-300/70 disabled:opacity-40 text-white font-extrabold text-[11px] flex items-center justify-center gap-1 shadow-[0_0_16px_rgba(244,63,94,0.4)] active:scale-95 transition"
+            >
+              ⚔ {combat.finalStrikeUsed ? '绝命一击已释' : '绝命全力一击！'}
+            </button>
+          </div>
+        )}
+
+      {/* 2-C. QUEST CLEAR / CAPTURED Highlight Banner */}
+      {state.lastVictory && (
+        <section className="rounded-2xl p-3 bg-gradient-to-br from-[#2d2312] via-[#1c1813] to-[#15171c] border border-[#f2c97d]/55 shadow-[0_0_20px_rgba(214,163,74,0.2)]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-1.5 py-0.5 rounded bg-[#f2c97d] text-[#171107] text-[9px] font-black tracking-wider">
+                  {state.lastVictory.outcome === 'captured' ? 'CAPTURED · 捕获成功' : 'QUEST CLEAR · 讨伐完成'}
+                </span>
+                {state.lastVictory.isNewRecord && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/60 text-[9px] font-bold text-rose-200">
+                    ★ 新纪录
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 text-xs font-extrabold text-[#fff4db] flex items-center gap-2 flex-wrap tabular-nums">
+                <span>
+                  {DIFFICULTY_META[state.lastVictory.difficulty].shortLabel}·{state.lastVictory.monsterName}
+                </span>
+                <span className="text-[#f2c97d]">
+                  {(state.lastVictory.elapsedMs / 1000).toFixed(1)}s
+                </span>
+                {state.lastVictory.maxSingleHit > 0 && (
+                  <span className="text-[10px] text-amber-200">
+                    最高单发 {state.lastVictory.maxSingleHit}
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissVictory}
+              aria-label="关闭战绩横幅"
+              className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] text-[#bdb4a4]"
+            >
+              收起
+            </button>
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap gap-1 text-[9px]">
+            {state.lastVictory.headBroken && (
+              <span className="px-1.5 py-[1px] rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                破头 ✓
+              </span>
+            )}
+            {state.lastVictory.partBroken && (
+              <span className="px-1.5 py-[1px] rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                破位软化 ✓
+              </span>
+            )}
+            {state.lastVictory.tailSevered && (
+              <span className="px-1.5 py-[1px] rounded bg-amber-500/20 text-amber-200 font-bold">
+                断尾 ✓
+              </span>
+            )}
+            {state.lastVictory.clashesWon > 0 && (
+              <span className="px-1.5 py-[1px] rounded bg-yellow-500/20 text-yellow-200 font-bold">
+                ⚡角力胜出×{state.lastVictory.clashesWon}
+              </span>
+            )}
+            <span className="px-1.5 py-[1px] rounded bg-white/8 text-[#f2d699] tabular-nums">
+              +{state.lastVictory.zennyGained}z / +{state.lastVictory.expGained} HR
+            </span>
+          </div>
+
+          <div className="mt-1.5 text-[10px] text-[#ded5c3] leading-snug">
+            {state.lastVictory.outcome === 'captured' ? '捕获报酬：' : '剥取报酬：'}
+            {state.lastVictory.rewards.join(' · ') || '无'}
+          </div>
+        </section>
+      )}
+
       {/* 3. Main Tactical HUD Card */}
       <section
         className={`relative rounded-2xl p-3 overflow-hidden transition-all ${
@@ -294,6 +408,15 @@ export function HuntTab({
                       愤怒中
                     </span>
                   )}
+                  {combat.actPhase === 'dying' ? (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-600/35 border border-rose-300/80 text-[9px] font-black text-rose-100 animate-pulse">
+                      💀 濒死死斗
+                    </span>
+                  ) : combat.actPhase === 'climax' ? (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[9px] font-bold text-amber-200">
+                      ⚡ 狂暴角力
+                    </span>
+                  ) : null}
                   <span className="px-1.5 py-0.5 rounded bg-black/45 border border-white/10 text-[9px] text-[#c7bfb0] flex items-center gap-0.5 tabular-nums">
                     <Skull className="w-2.5 h-2.5 text-rose-400" />
                     猫车 {combat.cartsUsed}/{combat.maxCarts}

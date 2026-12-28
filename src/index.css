@@ -418,3 +418,15 @@ body,
 .tactic-roll { animation: hunter-roll .38s ease-out; }
 .tactic-guard { animation: hunter-guard .35s ease-out; }
 .tactic-down { transform: translateY(9px) rotate(26deg) scaleY(.78); transition: transform .2s; }
+
+@keyframes stageShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(4px, -2px); }
+  60% { transform: translate(-3px, -1px); }
+  80% { transform: translate(2px, 1px); }
+}
+
+.animate-stage-shake {
+  animation: stageShake 0.34s ease-out;
+}

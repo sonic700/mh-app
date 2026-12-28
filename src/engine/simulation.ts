@@ -447,6 +447,307 @@ export interface StepResult {
   floatingDamages: FloatingDamage[];
 }
 
+function finalizeVictory(
+  state: GameState,
+  combat: ActiveCombatState,
+  monster: MonsterDefinition,
+  outcome: 'slain' | 'captured',
+  rng: () => number,
+  now: number
+): GameState {
+  const diff = DIFFICULTY_META[combat.difficulty];
+  const stats = computeHunterStats(state);
+  const gainedNames: string[] = [];
+
+  for (const drop of monster.drops) {
+    if (drop.partBreakOnly || drop.tailSeverOnly) continue;
+    if (drop.highRankOnly && combat.difficulty === 'low') continue;
+    const chance = Math.min(1, drop.chance * (combat.difficulty === 'low' ? 1 : 1.18));
+    if (rng() <= chance) {
+      const bonusScale = combat.difficulty === 'tempered' ? 1.5 : combat.difficulty === 'high' ? 1.2 : 1;
+      const qty = Math.max(1, Math.round(randInt(drop.minQty, drop.maxQty, rng) * bonusScale));
+      state.materials = addMaterial(state.materials, drop.materialId, qty);
+      gainedNames.push(`${MATERIALS[drop.materialId]?.name ?? drop.materialId}×${qty}`);
+    }
+  }
+
+  // Authentic MH Capture Bonus: extra rare drop!
+  if (outcome === 'captured') {
+    const rareDrop =
+      monster.drops.find((d) => MATERIALS[d.materialId]?.category === 'rare') ??
+      monster.drops[monster.drops.length - 1] ??
+      monster.drops[0];
+    if (rareDrop) {
+      state.materials = addMaterial(state.materials, rareDrop.materialId, 1);
+      gainedNames.push(`捕获追加:${MATERIALS[rareDrop.materialId]?.name ?? rareDrop.materialId}×1`);
+    }
+  }
+
+  // Tempered guaranteed badge drop!
+  if (combat.difficulty === 'tempered') {
+    const badges = monster.isApex ? 2 : 1;
+    state.materials = addMaterial(state.materials, 'tempered_badge', badges);
+    gainedNames.push(`历战狩猎之证×${badges}`);
+  }
+
+  // Armor Sphere reward (铠玉 / 上铠玉 / 重铠玉)
+  const sphereId =
+    combat.difficulty === 'tempered'
+      ? 'heavy_armor_sphere'
+      : combat.difficulty === 'high'
+        ? 'armor_sphere_plus'
+        : 'armor_sphere';
+  const sphereQty = monster.isApex ? 2 : 1;
+  state.materials = addMaterial(state.materials, sphereId, sphereQty);
+  gainedNames.push(`${MATERIALS[sphereId].name}×${sphereQty}`);
+
+  // Appraisal Decoration Drop (宝珠鉴定奖励)
+  const decoChance =
+    combat.difficulty === 'tempered' ? 0.78 : combat.difficulty === 'high' ? 0.42 : 0.22;
+  if (rng() < decoChance) {
+    const tier: 1 | 2 | 3 =
+      combat.difficulty === 'tempered'
+        ? rng() < 0.55
+          ? 3
+          : 2
+        : combat.difficulty === 'high'
+          ? rng() < 0.55
+            ? 2
+            : 1
+          : 1;
+    const pool = DECORATION_POOL_BY_TIER[tier];
+    const decoId = pool[Math.floor(rng() * pool.length) % pool.length];
+    if (decoId && DECORATIONS[decoId]) {
+      state.ownedDecorations = {
+        ...state.ownedDecorations,
+        [decoId]: (state.ownedDecorations?.[decoId] ?? 0) + 1,
+      };
+      gainedNames.push(`💎${DECORATIONS[decoId].name}`);
+    }
+  }
+
+  const zReward = Math.round(monster.zennyReward * diff.rewardMult);
+  const expReward = Math.round(monster.hrExpReward * diff.rewardMult);
+  state.zenny += zReward;
+  state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult);
+  state.totalKills += 1;
+
+  const prevRec = state.codex[monster.id] ?? {
+    kills: 0,
+    highRankKills: 0,
+    temperedKills: 0,
+    partBreaks: 0,
+    tailSevers: 0,
+    fastestMs: null,
+  };
+  const isNewRecord = prevRec.fastestMs === null || combat.elapsedMs < prevRec.fastestMs;
+  state.codex = {
+    ...state.codex,
+    [monster.id]: {
+      ...prevRec,
+      kills: prevRec.kills + 1,
+      highRankKills: prevRec.highRankKills + (combat.difficulty === 'high' ? 1 : 0),
+      temperedKills: prevRec.temperedKills + (combat.difficulty === 'tempered' ? 1 : 0),
+      fastestMs: isNewRecord ? combat.elapsedMs : prevRec.fastestMs,
+    },
+  };
+
+  state.lastVictory = {
+    id: makeId('vic'),
+    monsterId: monster.id,
+    monsterName: monster.name,
+    difficulty: combat.difficulty,
+    outcome,
+    elapsedMs: combat.elapsedMs,
+    isNewRecord,
+    maxSingleHit: combat.maxSingleHit ?? 0,
+    headBroken: Boolean(combat.headBroken),
+    partBroken: combat.partBroken,
+    tailSevered: combat.tailSevered,
+    clashesWon: combat.clashesWon ?? 0,
+    zennyGained: zReward,
+    expGained: expReward,
+    rewards: gainedNames,
+    createdAt: now,
+  };
+
+  const hrRes = awardHrExp(state.hr, state.hrExp, expReward, state.logs, now);
+  state.hr = hrRes.hr;
+  state.hrExp = hrRes.hrExp;
+  const npcRes = awardNpcExp(state, Math.round(expReward * 0.6), hrRes.logs, now);
+  state.npcLevels = npcRes.npcLevels;
+  state.npcExp = npcRes.npcExp;
+  const verb = outcome === 'captured' ? '捕获成功' : '讨伐成功';
+  const lootWord = outcome === 'captured' ? '捕获报酬' : '剥取';
+  state.logs = pushLog(
+    npcRes.logs,
+    'loot',
+    `🏆 【${diff.shortLabel}${verb}】${monster.name}(${(combat.elapsedMs / 1000).toFixed(
+      1
+    )}s) +${zReward}z | ${lootWord}：${gainedNames.join('、') || '无'}`,
+    now
+  );
+
+  state.hunterHp = Math.min(stats.maxHp, state.hunterHp + Math.round(stats.maxHp * 0.4));
+  state.combat = null;
+  state.phaseProgressMs = 0;
+
+  if (state.mode === 'hunt') {
+    state.phase = 'tracking';
+    state.phaseDurationMs = TRACKING_DURATION_MS;
+    if (!state.activeEvent && rng() < 0.14) {
+      const evt = spawnRandomEvent(monster.zoneId, rng);
+      if (evt) state.activeEvent = evt;
+    }
+  } else {
+    state.phase = 'gathering';
+    state.phaseDurationMs = GATHER_DURATION_MS;
+  }
+
+  return state;
+}
+
+export function triggerPowerClash(
+  prevState: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; floatingDamages: FloatingDamage[] } {
+  if (prevState.phase !== 'combat' || !prevState.combat || !(prevState.combat.clashWindowMs && prevState.combat.clashWindowMs > 0)) {
+    return { state: prevState, floatingDamages: [] };
+  }
+  const state: GameState = { ...prevState, combat: { ...prevState.combat } };
+  const combat = state.combat!;
+  const monster = MONSTERS[combat.monsterId] ?? MONSTERS.chatacabra;
+  const stats = computeHunterStats(state);
+  const hit = calculateHunterHit(
+    stats,
+    monster,
+    combat,
+    { isFocusStrike: true, weaponMotionMult: 1.35, extraTag: '完美角力相杀!' },
+    rng
+  );
+  combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
+  combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
+  combat.clashWindowMs = 0;
+  combat.clashesWon = (combat.clashesWon ?? 0) + 1;
+  combat.downMs = Math.max(combat.downMs, 4500);
+  combat.bigAttackChargeMs = 0;
+  combat.stamina = Math.min(100, combat.stamina + 35);
+  combat.exhausted = false;
+  combat.lastDefense = '完美角力';
+
+  const floatingDamages: FloatingDamage[] = [
+    {
+      id: makeId('clash'),
+      value: hit.damage,
+      isCrit: true,
+      isFocusStrike: true,
+      label: '⚡完美角力压制!',
+      xPct: 60,
+      createdAt: now,
+    },
+  ];
+  state.logs = pushLog(
+    state.logs,
+    'crit',
+    `⚡ 完美拼刀角力压制！【${monster.name}】被震飞倒地 4.5s，爆发 ${hit.damage} 伤害并回复耐力！`,
+    now
+  );
+  if (combat.monsterHp <= 0) {
+    finalizeVictory(state, combat, monster, 'slain', rng, now);
+  }
+  return { state, floatingDamages };
+}
+
+export function triggerFinalStrike(
+  prevState: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; floatingDamages: FloatingDamage[] } {
+  if (
+    prevState.phase !== 'combat' ||
+    !prevState.combat ||
+    prevState.combat.finalStrikeUsed ||
+    prevState.combat.monsterHp / Math.max(1, prevState.combat.monsterMaxHp) > 0.2
+  ) {
+    return { state: prevState, floatingDamages: [] };
+  }
+  const state: GameState = { ...prevState, combat: { ...prevState.combat } };
+  const combat = state.combat!;
+  const monster = MONSTERS[combat.monsterId] ?? MONSTERS.chatacabra;
+  const stats = computeHunterStats(state);
+  const hit = calculateHunterHit(
+    stats,
+    monster,
+    combat,
+    { isFocusStrike: true, weaponMotionMult: 1.55, extraTag: '绝命全力一击!' },
+    rng
+  );
+  combat.finalStrikeUsed = true;
+  combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
+  combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
+
+  const floatingDamages: FloatingDamage[] = [
+    {
+      id: makeId('final'),
+      value: hit.damage,
+      isCrit: true,
+      isFocusStrike: true,
+      label: '⚔绝命全力一击!',
+      xPct: 64,
+      createdAt: now,
+    },
+  ];
+  state.logs = pushLog(
+    state.logs,
+    'crit',
+    `⚔ 倾尽全力的绝命一击！狠狠劈向濒死的【${monster.name}】，爆出 ${hit.damage} 终结伤害！`,
+    now
+  );
+  if (combat.monsterHp <= 0) {
+    finalizeVictory(state, combat, monster, 'slain', rng, now);
+  }
+  return { state, floatingDamages };
+}
+
+export function attemptCapture(
+  prevState: GameState,
+  rng: () => number = Math.random,
+  now: number = Date.now()
+): { state: GameState; floatingDamages: FloatingDamage[] } {
+  if (
+    prevState.phase !== 'combat' ||
+    !prevState.combat ||
+    prevState.combat.monsterHp / Math.max(1, prevState.combat.monsterMaxHp) > 0.2
+  ) {
+    return { state: prevState, floatingDamages: [] };
+  }
+  const state: GameState = { ...prevState, combat: { ...prevState.combat } };
+  const combat = state.combat!;
+  const monster = MONSTERS[combat.monsterId] ?? MONSTERS.chatacabra;
+  combat.monsterHp = 0;
+  state.logs = pushLog(
+    state.logs,
+    'crit',
+    `🕸 麻痹陷阱启动！投出捕获用麻醉玉，成功活捉濒死的【${monster.name}】！`,
+    now
+  );
+  finalizeVictory(state, combat, monster, 'captured', rng, now);
+  return {
+    state,
+    floatingDamages: [
+      {
+        id: makeId('cap'),
+        value: 'CAPTURED!',
+        isFocusStrike: true,
+        label: '🕸捕获成功',
+        xPct: 62,
+        createdAt: now,
+      },
+    ],
+  };
+}
+
 export function stepGameState(
   prevState: GameState,
   rawDeltaMs: number,
@@ -717,11 +1018,95 @@ export function stepGameState(
       weaponSpecialBuffMs: Math.max(0, (state.combat.weaponSpecialBuffMs ?? 0) - deltaMs),
       hunterRedHp: Math.max(0, state.combat.hunterRedHp - (deltaMs / 1000) * 3.8),
       hunterNextAttackMs: state.combat.hunterNextAttackMs - deltaMs,
-      monsterNextAttackMs: state.combat.monsterNextAttackMs - deltaMs,
+      monsterNextAttackMs:
+        state.combat.monsterNextAttackMs -
+        deltaMs * (state.combat.actPhase === 'dying' ? 1.12 : 1),
       npcNextAttackMs: state.combat.npcNextAttackMs - deltaMs,
       npcSkillCooldownMs: state.combat.npcSkillCooldownMs - deltaMs,
       palicoCooldownMs: state.combat.palicoCooldownMs - deltaMs,
+      clashWindowMs: Math.max(0, (state.combat.clashWindowMs ?? 0) - deltaMs),
     };
+
+    // 3-Act Climax Combat Drama: Act 1 Opening Roar -> Act 2 Power Clash -> Act 3 Dying Skull Last Stand
+    if (!combat.roarDone) {
+      combat.roarDone = true;
+      combat.actPhase = 'opening';
+      state.logs = pushLog(
+        state.logs,
+        'combat',
+        `📣 【${monster.name}】发出震耳生态咆哮！猎人压低重心迎战（第一幕 · 试探破甲）！`,
+        now
+      );
+    }
+
+    const hpRatio = combat.monsterHp / Math.max(1, combat.monsterMaxHp);
+    if (hpRatio <= 0.2) {
+      combat.actPhase = 'dying';
+      if (!combat.dyingAnnounced) {
+        combat.dyingAnnounced = true;
+        state.logs = pushLog(
+          state.logs,
+          'danger',
+          `💀 【${monster.name}】亮起濒死骷髅头！退守巢穴展开最后死斗（攻速+12%）——可点击【🕸 捕获】或【⚔ 绝命一击】！`,
+          now
+        );
+      }
+    } else if (hpRatio <= 0.62) {
+      combat.actPhase = 'climax';
+      if (!combat.clashTriggered && hpRatio <= 0.58 && (monster.rank >= 2 || combat.difficulty !== 'low')) {
+        combat.clashTriggered = true;
+        combat.clashWindowMs = 6500;
+        state.logs = pushLog(
+          state.logs,
+          'crit',
+          `⚡ 【荒野角力时刻】${monster.name}全力猛扑压来！6.5s 内点击【拼刀角力】可触发完美相杀击倒！`,
+          now
+        );
+      }
+    }
+
+    // Auto-resolve Power Clash if player is AFK when window expires
+    if ((state.combat.clashWindowMs ?? 0) > 0 && (combat.clashWindowMs ?? 0) <= 0 && combat.monsterHp > 0) {
+      const autoWin = rng() < 0.65;
+      if (autoWin) {
+        const clashHit = calculateHunterHit(
+          stats,
+          monster,
+          combat,
+          { isFocusStrike: true, weaponMotionMult: 1.05, extraTag: '角力胜出!' },
+          rng
+        );
+        combat.monsterHp = Math.max(0, combat.monsterHp - clashHit.damage);
+        combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, clashHit.damage);
+        combat.clashesWon = (combat.clashesWon ?? 0) + 1;
+        combat.downMs = Math.max(combat.downMs, 3500);
+        combat.bigAttackChargeMs = 0;
+        floatingDamages.push({
+          id: makeId('aclash'),
+          value: clashHit.damage,
+          isCrit: true,
+          isFocusStrike: true,
+          label: '⚡自动角力胜出!',
+          xPct: 60,
+          createdAt: now,
+        });
+        state.logs = pushLog(
+          state.logs,
+          'crit',
+          `⚡ 猎人咬牙顶住拼刀角力！成功弹开【${monster.name}】造成 ${clashHit.damage} 伤害并击倒 3.5s！`,
+          now
+        );
+      } else {
+        combat.hunterRedHp = Math.min(stats.maxHp * 0.45, combat.hunterRedHp + Math.round(stats.maxHp * 0.08));
+        if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
+        state.logs = pushLog(
+          state.logs,
+          'combat',
+          `⚔ 角力硬拼势均力敌！双方震退拉开架势，继续死斗！`,
+          now
+        );
+      }
+    }
 
     const tactics = currentTactics(state, weapon.type);
     combat.downMs = Math.max(0, combat.downMs - deltaMs);
@@ -838,6 +1223,7 @@ export function stepGameState(
         rng
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
+      combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
       if (isSignatureHeavy || extraTag?.startsWith('气刃大回旋')) {
         state.logs = pushLog(state.logs, 'crit', weapon.name + ' · ' + extraTag + '，造成 ' + hit.damage + ' 伤害', now);
       }
@@ -1062,6 +1448,7 @@ export function stepGameState(
         combat.woundProgress = 0;
         const focusHit = calculateHunterHit(stats, monster, combat, { isFocusStrike: true }, rng);
         combat.monsterHp = Math.max(0, combat.monsterHp - focusHit.damage);
+        combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, focusHit.damage);
         combat.monsterNextAttackMs += 1150;
         combat.bigAttackChargeMs = 0; // Interrupt charged ultimate!
         floatingDamages.push({
@@ -1599,118 +1986,7 @@ export function stepGameState(
 
     // E) Victory!
     if (combat.monsterHp <= 0) {
-      const gainedNames: string[] = [];
-      for (const drop of monster.drops) {
-        if (drop.partBreakOnly || drop.tailSeverOnly) continue;
-        if (drop.highRankOnly && combat.difficulty === 'low') continue;
-        const chance = Math.min(1, drop.chance * (combat.difficulty === 'low' ? 1 : 1.18));
-        if (rng() <= chance) {
-          const bonusScale = combat.difficulty === 'tempered' ? 1.5 : combat.difficulty === 'high' ? 1.2 : 1;
-          const qty = Math.max(1, Math.round(randInt(drop.minQty, drop.maxQty, rng) * bonusScale));
-          state.materials = addMaterial(state.materials, drop.materialId, qty);
-          gainedNames.push(`${MATERIALS[drop.materialId]?.name ?? drop.materialId}×${qty}`);
-        }
-      }
-
-      // Tempered guaranteed badge drop!
-      if (combat.difficulty === 'tempered') {
-        const badges = monster.isApex ? 2 : 1;
-        state.materials = addMaterial(state.materials, 'tempered_badge', badges);
-        gainedNames.push(`历战狩猎之证×${badges}`);
-      }
-
-      // Armor Sphere reward (铠玉 / 上铠玉 / 重铠玉)
-      const sphereId =
-        combat.difficulty === 'tempered'
-          ? 'heavy_armor_sphere'
-          : combat.difficulty === 'high'
-            ? 'armor_sphere_plus'
-            : 'armor_sphere';
-      const sphereQty = monster.isApex ? 2 : 1;
-      state.materials = addMaterial(state.materials, sphereId, sphereQty);
-      gainedNames.push(`${MATERIALS[sphereId].name}×${sphereQty}`);
-
-      // Appraisal Decoration Drop (宝珠鉴定奖励)
-      const decoChance =
-        combat.difficulty === 'tempered' ? 0.78 : combat.difficulty === 'high' ? 0.42 : 0.22;
-      if (rng() < decoChance) {
-        const tier: 1 | 2 | 3 =
-          combat.difficulty === 'tempered'
-            ? rng() < 0.55
-              ? 3
-              : 2
-            : combat.difficulty === 'high'
-              ? rng() < 0.55
-                ? 2
-                : 1
-              : 1;
-        const pool = DECORATION_POOL_BY_TIER[tier];
-        const decoId = pool[Math.floor(rng() * pool.length) % pool.length];
-        if (decoId && DECORATIONS[decoId]) {
-          state.ownedDecorations = {
-            ...state.ownedDecorations,
-            [decoId]: (state.ownedDecorations?.[decoId] ?? 0) + 1,
-          };
-          gainedNames.push(`💎${DECORATIONS[decoId].name}`);
-        }
-      }
-
-      const zReward = Math.round(monster.zennyReward * diff.rewardMult);
-      const expReward = Math.round(monster.hrExpReward * diff.rewardMult);
-      state.zenny += zReward;
-      state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult);
-      state.totalKills += 1;
-
-      const prevRec = state.codex[monster.id] ?? {
-        kills: 0,
-        highRankKills: 0,
-        temperedKills: 0,
-        partBreaks: 0,
-        tailSevers: 0,
-        fastestMs: null,
-      };
-      state.codex = {
-        ...state.codex,
-        [monster.id]: {
-          ...prevRec,
-          kills: prevRec.kills + 1,
-          highRankKills: prevRec.highRankKills + (combat.difficulty === 'high' ? 1 : 0),
-          temperedKills: prevRec.temperedKills + (combat.difficulty === 'tempered' ? 1 : 0),
-          fastestMs:
-            prevRec.fastestMs === null ? combat.elapsedMs : Math.min(prevRec.fastestMs, combat.elapsedMs),
-        },
-      };
-
-      const hrRes = awardHrExp(state.hr, state.hrExp, expReward, state.logs, now);
-      state.hr = hrRes.hr;
-      state.hrExp = hrRes.hrExp;
-      const npcRes = awardNpcExp(state, Math.round(expReward * 0.6), hrRes.logs, now);
-      state.npcLevels = npcRes.npcLevels;
-      state.npcExp = npcRes.npcExp;
-      state.logs = pushLog(
-        npcRes.logs,
-        'loot',
-        `🏆 【${diff.shortLabel}讨伐成功】${monster.name}(${(combat.elapsedMs / 1000).toFixed(
-          1
-        )}s) +${zReward}z | 剥取：${gainedNames.join('、') || '无'}`,
-        now
-      );
-
-      state.hunterHp = Math.min(stats.maxHp, state.hunterHp + Math.round(stats.maxHp * 0.4));
-      state.combat = null;
-      state.phaseProgressMs = 0;
-
-      if (state.mode === 'hunt') {
-        state.phase = 'tracking';
-        state.phaseDurationMs = TRACKING_DURATION_MS;
-        if (!state.activeEvent && rng() < 0.14) {
-          const evt = spawnRandomEvent(monster.zoneId, rng);
-          if (evt) state.activeEvent = evt;
-        }
-      } else {
-        state.phase = 'gathering';
-        state.phaseDurationMs = GATHER_DURATION_MS;
-      }
+      finalizeVictory(state, combat, monster, 'slain', rng, now);
       return { state, floatingDamages };
     }
 

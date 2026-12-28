@@ -30,9 +30,12 @@ import {
   socketDecoration,
 } from './engine/actions';
 import {
+  attemptCapture,
   computeOfflineProgress,
   resolveRandomEventChoice,
   stepGameState,
+  triggerFinalStrike,
+  triggerPowerClash,
 } from './engine/simulation';
 import { computeHunterStats } from './engine/stats';
 import { clearGameState, importSaveCode, loadGameState, saveGameState } from './engine/storage';
@@ -260,6 +263,37 @@ export function App() {
               onSetEncounterPolicy={(p) => setState((prev) => setEncounterPolicy(prev, p))}
               onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
               onUsePotion={() => setState((prev) => manualUsePotion(prev))}
+              onPowerClash={() =>
+                setState((prev) => {
+                  const res = triggerPowerClash(prev);
+                  if (res.floatingDamages.length > 0) {
+                    const now = Date.now();
+                    setFloatingDamages((cur) => [...cur.filter((d) => now - d.createdAt < 1250), ...res.floatingDamages].slice(-14));
+                  }
+                  return res.state;
+                })
+              }
+              onFinalStrike={() =>
+                setState((prev) => {
+                  const res = triggerFinalStrike(prev);
+                  if (res.floatingDamages.length > 0) {
+                    const now = Date.now();
+                    setFloatingDamages((cur) => [...cur.filter((d) => now - d.createdAt < 1250), ...res.floatingDamages].slice(-14));
+                  }
+                  return res.state;
+                })
+              }
+              onCapture={() =>
+                setState((prev) => {
+                  const res = attemptCapture(prev);
+                  if (res.floatingDamages.length > 0) {
+                    const now = Date.now();
+                    setFloatingDamages((cur) => [...cur.filter((d) => now - d.createdAt < 1250), ...res.floatingDamages].slice(-14));
+                  }
+                  return res.state;
+                })
+              }
+              onDismissVictory={() => setState((prev) => ({ ...prev, lastVictory: null }))}
               onFireSos={() => setState((prev) => fireSosFlare(prev))}
               onToggleAutoSos={() =>
                 setState((prev) => ({ ...prev, autoSosOnDanger: !prev.autoSosOnDanger }))
