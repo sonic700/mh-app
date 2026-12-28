@@ -5,6 +5,8 @@ import { ARMORS, WEAPONS } from '../data/equipment';
 import { SET_BONUSES, SKILLS } from '../data/skills';
 import { ARMOR_MODEL_META, hasPortrait } from '../data/visuals';
 import { canAfford } from '../engine/actions';
+import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
+import { isHighRankUnlocked } from '../engine/stats';
 import { computeHunterStats } from '../engine/stats';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { HunterModel } from './sprites/HunterModel';
@@ -39,11 +41,12 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
   const after = computeHunterStats(next);
   const owned = (armor ? state.ownedArmorIds : state.ownedWeaponIds).includes(id);
   const equipped = (armor ? state.equippedArmor[armor.slot] : state.equippedWeaponId) === id;
-  const locked = state.hr < item.unlockHr;
+  const locked = state.hr < item.unlockHr || (item.rank === 'high' && !isHighRankUnlocked(state) && !owned);
   const disabled = locked || (!owned && !canAfford(state, item.craftCost)) || equipped;
   const bonus = armor?.setBonusId && SET_BONUSES[armor.setBonusId];
   const previewSetKey = armor?.setKey ?? WEAPONS[id].series;
-  const modelMeta = hasPortrait(previewSetKey) ? ARMOR_MODEL_META[previewSetKey] : null;
+  const modelMeta = armor && hasPortrait(previewSetKey) ? ARMOR_MODEL_META[previewSetKey] : null;
+  const weaponShowcase = !armor ? WEAPON_SHOWCASE[WEAPONS[id].type] : null;
   const metrics = [ ['参考 DPS', 'estimatedDps'], ['攻击', 'trueRaw'], ['防御', 'defense'],
     ['体力', 'maxHp'], ['弱点会心 %', 'weaknessAffinity'], ['属性值', 'elementValue'] ] as const;
   return <dialog ref={dialog} onCancel={onClose} aria-label="装备试穿" className="fitting-room">
@@ -52,11 +55,15 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
       <button aria-label="取消试穿" className="p-2" onClick={onClose}><X size={18}/></button>
     </div>
     <div className="h-[min(39dvh,330px)] overflow-hidden rounded-lg">
-      <HunterModel loadout={currentLoadout(next)} previewSet={previewSetKey} />
+      <HunterModel loadout={currentLoadout(next)} previewSet={previewSetKey} mode={armor ? 'armor' : 'weapon'} />
     </div>
     {modelMeta && <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-black/40 border border-[#d6a34a]/25 text-[11px] leading-snug">
       <span className="font-bold text-[#f4d189]">荒野外观复刻 · {modelMeta.motif}：</span>
       <span className="text-stone-300">{modelMeta.modelNotes}</span>
+    </div>}
+    {weaponShowcase && <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-black/40 border border-[#d6a34a]/25 text-[11px] leading-snug">
+      <span className="font-bold" style={{ color: weaponShowcase.accent }}>招牌战斗演出：</span>
+      <span className="text-stone-200">{weaponShowcase.signatureTagline}</span>
     </div>}
     {armor && Object.keys(armor.elementRes).length > 0 && <div className="mt-2 grid grid-cols-5 gap-1 text-center text-[10px] tabular-nums">
       {RES_LABELS.map(([k, label]) => {

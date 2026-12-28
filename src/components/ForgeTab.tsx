@@ -84,6 +84,8 @@ export function ForgeTab({
   const [activeSocket, setActiveSocket] = useState<{ armorId: string; slotIndex: number } | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
   const [showBuildGuides, setShowBuildGuides] = useState(false);
+  const [portraitView, setPortraitView] = useState<'auto' | 'weapon' | 'armor'>('auto');
+  const showWeaponPose = portraitView === 'weapon' || (portraitView === 'auto' && subTab === 'weapons');
   const [showLoadoutDrawer, setShowLoadoutDrawer] = useState(false);
   const [loadoutTab, setLoadoutTab] = useState<'saved' | 'meta'>('saved');
   const [draftLoadoutName, setDraftLoadoutName] = useState('');
@@ -262,13 +264,23 @@ export function ForgeTab({
             {renderSlotChip('arms')}
           </div>
 
-          {/* Center: High-Craft Full-Body Armor Render + Separate Equipped Weapon Showcase */}
+          {/* Center: Dynamic Hunter Portrait (Auto-switches to Weapon Pose in Weapon Forge, Armor Model in Armor Forge) */}
           <div className="min-w-0 flex flex-col items-center">
-            <HunterPortrait
-              loadout={currentLoadout(state)}
-              enhanceLevel={enhanceLv}
-              className="w-full aspect-[4/5]"
-            />
+            <div className="relative w-full">
+              <HunterPortrait
+                loadout={currentLoadout(state)}
+                battleWeaponArt={showWeaponPose}
+                enhanceLevel={enhanceLv}
+                className="w-full aspect-[4/5]"
+              />
+              <button
+                type="button"
+                onClick={() => setPortraitView(showWeaponPose ? 'armor' : 'weapon')}
+                className="absolute top-1 left-1 px-1.5 py-[1px] rounded bg-black/75 border border-white/15 text-[8px] font-bold text-[#e7decb] active:scale-95"
+              >
+                {showWeaponPose ? '切防具' : '切武器'}
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {
