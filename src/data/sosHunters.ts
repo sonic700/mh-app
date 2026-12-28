@@ -1,3 +1,4 @@
+import { currentLoadout } from '../engine/hunterAppearance';
 import type { GameState, SosHunterProfile } from '../types/game';
 import { WEAPONS } from './equipment';
 import { computeHunterStats, getDominantHunterVisualSet } from '../engine/stats';
@@ -111,6 +112,7 @@ export function buildMySosCard(state: GameState): SosHunterProfile {
     name: state.hunterName,
     title: `HR${state.hr} 封禁之地猎人`,
     hr: state.hr,
+    loadout: currentLoadout(state),
     setKey: getDominantHunterVisualSet(state.equippedArmor),
     weaponName: `${weapon.name}${enh > 0 ? ` +${enh}` : ''}`,
     weaponType: weapon.type,

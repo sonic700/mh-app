@@ -1,10 +1,21 @@
+import { MOVES, HELM } from '../data/weaponActions';
+import { POTION, TRIP } from '../config/gameplay';
+import { monsterParts } from '../data/monsterParts';
+import { choosePart, currentTactics, decideDefense, intentFor, offlineTactics, shouldBurst, tripThreshold } from './tactics';
+import { freshStamina, recoverStamina } from './stamina';
+import { POTION_PACK_COST, POTION_PACK_QTY } from '../config/economy';
+import {
+  BATTLE_LIMIT_MS, EVENT_EXPIRE_MS, GATHER_DURATION_MS, OFFLINE_CAP_SEC, OFFLINE_THRESHOLD_SEC, RESTING_DURATION_MS,
+  SOS_FLARE_LIMIT, SOS_REGEN_MS, TRACKING_DURATION_MS, WEATHER_DURATION_MS,
+} from '../config/gameplay';
+import { advanceCycle, interruptWeapon, songMultiplier } from './weaponMechanics';
 import { RANDOM_EVENT_TEMPLATES } from '../data/events';
 import { WEAPONS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
-import { MONSTERS } from '../data/monsters';
+import { attackProfile, MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
-import { fireSosFlare } from './actions';
+import { fireSosFlare, potionDelay } from './actions';
 import type {
   ActiveCombatState,
   ActiveRandomEvent,
@@ -18,7 +29,7 @@ import type {
   ZoneId,
 } from '../types/game';
 import {
-  DIFFICULTY_META,
+  DIFFICULTY_META, elementMatch, matchText, targetDps,
   calculateHunterHit,
   calculateMonsterHit,
   computeHunterStats,
@@ -27,14 +38,7 @@ import {
 } from './stats';
 
 const WEATHER_CYCLE: WeatherPhase[] = ['plenty', 'fallow', 'inclemency'];
-const WEATHER_DURATION_MS = 75_000;
-const GATHER_DURATION_MS = 2800;
-const TRACKING_DURATION_MS = 2200;
-const RESTING_DURATION_MS = 4000;
-const EVENT_EXPIRE_MS = 14_000;
 const MAX_LOGS = 70;
-const POTION_PACK_COST = 120;
-const POTION_PACK_QTY = 5;
 
 let uidCounter = 1;
 function makeId(prefix: string): string {
@@ -83,6 +87,7 @@ function createCombatState(
     monsterHp: startHp,
     monsterMaxHp: maxHp,
     enraged: false,
+    ...freshStamina(), tripProgress: 0, trips: 0, downMs: 0,
     partBreakProgress: 0,
     partBroken: false,
     tailSeverProgress: 0,
@@ -98,6 +103,7 @@ function createCombatState(
     frenzyStage: hasGoreSet ? 'infected' : 'none',
     frenzyProgress: 0,
     frenzyTimerMs: 0,
+    potionCooldownMs: 0, actionName: '', actionLockMs: 0, weaponCooldownMs: 0,
     weaponGauge: 0,
     weaponStage: 0,
     weaponSpecialBuffMs: 0,
@@ -105,7 +111,7 @@ function createCombatState(
     stunRemainingMs: 0,
     paralyzeRemainingMs: 0,
     hunterNextAttackMs: 700,
-    monsterNextAttackMs: Math.round(monster.attackIntervalMs * 0.85),
+    monsterNextAttackMs: Math.round(attackProfile(monster, difficulty).attackIntervalMs * 0.85),
     npcNextAttackMs: 1100,
     npcSkillCooldownMs: 4200,
     palicoCooldownMs: 5500,
@@ -115,6 +121,7 @@ function createCombatState(
     cartsUsed: 0,
     maxCarts: 3,
     elapsedMs: 0,
+    limitMs: BATTLE_LIMIT_MS[source][difficulty],
   };
 }
 
@@ -432,6 +439,18 @@ export function stepGameState(
   const deltaMs = Math.min(2000, Math.max(0, rawDeltaMs)) * prevState.gameSpeed;
   if (deltaMs <= 0) return { state: prevState, floatingDamages: [] };
 
+  // 防止加速或掉帧使一次更新跨过多个攻击窗口。
+  if (deltaMs > 300) {
+    const steps = Math.ceil(deltaMs / 300);
+    let state = prevState;
+    const floatingDamages: FloatingDamage[] = [];
+    for (let i = 0; i < steps; i++) {
+      const step = stepGameState(state, deltaMs / steps / prevState.gameSpeed, rng, now);
+      state = step.state;
+      floatingDamages.push(...step.floatingDamages);
+    }
+    return { state, floatingDamages };
+  }
   let state: GameState = { ...prevState, lastSavedAt: now };
   const floatingDamages: FloatingDamage[] = [];
   const stats = computeHunterStats(state);
@@ -441,16 +460,16 @@ export function stepGameState(
 
   if (state.hunterHp > stats.maxHp) state.hunterHp = stats.maxHp;
 
-  // 0. SOS Flare cooldown & passive regeneration (1 flare every 60s, max 5)
+  // 0. SOS flare cooldown and passive regeneration
   state.sosCooldownMs = Math.max(0, (state.sosCooldownMs ?? 0) - deltaMs);
-  if ((state.sosFlares ?? 0) < 5) {
-    state.sosFlareRegenMs = (state.sosFlareRegenMs ?? 60_000) - deltaMs;
+  if ((state.sosFlares ?? 0) < SOS_FLARE_LIMIT) {
+    state.sosFlareRegenMs = (state.sosFlareRegenMs ?? SOS_REGEN_MS) - deltaMs;
     if (state.sosFlareRegenMs <= 0) {
-      state.sosFlares = Math.min(5, (state.sosFlares ?? 0) + 1);
-      state.sosFlareRegenMs = 60_000;
+      state.sosFlares = Math.min(SOS_FLARE_LIMIT, (state.sosFlares ?? 0) + 1);
+      state.sosFlareRegenMs = SOS_REGEN_MS;
     }
   } else {
-    state.sosFlareRegenMs = 60_000;
+    state.sosFlareRegenMs = SOS_REGEN_MS;
   }
 
   // 1. Dynamic Wilds Weather rotation
@@ -484,6 +503,34 @@ export function stepGameState(
     }
   }
 
+  // 休整也消耗同一场战斗的时间。到点优先结算，不允许本帧再攻击或发奖。
+  if (state.combat && (state.phase === 'combat' || state.phase === 'resting')) {
+    const c = state.combat;
+    const before = c.limitMs - c.elapsedMs;
+    const remaining = before - deltaMs;
+    const name = MONSTERS[c.monsterId].name;
+    const hunt = c.source === 'targeted';
+    if (remaining <= .000001) {
+      state.logs = pushLog(state.logs, hunt ? 'danger' : 'system', hunt
+        ? '【讨伐超时】' + name + ' 未被击败，任务失败，重新寻迹。'
+        : '【怪物离场】' + name + ' 离开了原野，未获得讨伐奖励。', now);
+      state.combat = null;
+      if (state.phase !== 'resting') {
+        state.phase = state.mode === 'hunt' ? 'tracking' : 'gathering';
+        state.phaseProgressMs = 0;
+        state.phaseDurationMs = state.mode === 'hunt' ? TRACKING_DURATION_MS : GATHER_DURATION_MS;
+        return { state, floatingDamages };
+      }
+    } else {
+      for (const seconds of hunt ? [30, 10] : [10]) {
+        if (before > seconds * 1000 && remaining <= seconds * 1000) {
+          state.logs = pushLog(state.logs, 'danger', name + (hunt ? ' · 讨伐剩余 ' : ' · 即将离场，剩余 ') + seconds + ' 秒！', now);
+        }
+      }
+      if (state.phase === 'resting') state.combat = { ...c, elapsedMs: c.elapsedMs + deltaMs };
+    }
+  }
+
   // 3. Resting phase (after carting 1/3 or 2/3, resume same monster; after 3/3 quest fail, fresh loop!)
   if (state.phase === 'resting') {
     state.phaseProgressMs += deltaMs;
@@ -497,6 +544,9 @@ export function stepGameState(
         state.phase = 'combat';
         state.combat = {
           ...state.combat,
+          ...freshStamina(),
+          potionCooldownMs: 0, actionLockMs: 0, weaponCooldownMs: 0,
+          weaponStage: 0, weaponGauge: 0, weaponSpecialBuffMs: 0,
           hunterRedHp: 0,
           bigAttackChargeMs: 0,
           monsterNextAttackMs: 1400,
@@ -613,7 +663,7 @@ export function stepGameState(
       state.logs = pushLog(
         state.logs,
         'combat',
-        `🎯 锁定【${DIFFICULTY_META[state.difficulty].shortLabel}·${target.name}】（斩${target.hitzones.slash}/打${target.hitzones.blunt}/弹${target.hitzones.ammo}），讨伐开始！`,
+        `🎯 锁定【${DIFFICULTY_META[state.difficulty].shortLabel}·${target.name}】（斩${target.hitzones.slash}/打${target.hitzones.blunt}/弹${target.hitzones.ammo}），${matchText(target, stats.element)}，讨伐开始！`,
         now
       );
     }
@@ -628,10 +678,18 @@ export function stepGameState(
     const wInfo = zone.weatherInfo[weather];
     const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
     const diff = DIFFICULTY_META[state.combat.difficulty];
+    const factor = elementMatch(monster, stats.element).multiplier;
+    const immune = factor === 0;
+    if (immune && !state.combat.elapsedMs) {
+      state.logs = pushLog(state.logs, 'danger', monster.name + ' · ' + matchText(monster, stats.element) + '，请更换武器。', now);
+    }
 
     let combat: ActiveCombatState = {
       ...state.combat,
       elapsedMs: state.combat.elapsedMs + deltaMs,
+      potionCooldownMs: Math.max(0, state.combat.potionCooldownMs - deltaMs),
+      weaponCooldownMs: Math.max(0, state.combat.weaponCooldownMs - deltaMs),
+      actionLockMs: Math.max(0, state.combat.actionLockMs - deltaMs),
       stunRemainingMs: Math.max(0, state.combat.stunRemainingMs - deltaMs),
       paralyzeRemainingMs: Math.max(0, state.combat.paralyzeRemainingMs - deltaMs),
       kaiBuffRemainingMs: Math.max(0, state.combat.kaiBuffRemainingMs - deltaMs),
@@ -647,6 +705,27 @@ export function stepGameState(
       npcSkillCooldownMs: state.combat.npcSkillCooldownMs - deltaMs,
       palicoCooldownMs: state.combat.palicoCooldownMs - deltaMs,
     };
+
+    const tactics = currentTactics(state, weapon.type);
+    combat.downMs = Math.max(0, combat.downMs - deltaMs);
+    const demon = weapon.type === 'dual_blades' && combat.weaponStage > 0;
+    recoverStamina(combat, deltaMs, demon);
+    if (demon && (combat.exhausted || combat.stamina <= tactics.plan.reserve)) {
+      combat.weaponCooldownMs = 4000;
+      combat.weaponStage = combat.weaponGauge = combat.weaponSpecialBuffMs = 0;
+    }
+    const intent = intentFor(tactics, monster, combat, state.hunterHp / stats.maxHp);
+    const mightMs = stats.activeSetBonuses.some(s => s.id === 'doshaguma_might' && s.pieces >= 4) ? 25_000 : 20_000;
+    const poison = stats.activeSetBonuses.find(s => s.id === 'rompopolo');
+    if (poison && combat.venomMs) {
+      const tick = Math.min(deltaMs, combat.venomMs);
+      combat.monsterHp = Math.max(0, combat.monsterHp - factor * stats.trueRaw * (poison.pieces >= 4 ? .08 : .04) * tick / 1000);
+      combat.venomMs -= tick;
+    }
+    if (hasGore !== (combat.frenzyStage !== 'none')) {
+      combat.frenzyStage = hasGore ? 'infected' : 'none';
+      combat.frenzyTimerMs = combat.frenzyProgress = 0;
+    }
 
     // HBG Ignition Mode (龙热机关龙弹) expiry
     if (weapon.type === 'heavy_bowgun' && combat.weaponStage === 1 && combat.weaponSpecialBuffMs <= 0) {
@@ -685,140 +764,26 @@ export function stepGameState(
       combat.hunterRedHp = Math.min(25, combat.hunterRedHp + envDmg);
     }
 
-    // A) Hunter Attack (with ALL 6 Weapon-Specific Core Mechanics!)
-    if (combat.hunterNextAttackMs <= 0 && combat.monsterHp > 0) {
-      let nextInterval = stats.attackIntervalMs;
-      let weaponMotionMult = 1;
-      let weaponElemMult = 1;
-      let extraTag: string | undefined;
-      let bonusKoMult = 1;
-      let bonusPartMult = 1;
-      let isSignatureHeavy = false;
-
-      if (weapon.type === 'greatsword') {
-        if (combat.weaponStage >= 2) {
-          weaponMotionMult = 2.25;
-          bonusPartMult = 1.6;
-          extraTag = '真蓄力斩!';
-          isSignatureHeavy = true;
-          combat.weaponStage = 0;
-          combat.weaponGauge = 0;
-        } else {
-          combat.weaponStage += 1;
-          combat.weaponGauge = combat.weaponStage * 50;
-        }
-      } else if (weapon.type === 'longsword') {
-        const spiritMults = [1.0, 1.05, 1.1, 1.2];
-        weaponMotionMult = spiritMults[Math.min(3, combat.weaponStage)] ?? 1;
-        if (combat.weaponStage >= 3) {
-          nextInterval = Math.round(nextInterval * 0.85);
-          extraTag = '红刃连斩';
-        }
-        if (combat.weaponStage < 3) {
-          combat.weaponGauge += 30;
-          if (combat.weaponGauge >= 100) {
-            combat.weaponGauge = 0;
-            combat.weaponStage += 1;
-            const stageNames = ['无', '白刃', '黄刃', '红刃'];
-            state.logs = pushLog(
-              state.logs,
-              'crit',
-              `⚔ 太刀气刃斩升阶 →【${stageNames[combat.weaponStage]}】！${
-                combat.weaponStage === 3 ? '（红刃伤+20%、攻速+15%！）' : ''
-              }`,
-              now
-            );
-          }
-        } else {
-          combat.weaponGauge = 100;
-        }
-      } else if (weapon.type === 'dual_blades') {
-        if (combat.weaponStage === 0) {
-          combat.weaponGauge = Math.min(100, combat.weaponGauge + 26);
-          if (combat.weaponGauge >= 100) {
-            combat.weaponStage = 1;
-            state.logs = pushLog(state.logs, 'crit', '⚡ 双剑进入【鬼人化】！攻速+20%、属性伤害×1.25！', now);
-          }
-        } else {
-          nextInterval = Math.round(nextInterval * 0.8);
-          weaponElemMult = 1.25;
-          if (combat.weaponSpecialBuffMs > 0) {
-            weaponMotionMult = 1.2;
-            extraTag = '蓝鬼人';
-          }
-        }
-      } else if (weapon.type === 'hammer') {
-        if (combat.weaponStage >= 2) {
-          weaponMotionMult = 1.95;
-          bonusKoMult = 2.1;
-          bonusPartMult = 1.65;
-          extraTag = '浑身蓄力!';
-          isSignatureHeavy = true;
-          combat.weaponStage = 0;
-          combat.weaponGauge = 0;
-        } else {
-          combat.weaponStage += 1;
-          combat.weaponGauge = combat.weaponStage * 50;
-        }
-      } else if (weapon.type === 'heavy_bowgun') {
-        if (combat.weaponStage === 1) {
-          nextInterval = Math.max(360, Math.round(nextInterval / 1.8));
-          weaponMotionMult = 0.72;
-          extraTag = '机关龙弹';
-        } else {
-          combat.weaponGauge = Math.min(100, combat.weaponGauge + 18);
-          if (combat.weaponGauge >= 100) {
-            combat.weaponStage = 1;
-            combat.weaponSpecialBuffMs = 6000;
-            state.logs = pushLog(
-              state.logs,
-              'crit',
-              '🔥 重弩龙热槽满载！开启【龙热模式·机关龙弹】6s超高频扫射！',
-              now
-            );
-          }
-        }
-      } else if (weapon.type === 'insect_glaive') {
-        // 操虫棍：猎虫采灯 0(无) -> 1(红灯攻+15%) -> 2(红白速+12%) -> 3(三灯齐全 攻+20%/速+15%/减伤15%)
-        if (combat.weaponStage < 3) {
-          if (combat.weaponStage >= 1) weaponMotionMult = 1.15;
-          if (combat.weaponStage >= 2) nextInterval = Math.round(nextInterval * 0.88);
-          combat.weaponGauge += 45;
-          if (combat.weaponGauge >= 100) {
-            combat.weaponGauge = 0;
-            combat.weaponStage += 1;
-            const extractNames = ['无', '🔴红灯(攻+15%)', '⚪红白灯(速+12%)', '🟠三灯齐亮(攻+20%/速+15%/减伤15%)'];
-            state.logs = pushLog(
-              state.logs,
-              'crit',
-              `🪲 猎虫采灯成功 →【${extractNames[combat.weaponStage]}】！`,
-              now
-            );
-          }
-        } else {
-          // 三灯齐全！每充能满100%自动释放招牌【飞天螺旋斩 Rising Spiral Slash】!
-          nextInterval = Math.round(nextInterval * 0.85);
-          combat.weaponGauge += 35;
-          if (combat.weaponGauge >= 100) {
-            combat.weaponGauge = 0;
-            weaponMotionMult = 2.4;
-            bonusPartMult = 1.75;
-            extraTag = '飞天螺旋斩!';
-            isSignatureHeavy = true;
-            state.logs = pushLog(
-              state.logs,
-              'crit',
-              `🌪 操虫棍三灯大招【飞天螺旋斩】！凌空螺旋贯通【${monster.name}】并大幅积蓄断尾/伤口！`,
-              now
-            );
-          } else {
-            weaponMotionMult = 1.2;
-            extraTag = '三灯连舞';
-          }
-        }
-      }
-
-      combat.hunterNextAttackMs = nextInterval;
+    // A) Hunter attack
+    const pauseForPotion = !combat.potionCooldownMs && intent.heal &&
+      (state.potions > 0 || (state.autoBuyPotions && state.zenny >= POTION_PACK_COST));
+    const attackReady = !pauseForPotion && !combat.actionLockMs && combat.hunterNextAttackMs <= 0 && combat.monsterHp > 0;
+    if (attackReady && immune) {
+      combat.hunterNextAttackMs += stats.attackIntervalMs;
+      floatingDamages.push({ id: makeId('immune'), value: '免疫', xPct: 62, createdAt: now });
+    } else if (attackReady) {
+      const lock = MOVES[weapon.type].lock + (weapon.type === 'longsword' && tactics.plan.follow ? HELM.followLock : 0);
+      const allowed = shouldBurst(tactics, monster, combat, intent, lock);
+      const cycle = advanceCycle(weapon.type, combat, tactics.plan, allowed);
+      const { motion: weaponMotionMult, element: weaponElemMult, tag: extraTag, shell,
+        part: bonusPartMult, ko: bonusKoMult, special: isSignatureHeavy } = cycle;
+      let nextInterval = Math.round(stats.attackIntervalMs * cycle.delay);
+      if (poison) combat.venomMs = 4000;
+      const target = choosePart(tactics, monster, weapon, combat, intent, rng);
+      combat.lastTarget = target;
+      const zone = target === 'weak' ? 1 : monsterParts(monster).zones[target];
+      nextInterval = Math.round(nextInterval * (1 - (intent.greed - 50) * .002) * (combat.exhausted ? 1.2 : 1));
+      combat.hunterNextAttackMs = Math.max(combat.actionLockMs, combat.hunterNextAttackMs + nextInterval);
       combat.hitComboCount += 1;
 
       // 连击 (Burst) activates on combo >= 3 and refreshes 6s
@@ -849,18 +814,34 @@ export function stepGameState(
         stats,
         monster,
         combat,
-        { weaponMotionMult, weaponElemMult, extraTag },
+        { weaponMotionMult, weaponElemMult, extraTag, shell, intervalMs: nextInterval, zone },
         rng
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
+      if (isSignatureHeavy || extraTag?.startsWith('气刃大回旋')) {
+        state.logs = pushLog(state.logs, 'crit', weapon.name + ' · ' + extraTag + '，造成 ' + hit.damage + ' 伤害', now);
+      }
 
+      if (target === 'legs' && !combat.downMs && !combat.stunRemainingMs && combat.monsterHp > 0) {
+        combat.tripProgress += Math.min(2200, nextInterval) * Math.sqrt(weaponMotionMult);
+        if (combat.tripProgress >= tripThreshold(monster, combat.trips, diff.hpMult)) {
+          combat.tripProgress = 0;
+          combat.trips++;
+          combat.downMs = TRIP.durationMs;
+          combat.bigAttackChargeMs = 0;
+          combat.monsterNextAttackMs = Math.max(combat.monsterNextAttackMs, 900);
+          state.logs = pushLog(state.logs, 'crit', monster.name + '失衡倒地 4 秒！' +
+            (tactics.rules.some(r => r.id === 'down' && r.enabled) ? ' 转攻' + monster.weakPartName : ''), now);
+        }
+      }
+      // 溅射可磨损外壳，但只有斩击尾部才能主动断尾。
       // Build Part Break
       combat.partBreakProgress +=
-        weapon.partBreakPower * stats.partBreakMult * bonusPartMult * (hit.isCrit ? 1.15 : 1);
+        weapon.partBreakPower * (target === 'break' ? 1.45 : .7) * stats.partBreakMult * bonusPartMult * (hit.isCrit ? 1.15 : 1);
 
       // Build Tail Sever (SLASH weapons ONLY!)
-      if (monster.canSeverTail && !combat.tailSevered && weapon.tailSeverPower > 0) {
-        combat.tailSeverProgress += weapon.tailSeverPower * stats.partBreakMult * bonusPartMult;
+      if (target === 'tail' && monster.canSeverTail && !combat.tailSevered && weapon.tailSeverPower > 0) {
+        combat.tailSeverProgress += weapon.tailSeverPower * 3.1 * stats.partBreakMult * bonusPartMult;
       }
 
       // Build KO Stun (BLUNT / Shield weapons!)
@@ -868,13 +849,13 @@ export function stepGameState(
         const doshaKoMult = stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might' && s.pieces >= 4)
           ? 1.25
           : 1;
-        combat.koProgress += weapon.koPower * bonusKoMult * doshaKoMult;
+        combat.koProgress += weapon.koPower * (target === 'head' ? 1.55 : .45) * bonusKoMult * doshaKoMult;
         if (combat.koProgress >= monster.koThreshold * diff.hpMult * 0.72) {
           combat.koProgress = 0;
           combat.stunRemainingMs = 3500;
           combat.bigAttackChargeMs = 0; // interrupt tempered ultimate!
           if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
-            combat.doshagumaMightRemainingMs = 22_000;
+            combat.doshagumaMightRemainingMs = mightMs;
           }
           state.logs = pushLog(
             state.logs,
@@ -891,10 +872,10 @@ export function stepGameState(
       if (flayerLv > 0 && rng() < 0.34) {
         const flayerMult = [1, 1.05, 1.1, 1.15, 1.22, 1.3][flayerLv] ?? 1.05;
         woundAdd *= flayerMult;
-        combat.flayerProgress += 34;
+        combat.flayerProgress += 34 * nextInterval / 1300;
         if (combat.flayerProgress >= 100 && combat.monsterHp > 0) {
-          combat.flayerProgress = 0;
-          const fixedPop = [0, 140, 175, 210, 245, 280][flayerLv] ?? 140;
+          combat.flayerProgress -= 100;
+          const fixedPop = Math.round(([0, 140, 175, 210, 245, 280][flayerLv] ?? 140) * factor);
           combat.monsterHp = Math.max(0, combat.monsterHp - fixedPop);
           floatingDamages.push({
             id: makeId('flay'),
@@ -915,9 +896,11 @@ export function stepGameState(
       }
       combat.woundProgress += woundAdd;
 
-      // 锁刃龙之饥饿 (加速再生) — Heal every 5 hits!
+      // 锁刃龙之饥饿 (加速再生) — Accumulate attack time.
       const arkSet = stats.activeSetBonuses.find((s) => s.id === 'arkveld_hunger');
-      if (arkSet && combat.hitComboCount % 5 === 0) {
+      combat.regenMs = arkSet ? (combat.regenMs ?? 0) + nextInterval : 0;
+      if (arkSet && combat.regenMs >= 6000) {
+        combat.regenMs -= 6000;
         const regenPct = arkSet.pieces >= 4 ? 0.13 : 0.06;
         const healAmt = Math.round(stats.maxHp * regenPct);
         state.hunterHp = Math.min(stats.maxHp, state.hunterHp + healAmt);
@@ -1049,12 +1032,12 @@ export function stepGameState(
     }
 
     // B) Fixed-State Support NPC Attack & Active Signature Skill
-    if (combat.npcNextAttackMs <= 0 && combat.monsterHp > 0) {
-      combat.npcNextAttackMs = npc.attackIntervalMs;
+    if (combat.npcNextAttackMs <= 0 && combat.monsterHp > 0 && !immune) {
+      combat.npcNextAttackMs = Math.max(-deltaMs, combat.npcNextAttackMs) + npc.attackIntervalMs;
       const npcHz = (monster.hitzones[npc.damageType] ?? 60) / 60;
       const npcPower =
         (npc.baseAttack + state.hr * 5.2 + (npcLv - 1) * 5.5) *
-        npcHz *
+        npcHz * songMultiplier(weapon.type, combat) *
         (combat.kaiBuffRemainingMs > 0 ? 1.15 : 1) *
         (combat.minaBuffRemainingMs > 0 ? 1.12 : 1);
       const npcDmg = Math.max(8, Math.round(npcPower * (0.9 + rng() * 0.2)));
@@ -1076,7 +1059,7 @@ export function stepGameState(
 
     if (combat.npcSkillCooldownMs <= 0 && combat.monsterHp > 0) {
       combat.npcSkillCooldownMs = npc.skillCooldownMs;
-      const skillDmg = Math.round(
+      const skillDmg = immune ? 0 : Math.round(
         (npc.baseAttack * 2.4 + state.hr * 8.5 + (npcLv - 1) * 9) * (0.95 + rng() * 0.12)
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - skillDmg);
@@ -1094,12 +1077,12 @@ export function stepGameState(
       const quote = npc.battleQuotes[Math.floor(rng() * npc.battleQuotes.length)];
       const effects: string[] = [`造成 ${skillDmg} 伤害`];
 
-      if (npc.stunDurationMs) {
+      if (!immune && npc.stunDurationMs) {
         combat.stunRemainingMs = Math.max(combat.stunRemainingMs, npc.stunDurationMs);
         combat.bigAttackChargeMs = 0;
         effects.push(`砸晕 ${(npc.stunDurationMs / 1000).toFixed(1)}s`);
       }
-      if (npc.paralyzeDurationMs) {
+      if (!immune && npc.paralyzeDurationMs) {
         combat.paralyzeRemainingMs = Math.max(combat.paralyzeRemainingMs, npc.paralyzeDurationMs);
         combat.minaBuffRemainingMs = 8000;
         effects.push('麻痹 + 鬼人粉尘');
@@ -1143,7 +1126,7 @@ export function stepGameState(
           xPct: 34,
           createdAt: now,
         });
-      } else {
+      } else if (!immune) {
         const plunderDmg = Math.round(14 + state.palicoLevel * 3.5);
         combat.monsterHp = Math.max(0, combat.monsterHp - plunderDmg);
         const stolen = monster.drops[0];
@@ -1161,7 +1144,7 @@ export function stepGameState(
 
     // Auto-SOS Flare on danger (Tempered / already carted / critical HP < 35%)!
     if (
-      state.autoSosOnDanger &&
+      !immune && state.autoSosOnDanger &&
       !combat.sosAlly &&
       state.sosFlares > 0 &&
       state.sosCooldownMs <= 0 &&
@@ -1190,7 +1173,7 @@ export function stepGameState(
         );
         combat.sosAlly = null;
       } else {
-        if (ally.nextAttackMs <= 0) {
+        if (!immune && ally.nextAttackMs <= 0) {
           ally.nextAttackMs = ally.attackIntervalMs;
           const allyHz = (monster.hitzones[ally.damageType] ?? 62) / 60;
           // Scales cleanly with player DPS & difficulty so the Chad always feels heroic!
@@ -1200,7 +1183,7 @@ export function stepGameState(
           );
           const chadDmg = Math.max(
             24,
-            Math.round(chadBase * ally.powerMult * allyHz * (0.92 + rng() * 0.22))
+            Math.round(chadBase * songMultiplier(weapon.type, combat) * ally.powerMult * allyHz * (0.92 + rng() * 0.22))
           );
           combat.monsterHp = Math.max(0, combat.monsterHp - chadDmg);
           combat.partBreakProgress += chadDmg * 0.45;
@@ -1239,17 +1222,18 @@ export function stepGameState(
     // D) Monster Attack (with Tempered Charged Ultimate & Real Cart Risk!)
     if (
       combat.monsterHp > 0 &&
-      combat.stunRemainingMs <= 0 &&
+      combat.stunRemainingMs <= 0 && combat.downMs <= 0 &&
       combat.paralyzeRemainingMs <= 0
     ) {
       const speedMult = combat.enraged ? 1.18 : 1.0;
+      const interval = attackProfile(monster, combat.difficulty).attackIntervalMs;
 
       // Tempered ultimate charging countdown
       if (combat.bigAttackChargeMs > 0) {
         combat.bigAttackChargeMs -= deltaMs;
         if (combat.bigAttackChargeMs <= 0) {
           combat.bigAttackChargeMs = 0;
-          combat.monsterNextAttackMs = Math.round(monster.attackIntervalMs / speedMult);
+          combat.monsterNextAttackMs = Math.round(interval / speedMult);
           const incoming = calculateMonsterHit(
             stats,
             monster,
@@ -1263,29 +1247,44 @@ export function stepGameState(
             },
             rng
           );
-          state.hunterHp = Math.max(0, state.hunterHp - incoming.damage);
-          combat.hunterRedHp = Math.min(stats.maxHp * 0.55, combat.hunterRedHp + incoming.damage * 0.55);
-          if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
-          if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
-            combat.doshagumaMightRemainingMs = 20_000;
+          const defense = decideDefense(tactics, weapon.type, combat, intent, true, rng(), false);
+          if (defense === 'hit') interruptWeapon(weapon.type, combat);
+          if (defense === 'roll') {
+            combat.hunterNextAttackMs += 750;
+            combat.lastDefense = '翻滚避开大招';
+            floatingDamages.push({ id: makeId('dodge'), defense: 'roll', value: '回避', xPct: 32, createdAt: now });
+            state.logs = pushLog(state.logs, 'combat', combat.lastDefense, now);
+          } else {
+            if (defense === 'guard') {
+              incoming.damage = Math.max(3, Math.round(incoming.damage * .4));
+              combat.hunterNextAttackMs += 400;
+            }
+            combat.lastDefense = defense === 'guard' ? '重格挡' : '承受大招';
+            state.hunterHp = Math.max(0, state.hunterHp - incoming.damage);
+            combat.hunterRedHp = Math.min(stats.maxHp * 0.55, combat.hunterRedHp + incoming.damage * 0.55);
+            if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
+            if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
+              combat.doshagumaMightRemainingMs = mightMs;
+            }
+            floatingDamages.push({
+              id: makeId('ult'),
+              value: `-${incoming.damage}`,
+              isIncoming: true,
+              isBigAttack: true,
+              defense: defense === 'guard' ? 'guard' : undefined,
+              label: defense === 'guard' ? '重格挡' : incoming.blessed ? '大招·精灵加护!' : '历战必杀!',
+              xPct: 32,
+              createdAt: now,
+            });
+            state.logs = pushLog(
+              state.logs,
+              'danger',
+              `⚡ 【历战大招】${monster.name} 释放毁灭重击，造成 ${incoming.damage} 伤害！${
+                (stats.skills.counterstrike ?? 0) > 0 ? '（触发【逆袭】+攻击！）' : ''
+              }`,
+              now
+            );
           }
-          floatingDamages.push({
-            id: makeId('ult'),
-            value: `-${incoming.damage}`,
-            isIncoming: true,
-            isBigAttack: true,
-            label: incoming.blessed ? '大招·精灵加护!' : '历战必杀!',
-            xPct: 32,
-            createdAt: now,
-          });
-          state.logs = pushLog(
-            state.logs,
-            'danger',
-            `⚡ 【历战大招】${monster.name} 释放毁灭重击，造成 ${incoming.damage} 伤害！${
-              (stats.skills.counterstrike ?? 0) > 0 ? '（触发【逆袭】+攻击！）' : ''
-            }`,
-            now
-          );
         }
       } else if (combat.monsterNextAttackMs <= 0) {
         // On Tempered difficulty, 26% chance to begin charging lethal ultimate!
@@ -1299,7 +1298,7 @@ export function stepGameState(
             now
           );
         } else {
-          combat.monsterNextAttackMs = Math.round(monster.attackIntervalMs / speedMult);
+          combat.monsterNextAttackMs = Math.round(interval / speedMult);
           const incoming = calculateMonsterHit(
             stats,
             monster,
@@ -1315,11 +1314,21 @@ export function stepGameState(
           );
 
           // Weapon-specific reactive defensive & counter mechanics!
-          const reactRoll = rng();
-          if (weapon.type === 'longsword' && reactRoll < 0.26) {
+          const wind = stats.activeSetBonuses.some(s => s.id === 'hirabami' && s.pieces >= 4);
+          const defense = decideDefense(tactics, weapon.type, combat, intent, false, rng(), wind);
+          if (defense === 'hit') interruptWeapon(weapon.type, combat);
+          const native = defense === 'native';
+          const slide = native && (weapon.type === 'bow' || weapon.type === 'light_bowgun');
+          combat.lastDefense = native ? '武器反应' : '硬抗';
+          if (defense === 'roll' || slide) {
+            combat.lastDefense = slide ? '滑步' : '翻滚';
+            combat.hunterNextAttackMs += slide ? 250 : 620;
+            floatingDamages.push({ id: makeId('evade'), defense: 'roll', value: '回避', label: combat.lastDefense, xPct: 32, createdAt: now });
+            state.logs = pushLog(state.logs, 'combat', combat.lastDefense + '避开攻击，耐力 ' + Math.floor(combat.stamina), now);
+          } else if (weapon.type === 'longsword' && native) {
             // 居合/见切无伤弹反 + 直升刃色!
             combat.weaponStage = Math.min(3, combat.weaponStage + 1);
-            combat.weaponGauge = combat.weaponStage === 3 ? 100 : 0;
+            combat.weaponGauge = 0;
             const counterHit = calculateHunterHit(
               stats,
               monster,
@@ -1342,7 +1351,7 @@ export function stepGameState(
               `⚡ 太刀【居合见切】完美弹反！无伤闪避并反斩 ${counterHit.damage} 伤害，刃色跃升！`,
               now
             );
-          } else if (weapon.type === 'dual_blades' && reactRoll < 0.32) {
+          } else if (weapon.type === 'dual_blades' && native) {
             // 双剑精准回避·蓝鬼人身法!
             combat.weaponStage = 1;
             combat.weaponGauge = 100;
@@ -1369,7 +1378,7 @@ export function stepGameState(
               `💠 双剑【精准回避·蓝鬼人】触发！无伤身法+10s增伤20%，反手追击 ${counterHit.damage}！`,
               now
             );
-          } else if (weapon.type === 'sns' && reactRoll < 0.38) {
+          } else if (weapon.type === 'sns' && native) {
             // 单手剑精准防御反击!
             const reduced = Math.max(2, Math.round(incoming.damage * 0.35));
             state.hunterHp = Math.max(0, state.hunterHp - reduced);
@@ -1381,12 +1390,12 @@ export function stepGameState(
               rng
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
-            combat.koProgress += 22;
+            if (!immune) combat.koProgress += 22;
             floatingDamages.push({
               id: makeId('pg'),
               value: `-${reduced}`,
               isIncoming: true,
-              label: '精准防御',
+              defense: 'guard', label: '精准防御',
               xPct: 32,
               createdAt: now,
             });
@@ -1398,14 +1407,14 @@ export function stepGameState(
               xPct: 64,
               createdAt: now,
             });
-          } else if (weapon.type === 'greatsword' && reactRoll < 0.28) {
+          } else if (weapon.type === 'greatsword' && native) {
             // 大剑相杀斩 (减伤55% + 触发逆袭/红血碰瓷 + 强力相杀追击!)
             const reduced = Math.max(3, Math.round(incoming.damage * 0.45));
             state.hunterHp = Math.max(0, state.hunterHp - reduced);
             combat.hunterRedHp = Math.min(stats.maxHp * 0.5, combat.hunterRedHp + reduced * 0.65);
             if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
             if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
-              combat.doshagumaMightRemainingMs = 20_000;
+              combat.doshagumaMightRemainingMs = mightMs;
             }
             const offsetHit = calculateHunterHit(
               stats,
@@ -1429,7 +1438,7 @@ export function stepGameState(
               `⚔ 大剑【相杀斩】硬撼成功！减伤55%并触发逆袭/红血，反击 ${offsetHit.damage} 伤害！`,
               now
             );
-          } else if (weapon.type === 'insect_glaive' && reactRoll < 0.24) {
+          } else if (weapon.type === 'insect_glaive' && native) {
             // 操虫棍撑杆跃空闪避地面攻击 + 空中下戳追击!
             const aerialHit = calculateHunterHit(
               stats,
@@ -1440,6 +1449,7 @@ export function stepGameState(
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - aerialHit.damage);
             combat.weaponStage = Math.min(3, combat.weaponStage + 1);
+            combat.weaponGauge = 0;
             floatingDamages.push({
               id: makeId('igv'),
               value: aerialHit.damage,
@@ -1456,11 +1466,18 @@ export function stepGameState(
             );
           } else {
             // Standard hit (with HBG 30% Auto-Guard Shield & Insect Glaive Orange Extract 15% DR!)
-            const hbgBlocked = weapon.type === 'heavy_bowgun' && reactRoll < 0.3;
+            const guard = weapon.type === 'lance' && native;
+            if (guard) combat.weaponSpecialBuffMs = 3500;
+            const redShield = weapon.type === 'charge_blade' && native && combat.weaponSpecialBuffMs > 0;
+            const autoGuard = (weapon.type === 'charge_blade' || weapon.type === 'heavy_bowgun' || weapon.type === 'gunlance') && native;
+            if (guard || autoGuard) {
+              combat.lastDefense = guard ? '精准防御' : '格挡';
+              combat.hunterNextAttackMs += guard ? 100 : 300;
+            }
             const igOrangeDr = weapon.type === 'insect_glaive' && combat.weaponStage >= 3 ? 0.85 : 1;
             const finalDmg = Math.max(
               3,
-              Math.round(incoming.damage * (hbgBlocked ? 0.6 : 1) * igOrangeDr)
+              Math.round(incoming.damage * (guard ? .25 : redShield ? .35 : autoGuard ? .6 : 1) * igOrangeDr)
             );
             state.hunterHp = Math.max(0, state.hunterHp - finalDmg);
             combat.hunterRedHp = Math.min(stats.maxHp * 0.5, combat.hunterRedHp + finalDmg * 0.5);
@@ -1468,14 +1485,15 @@ export function stepGameState(
               combat.counterstrikeRemainingMs = 35_000;
             }
             if (stats.activeSetBonuses.some((s) => s.id === 'doshaguma_might')) {
-              combat.doshagumaMightRemainingMs = 20_000;
+              combat.doshagumaMightRemainingMs = mightMs;
             }
 
             floatingDamages.push({
               id: makeId('inc'),
               value: `-${finalDmg}`,
               isIncoming: true,
-              label: hbgBlocked ? '自动护盾' : incoming.blessed ? '精灵加护!' : undefined,
+              defense: guard || autoGuard ? 'guard' : undefined,
+              label: guard ? '精准防御' : redShield ? '红盾' : autoGuard ? '自动护盾' : incoming.blessed ? '精灵加护!' : undefined,
               xPct: 32,
               createdAt: now,
             });
@@ -1483,8 +1501,10 @@ export function stepGameState(
         }
       }
 
+    }
+    if (combat.monsterHp > 0) {
       // Auto-potion check (Note: for 碰瓷红血流, drinking heals green HP, slightly preserving strategy by user threshold!)
-      if (state.hunterHp > 0 && state.hunterHp <= stats.maxHp * state.autoPotionThreshold) {
+      if (!combat.potionCooldownMs && state.hunterHp > 0 && (pauseForPotion || state.hunterHp <= stats.maxHp * state.autoPotionThreshold)) {
         if (state.potions <= 0 && state.autoBuyPotions && state.zenny >= POTION_PACK_COST) {
           state.zenny -= POTION_PACK_COST;
           state.potions += POTION_PACK_QTY;
@@ -1497,7 +1517,8 @@ export function stepGameState(
         }
         if (state.potions > 0) {
           state.potions -= 1;
-          const heal = Math.round(stats.maxHp * 0.46);
+          potionDelay(combat);
+          const heal = Math.round(stats.maxHp * POTION.heal);
           state.hunterHp = Math.min(stats.maxHp, state.hunterHp + heal);
           combat.hunterRedHp = Math.max(0, combat.hunterRedHp - heal * 0.5);
           floatingDamages.push({
@@ -1642,13 +1663,69 @@ export function computeOfflineProgress(
   rawElapsedSec: number,
   rng: () => number = Math.random
 ): { report: OfflineReport; nextState: GameState } | null {
-  if (rawElapsedSec < 30) return null;
-  const elapsedSec = Math.min(12 * 3600, Math.floor(rawElapsedSec));
+  if (!Number.isFinite(rawElapsedSec) || rawElapsedSec < OFFLINE_THRESHOLD_SEC) return null;
+  const elapsedSec = Math.min(OFFLINE_CAP_SEC, Math.floor(rawElapsedSec));
+  const initial = state;
+  let secondsLeft = elapsedSec * state.gameSpeed;
+  let timeouts = 0, escapes = 0;
+  // 只逐步结算进入后台时正在进行的战斗，最多一场。其余循环采用批量估算。
+  while (secondsLeft > 0 && state.combat && (state.phase === 'combat' || state.phase === 'resting')) {
+    const active = state.combat;
+    const stepMs = Math.min(250, secondsLeft * 1000);
+    const result = stepGameState(state, stepMs / state.gameSpeed, rng, state.lastSavedAt + stepMs / state.gameSpeed);
+    state = result.state;
+    secondsLeft = Math.max(0, secondsLeft - stepMs / 1000);
+    if (!state.combat && active.elapsedMs + stepMs >= active.limitMs - .000001) {
+      if (active.source === 'targeted') timeouts++;
+      else escapes++;
+    }
+  }
+  if (state.phase === 'resting' && !state.combat && secondsLeft > 0) {
+    const rest = Math.min(secondsLeft * 1000, state.phaseDurationMs - state.phaseProgressMs);
+    for (let ms = rest; ms > 0; ms -= 1000) {
+      state = stepGameState(state, Math.min(ms, 1000) / state.gameSpeed, rng).state;
+    }
+    secondsLeft -= rest / 1000;
+  }
   const stats = computeHunterStats(state);
   const diff = DIFFICULTY_META[state.difficulty];
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const npcDps = (npc.baseAttack + state.hr * 5) / (npc.attackIntervalMs / 1000);
-  const teamDps = Math.max(14, stats.estimatedDps + npcDps);
+  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const tactics = currentTactics(state, weapon.type);
+  const estimateHunt = (monster: MonsterDefinition, seconds: number, source: ActiveCombatState['source']) => {
+    const estimate = offlineTactics(tactics, monster, weapon);
+    const limit = BATTLE_LIMIT_MS[source][state.difficulty] / 1000;
+    const tracking = source === 'targeted' ? TRACKING_DURATION_MS / 1000 : 0;
+    const expired = () => {
+      const attempts = Math.floor(seconds / (limit + tracking));
+      if (source === 'targeted') timeouts += attempts;
+      else escapes += attempts;
+      return { count: 0, estimate };
+    };
+    const hunterDps = targetDps(stats, monster) * estimate.output;
+    if (!hunterDps) return expired();
+    const duration = monster.maxHp * diff.hpMult / (hunterDps + npcDps);
+    const hit = calculateMonsterHit(stats, monster, { difficulty: state.difficulty, enraged: false,
+      tailSevered: false, isBigAttack: false, npcDamageReductionPct: npc.damageReductionPct ?? 0,
+      hasRedHp: false }, () => .5).damage;
+    const interval = attackProfile(monster, state.difficulty).attackIntervalMs / 1000;
+    const pressure = state.difficulty === 'low' ? 1 : state.difficulty === 'high' ? 1.28 : 1.36;
+    const damage = hit * estimate.incoming * pressure * duration / interval;
+    const available = state.autoBuyPotions && (state.zenny >= POTION_PACK_COST || state.potions > 0)
+      ? Infinity : state.potions / Math.max(1, seconds / (duration + 3.4));
+    const doses = state.autoPotionThreshold || tactics.rules.some(r => r.id === 'heal' && r.enabled)
+      ? Math.min(available, Math.ceil(duration * 1000 / POTION.cooldown[state.difficulty]),
+        Math.max(0, damage / stats.maxHp - .5) / POTION.heal) : 0;
+    const danger = damage / (stats.maxHp * (2.2 + doses * POTION.heal * .8));
+    const efficiency = danger > 2.2 ? .25 : danger > 1.3 ? .58 : .92;
+    const expectedCarts = danger > 1.1 ? Math.min(2, (danger - .9) * .8) : 0;
+    const combatSec = duration + (doses * POTION.delay + expectedCarts * RESTING_DURATION_MS) / 1000;
+    if (combatSec >= limit) return expired();
+    const count = Math.floor(seconds / (combatSec + tracking) * efficiency);
+    carts += Math.floor(count * expectedCarts);
+    return { count, estimate };
+  };
 
   const materialsGained: Record<string, number> = {};
   let zennyGained = 0;
@@ -1662,20 +1739,15 @@ export function computeOfflineProgress(
 
   if (state.mode === 'hunt') {
     const monster = MONSTERS[state.targetMonsterId] ?? MONSTERS.chatacabra;
-    const effHp = monster.maxHp * diff.hpMult;
-    const ttkSec = effHp / teamDps + 3.4;
-    const incomingPerHit = monster.attack * diff.atkMult * (160 / (160 + stats.defense)) * (1 - (npc.damageReductionPct ?? 0) / 100);
-    const monsterDps = incomingPerHit / (monster.attackIntervalMs / 1000);
-    const dangerRatio = (monsterDps * ttkSec) / (stats.maxHp * 2.2);
-    const surviveFactor = dangerRatio > 2.2 ? 0.25 : dangerRatio > 1.3 ? 0.58 : 0.92;
-    kills = Math.max(0, Math.floor((elapsedSec / ttkSec) * surviveFactor));
-    carts = dangerRatio > 1.1 ? Math.floor(kills * Math.min(2, (dangerRatio - 0.9) * 0.8)) : 0;
+    const { count, estimate } = estimateHunt(monster, secondsLeft, 'targeted');
+    kills = count;
 
     for (let i = 0; i < Math.min(kills, 160); i++) {
       const scale = kills > 160 ? kills / 160 : 1;
       for (const drop of monster.drops) {
         if (drop.highRankOnly && state.difficulty === 'low') continue;
-        if (rng() <= drop.chance * (drop.partBreakOnly || drop.tailSeverOnly ? 0.45 : 1)) {
+        const rate = drop.tailSeverOnly ? estimate.tail : drop.partBreakOnly ? estimate.part : 1;
+        if (rate > 0 && rng() < drop.chance * rate) {
           const q = Math.max(1, Math.round(randInt(drop.minQty, drop.maxQty, rng) * scale));
           materialsGained[drop.materialId] = (materialsGained[drop.materialId] ?? 0) + q;
         }
@@ -1704,13 +1776,13 @@ export function computeOfflineProgress(
     }
   } else {
     const zone = ZONES[state.activeZoneId];
-    const totalCycles = Math.max(1, Math.floor(elapsedSec / 3.4));
+    const totalCycles = Math.floor(secondsLeft / 3.4);
     const encounterFrac = state.encounterPolicy === 'evade_all' ? 0 : 0.2;
-    gatherCycles = Math.max(1, Math.round(totalCycles * (1 - encounterFrac)));
+    gatherCycles = Math.round(totalCycles * (1 - encounterFrac));
     eventsTriggered = Math.max(0, Math.floor(gatherCycles * 0.14));
 
     const sampleSteps = Math.min(gatherCycles, 150);
-    const scale = gatherCycles / sampleSteps;
+    const scale = gatherCycles / Math.max(1, sampleSteps);
     for (let i = 0; i < sampleSteps; i++) {
       const picked = pickWeighted(zone.gatherPool, rng);
       const qty = Math.max(
@@ -1724,8 +1796,9 @@ export function computeOfflineProgress(
 
     if (encounterFrac > 0) {
       const avgMonster = pickZoneMonster(state.activeZoneId, 'fallow', state.hr, rng);
-      const ttkSec = (avgMonster.maxHp * diff.hpMult) / teamDps + 3;
-      kills = Math.max(0, Math.floor((elapsedSec * encounterFrac) / ttkSec));
+      if (state.encounterPolicy !== 'skip_apex' || !avgMonster.isApex) {
+        kills = estimateHunt(avgMonster, secondsLeft * encounterFrac, 'encounter').count;
+      }
       for (let i = 0; i < Math.min(kills, 80); i++) {
         const kScale = kills > 80 ? kills / 80 : 1;
         for (const drop of avgMonster.drops) {
@@ -1757,6 +1830,16 @@ export function computeOfflineProgress(
   next.npcExp = npcRes.npcExp;
   next.logs = npcRes.logs;
 
+  // 现场战斗奖励已随状态入账，这里只汇总到报告，不再发放。
+  for (const [id, qty] of Object.entries(state.materials)) {
+    const gained = qty - (initial.materials[id] ?? 0);
+    if (gained > 0) materialsGained[id] = (materialsGained[id] ?? 0) + gained;
+  }
+  if (state.totalKills > initial.totalKills && initial.combat) {
+    const defeated = MONSTERS[initial.combat.monsterId];
+    expGained += Math.round(defeated.hrExpReward * diff.rewardMult);
+    zennyGained += Math.round(defeated.zennyReward * diff.rewardMult);
+  }
   const report: OfflineReport = {
     elapsedSec,
     mode: state.mode,
@@ -1764,8 +1847,9 @@ export function computeOfflineProgress(
     zoneId: state.activeZoneId,
     targetMonsterId: state.mode === 'hunt' ? state.targetMonsterId : null,
     gatherCycles,
-    kills,
-    carts,
+    kills: next.totalKills - initial.totalKills,
+    carts: next.totalCarts - initial.totalCarts,
+    timeouts, escapes,
     zennyGained,
     expGained,
     materialsGained,

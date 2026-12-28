@@ -1,4 +1,7 @@
-import { ArrowUpCircle, BookOpen, Check, Crown, Hammer, Lock, Shield, Sparkles, Swords } from 'lucide-react';
+import { EquipmentPreview } from './EquipmentPreview';
+import { currentLoadout } from '../engine/hunterAppearance';
+import { SERIES } from '../data/weaponSeries';
+import { Eye, ArrowUpCircle, BookOpen, Check, Crown, Hammer, Lock, Shield, Sparkles, Swords } from 'lucide-react';
 import { useState } from 'react';
 import {
   ARMOR_LIST,
@@ -8,15 +11,15 @@ import {
   WEAPONS,
   WEAPON_TYPE_META,
 } from '../data/equipment';
+import { MONSTERS } from '../data/monsters';
 import { MATERIALS } from '../data/materials';
 import { SET_BONUSES, SKILLS } from '../data/skills';
 import { SET_ACCENT_COLOR } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
 import {
-  ELEMENT_META,
+  computeHunterStats, ELEMENT_META, matchText, targetDps,
   SHARPNESS_META,
-  getDominantHunterVisualSet,
   weaponEnhanceCost,
 } from '../engine/stats';
 import type { ArmorSlot, GameState, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
@@ -27,6 +30,7 @@ interface ForgeTabProps {
   stats: HunterDerivedStats;
   onCraftOrEquipWeapon: (weaponId: string) => void;
   onEnhanceWeapon: (weaponId: string) => void;
+  onUnequip: (slot: ArmorSlot) => void;
   onCraftOrEquipArmor: (armorId: string) => void;
 }
 
@@ -44,6 +48,7 @@ export function ForgeTab({
   stats,
   onCraftOrEquipWeapon,
   onEnhanceWeapon,
+  onUnequip,
   onCraftOrEquipArmor,
 }: ForgeTabProps) {
   const [subTab, setSubTab] = useState<'weapons' | 'armors'>('armors');
@@ -52,20 +57,30 @@ export function ForgeTab({
   const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
   const [showBuildGuides, setShowBuildGuides] = useState(false);
 
+  const [preview, setPreview] = useState<string | null>(null);
+  const [series, setSeries] = useState('all');
+  const [ownedOnly, setOwnedOnly] = useState(false);
+  const [limit, setLimit] = useState(15);
   const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
     ([, lv]) => lv > 0
   );
 
-  const filteredWeapons = WEAPON_LIST.filter(
-    (w) => weaponFilter === 'all' || w.type === weaponFilter
-  );
-  const filteredArmors = ARMOR_LIST.filter(
-    (a) => armorFilter === 'all' || a.slot === armorFilter
-  );
-
-  const dominantSet = getDominantHunterVisualSet(state.equippedArmor);
+  const filteredWeapons = WEAPON_LIST.filter(w => (weaponFilter === 'all' || w.type === weaponFilter)
+    && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
+  const filteredArmors = ARMOR_LIST.filter(a => (armorFilter === 'all' || a.slot === armorFilter)
+    && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
+  const count = subTab === 'weapons' ? filteredWeapons.length : filteredArmors.length;
+  const tryOn = (id: string) => <button type="button" onClick={() => setPreview(id)}
+    className="flex items-center gap-1 mt-1 px-2 py-1.5 text-xs text-[#f4d38e]">
+    <Eye size={14} />试穿
+  </button>;
   const equippedWeapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
   const enhanceLv = state.weaponEnhanceLevels[equippedWeapon.id] ?? 0;
+  const target = state.combat ? MONSTERS[state.combat.monsterId] : state.mode === 'hunt' ? MONSTERS[state.targetMonsterId] : null;
+  const best = target && WEAPON_LIST.filter(w => w.type === equippedWeapon.type && state.hr >= w.unlockHr &&
+    (state.ownedWeaponIds.includes(w.id) || canAfford(state, w.craftCost)))
+    .map(w => ({ weapon: w, dps: targetDps(computeHunterStats({ ...state, equippedWeaponId: w.id }), target) }))
+    .sort((a, b) => b.dps - a.dps)[0];
   const weaponMech = WEAPON_MECHANICS[equippedWeapon.type];
   const weaponGuides = WEAPON_BUILD_GUIDES[equippedWeapon.type];
 
@@ -80,6 +95,8 @@ export function ForgeTab({
         onClick={() => {
           setSubTab('armors');
           setArmorFilter(slot);
+          setSeries('all');
+          setLimit(15);
         }}
         className="w-full p-1.5 rounded-xl bg-black/45 border text-left transition active:scale-95"
         style={{ borderColor: `${accent}55` }}
@@ -114,12 +131,18 @@ export function ForgeTab({
             {stats.archetype.name}
           </span>
           <span className="text-xs font-black text-[#f2c97d] tabular-nums">
-            {stats.estimatedDps} DPS
+            {target ? targetDps(stats, target) : stats.estimatedDps} DPS
           </span>
         </div>
 
         <p className="text-[10px] text-[#b4aca0] mb-1 leading-snug">
           {stats.archetype.summary}
+          {target && <span className="mt-1 block text-[11px] leading-5 text-[#efc779]">
+            {target.name} · {matchText(target, equippedWeapon.element)}
+            {best && best.dps > targetDps(stats, target) && <span className="block text-[#9ddac6]">
+              同类推荐：{best.weapon.name} · {best.dps} DPS{!state.ownedWeaponIds.includes(best.weapon.id) && '（可锻造）'}
+            </span>}
+          </span>}
         </p>
 
         {/* Equipped Weapon Exclusive Mechanic + Build Guides Drawer Toggle */}
@@ -181,20 +204,20 @@ export function ForgeTab({
         </div>
 
         {/* 5-Slot Anatomical Equipment Showcase around High-Craft Hunter Illustration */}
-        <div className="grid grid-cols-12 gap-2 items-center mb-2.5">
+        <div className="grid grid-cols-[1fr_42%_1fr] gap-1.5 items-center mb-2.5">
           {/* Left Anatomical Column: Helm / Chest / Arms */}
-          <div className="col-span-4 flex flex-col gap-1.5">
+          <div className="min-w-0 flex flex-col gap-1.5">
             {renderSlotChip('helm')}
             {renderSlotChip('chest')}
             {renderSlotChip('arms')}
           </div>
 
           {/* Center: High-Craft Full-Body Hunter Render */}
-          <div className="col-span-4 flex flex-col items-center">
+          <div className="min-w-0 flex flex-col items-center">
             <HunterPortrait
-              setKey={dominantSet}
+              loadout={currentLoadout(state)}
               enhanceLevel={enhanceLv}
-              className="w-[108px] h-[132px]"
+              className="w-full aspect-[4/5]"
             />
             <button
               type="button"
@@ -206,7 +229,7 @@ export function ForgeTab({
           </div>
 
           {/* Right Anatomical Column: Waist / Legs / Charm */}
-          <div className="col-span-4 flex flex-col gap-1.5">
+          <div className="min-w-0 flex flex-col gap-1.5">
             {renderSlotChip('waist')}
             {renderSlotChip('legs')}
             {renderSlotChip('charm')}
@@ -342,6 +365,22 @@ export function ForgeTab({
         </button>
       </div>
 
+      <div className="flex gap-3 items-center text-xs">
+        <select className="rounded-md border border-white/15 bg-[#202228] p-2" aria-label="系列筛选"
+          value={series} onChange={e => { setSeries(e.target.value); setLimit(15); }}>
+          <option value="all">全部系列</option>
+          {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
+        </select>
+        <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
+          onChange={e => { setOwnedOnly(e.target.checked); setLimit(15); }} />已拥有</label>
+        <span className="ml-auto text-stone-400">{count} 件</span>
+      </div>
+      {preview && <EquipmentPreview state={state} stats={stats} id={preview} onClose={() => setPreview(null)}
+        onEquip={() => {
+          if (ARMORS[preview]) onCraftOrEquipArmor(preview);
+          else onCraftOrEquipWeapon(preview);
+          setPreview(null);
+        }} />}
       {/* WEAPONS VIEW */}
       {subTab === 'weapons' && (
         <>
@@ -361,7 +400,7 @@ export function ForgeTab({
               <button
                 key={wt}
                 type="button"
-                onClick={() => setWeaponFilter(wt)}
+                onClick={() => { setWeaponFilter(wt); setLimit(15); }}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
                   weaponFilter === wt
                     ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
@@ -374,7 +413,7 @@ export function ForgeTab({
           </div>
 
           <div className="flex flex-col gap-2">
-            {filteredWeapons.map((w) => {
+            {filteredWeapons.slice(0, limit).map((w) => {
               const owned = state.ownedWeaponIds.includes(w.id);
               const equipped = state.equippedWeaponId === w.id;
               const unlocked = state.hr >= w.unlockHr;
@@ -417,7 +456,7 @@ export function ForgeTab({
                         </span>
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[11px] text-[#cfc7b8] tabular-nums flex-wrap">
-                        <span>攻 {Math.round(w.trueRaw * (1 + enhLv * 0.055))}</span>
+                        <span>攻 {Math.round(w.trueRaw * (1 + enhLv * 0.035))}</span>
                         <span>动作值 {w.motionValue}</span>
                         <span>会心 {w.affinity}%</span>
                         <span style={{ color: ELEMENT_META[w.element].color }}>
@@ -429,6 +468,10 @@ export function ForgeTab({
                         </span>
                       </div>
                       <div className="mt-0.5 text-[10px] text-[#9b9589]">{w.description}</div>
+                      {target && <div className="mt-1 text-[10px] text-[#efc779]">
+                        {target.name} · {matchText(target, w.element)} · {targetDps(computeHunterStats({ ...state, equippedWeaponId: w.id }), target)} DPS
+                      </div>}
+                      {tryOn(w.id)}
                     </div>
 
                     <button
@@ -544,7 +587,7 @@ export function ForgeTab({
               <button
                 key={slot}
                 type="button"
-                onClick={() => setArmorFilter(slot)}
+                onClick={() => { setArmorFilter(slot); setLimit(15); if (slot === 'charm') setSeries('all'); }}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
                   armorFilter === slot
                     ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
@@ -557,7 +600,7 @@ export function ForgeTab({
           </div>
 
           <div className="flex flex-col gap-2">
-            {filteredArmors.map((a) => {
+            {filteredArmors.slice(0, limit).map((a) => {
               const owned = state.ownedArmorIds.includes(a.id);
               const equipped = state.equippedArmor[a.slot] === a.id;
               const unlocked = state.hr >= a.unlockHr;
@@ -592,6 +635,10 @@ export function ForgeTab({
                         )}
                       </div>
                       <div className="mt-0.5 text-[10px] text-[#9b9589]">{a.description}</div>
+                      <div className="flex items-center gap-3">
+                        {tryOn(a.id)}
+                        {equipped && <button type="button" className="text-xs text-stone-300 p-1.5" onClick={() => onUnequip(a.slot)}>卸下</button>}
+                      </div>
                     </div>
 
                     <button
@@ -676,6 +723,8 @@ export function ForgeTab({
           </div>
         </>
       )}
+      {count === 0 && <div className="p-4 text-center text-xs text-stone-400">暂无符合条件的装备</div>}
+      {count > limit && <button type="button" className="py-3 text-xs text-[#f2c97d]" onClick={() => setLimit(n => n + 15)}>更多装备 · {limit}/{count}</button>}
     </div>
   );
 }

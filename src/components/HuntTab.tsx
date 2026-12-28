@@ -1,4 +1,9 @@
+import { lazy, Suspense, useState } from 'react';
+import { currentTactics, tripThreshold } from '../engine/tactics';
+import { PART_NAMES, PRESET_NAMES } from '../data/tactics';
+import { monsterParts } from '../data/monsterParts';
 import {
+  SlidersHorizontal,
   AlertTriangle,
   Compass,
   Crosshair,
@@ -17,24 +22,29 @@ import { DAMAGE_TYPE_META, WEAPONS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
+import { cycleStatus } from '../engine/weaponMechanics';
 import { WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { ZONES } from '../data/zones';
-import { DIFFICULTY_META, ELEMENT_META, SHARPNESS_META } from '../engine/stats';
+import { DIFFICULTY_META, ELEMENT_META, SHARPNESS_META, matchText, targetDps } from '../engine/stats';
 import type {
   EncounterPolicy,
   FloatingDamage,
   GameState,
   HuntDifficulty,
   HunterDerivedStats,
+  HunterTactics,
   LogEntry,
 } from '../types/game';
 import { BattleStage } from './BattleStage';
 import { NpcPortrait } from './sprites/ArtSprites';
 
+const TacticsPanel = lazy(() => import('./TacticsPanel'));
+
 interface HuntTabProps {
   state: GameState;
   stats: HunterDerivedStats;
   floatingDamages: FloatingDamage[];
+  onSetTactics: (tactics: HunterTactics) => void;
   onSetEncounterPolicy: (policy: EncounterPolicy) => void;
   onSetDifficulty: (diff: HuntDifficulty) => void;
   onUsePotion: () => void;
@@ -68,6 +78,7 @@ export function HuntTab({
   state,
   stats,
   floatingDamages,
+  onSetTactics,
   onSetEncounterPolicy,
   onSetDifficulty,
   onUsePotion,
@@ -83,11 +94,18 @@ export function HuntTab({
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
   const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const [showTactics, setShowTactics] = useState(false);
+  const tactics = currentTactics(state, weapon.type);
   const sharpMeta = SHARPNESS_META[stats.sharpness];
 
   const combat = state.combat;
   const monster = combat ? MONSTERS[combat.monsterId] : MONSTERS[state.targetMonsterId];
 
+  const effectiveDps = monster && (combat || state.mode === 'hunt') ? targetDps(stats, monster) : null;
+  const tripLimit = combat ? tripThreshold(monster, combat.trips, DIFFICULTY_META[combat.difficulty].hpMult) : 0;
+  const currentPart = combat?.lastTarget;
+  const targetName = currentPart === 'weak' ? monster.weakPartName : currentPart === 'break' ? monster.breakablePartName
+    : currentPart === 'legs' ? monsterParts(monster).legsName : currentPart ? PART_NAMES[currentPart] : '索敌';
   const hunterHpPct = Math.max(0, Math.min(100, (state.hunterHp / stats.maxHp) * 100));
   const redHpPct = combat
     ? Math.max(0, Math.min(100 - hunterHpPct, (combat.hunterRedHp / stats.maxHp) * 100))
@@ -105,57 +123,8 @@ export function HuntTab({
 
   // Live Weapon-Specific Mechanic Readout
   const weaponMech = WEAPON_MECHANICS[weapon.type];
-  const weaponStatus = (() => {
-    if (!combat) return { text: weaponMech.mechanicName, pct: 0, color: '#d6a34a' };
-    switch (weapon.type) {
-      case 'greatsword':
-        return combat.weaponStage >= 2
-          ? { text: '🔥 下刀：真蓄力斩 (2.25×)', pct: 100, color: '#ff7847' }
-          : { text: `蓄力蓄势 ${combat.weaponStage + 1}/3 · 相杀28%`, pct: (combat.weaponStage + 1) * 33, color: '#f2c97d' };
-      case 'longsword': {
-        const names = ['无刃', '白刃(+5%)', '黄刃(+10%)', '🔴 红刃(+20%/速+15%)'];
-        const colors = ['#9b9589', '#e2e8f0', '#facc15', '#fb7185'];
-        return {
-          text: `${names[Math.min(3, combat.weaponStage)]} · 居合26%`,
-          pct: combat.weaponStage >= 3 ? 100 : combat.weaponGauge,
-          color: colors[Math.min(3, combat.weaponStage)],
-        };
-      }
-      case 'sns':
-        return { text: '🛡 精准防反38% · 斩尾+盾晕双修', pct: 100, color: '#58d697' };
-      case 'dual_blades':
-        return combat.weaponSpecialBuffMs > 0
-          ? {
-              text: `💠 蓝鬼人身法 伤+20% (${(combat.weaponSpecialBuffMs / 1000).toFixed(1)}s)`,
-              pct: Math.min(100, (combat.weaponSpecialBuffMs / 10_000) * 100),
-              color: '#38bdf8',
-            }
-          : combat.weaponStage >= 1
-            ? { text: '⚡ 鬼人化激活 (速+20% / 属×1.25)', pct: 100, color: '#f43f5e' }
-            : { text: `鬼人充能 ${Math.round(combat.weaponGauge)}%`, pct: combat.weaponGauge, color: '#fb7185' };
-      case 'hammer':
-        return combat.weaponStage >= 2
-          ? { text: '💥 下击：浑身蓄力猛击 (1.95× / 高KO)', pct: 100, color: '#fb923c' }
-          : { text: `浑身蓄势 ${combat.weaponStage + 1}/3`, pct: (combat.weaponStage + 1) * 33, color: '#f5a553' };
-      case 'heavy_bowgun':
-        return combat.weaponStage === 1
-          ? {
-              text: `🔥 龙热机关龙弹扫射 (${(combat.weaponSpecialBuffMs / 1000).toFixed(1)}s)`,
-              pct: Math.min(100, (combat.weaponSpecialBuffMs / 6000) * 100),
-              color: '#f97316',
-            }
-          : { text: `龙热充能 ${Math.round(combat.weaponGauge)}% · 自动护盾30%`, pct: combat.weaponGauge, color: '#60a5fa' };
-      case 'insect_glaive': {
-        const lamps = ['采灯中', '🔴红灯', '🔴⚪双灯', '🔴⚪🟠三灯·螺旋斩蓄能'];
-        const colors = ['#9b9589', '#f87171', '#e2e8f0', '#58d697'];
-        return {
-          text: `${lamps[Math.min(3, combat.weaponStage)]} ${Math.round(combat.weaponGauge)}%`,
-          pct: combat.weaponGauge,
-          color: colors[Math.min(3, combat.weaponStage)],
-        };
-      }
-    }
-  })();
+  const weaponStatus = combat ? cycleStatus(weapon.type, combat)
+    : { text: weaponMech.mechanicName, pct: 0, color: '#d6a34a' };
 
   return (
     <div className="flex flex-col gap-2.5 p-3 pb-4">
@@ -274,6 +243,12 @@ export function HuntTab({
             </div>
           </div>
         )}
+        <button className="flex items-center gap-2 w-full mt-2 pt-2 border-t border-white/10 text-[11px] font-semibold text-[#efc779]"
+          aria-label="猎人战术" onClick={() => setShowTactics(true)}>
+          <SlidersHorizontal size={14}/>猎人战术<span className="ml-auto text-[#e2dac8]">{PRESET_NAMES[tactics.preset]} ›</span>
+        </button>
+        {showTactics && <Suspense fallback={<div className="text-xs">载入战术…</div>}><TacticsPanel key={weapon.type} weapon={weapon} monster={monster} tactics={tactics}
+          onClose={() => setShowTactics(false)} onApply={next => { onSetTactics(next); setShowTactics(false); }} /></Suspense>}
       </section>
 
       {/* 2. Live Animated Wilds Battle & Exploration Stage */}
@@ -287,6 +262,18 @@ export function HuntTab({
       >
         {state.phase === 'combat' && combat && monster ? (
           <div className="relative z-10">
+            <div className="mb-2 pb-2 border-b border-white/10 text-[10px]">
+              <div className="flex justify-between gap-2 mb-1.5"><b className="text-[#f5d591]">瞄准 · {targetName}</b>
+                <span className="text-[#beb9ae]">{combat.lastDefense}</span></div>
+              <div className="flex gap-3 tabular-nums">
+                <div className="flex-1">{combat.exhausted ? '力竭' : '耐力'} {Math.floor(combat.stamina)} / 100
+                  <div className="h-1 bg-white/10 mt-1"><div className="h-full" style={{ width: combat.stamina + '%', backgroundColor: combat.exhausted ? '#fb846d' : '#85d29c' }}/></div>
+                </div>
+                {tripLimit > 0 && <div className="flex-1">{combat.downMs ? '倒地 ' + (combat.downMs / 1000).toFixed(1) + 's' : '失衡 ' + Math.floor(combat.tripProgress / tripLimit * 100) + '%'}
+                  <div className="h-1 bg-white/10 mt-1"><div className="h-full bg-[#ecb45f]" style={{ width: (combat.downMs ? 100 : combat.tripProgress / tripLimit * 100) + '%' }}/></div>
+                </div>}
+              </div>
+            </div>
             {/* Monster Header + Hitzones + Carts */}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -346,6 +333,15 @@ export function HuntTab({
                   )}
                 </div>
               </div>
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] tabular-nums">
+              <span className={effectiveDps === 0 ? 'font-bold text-rose-300' : 'text-stone-300'}>
+                {matchText(monster, stats.element)}
+              </span>
+              <span className={effectiveDps === 0 ? 'text-rose-300' : 'text-[#9ddac6]'}>
+                {effectiveDps === 0 ? '攻击无效 · 建议换武器' : '预计 ' + effectiveDps + ' DPS'}
+              </span>
             </div>
 
             {/* Monster HP Bar */}
@@ -583,7 +579,7 @@ export function HuntTab({
                 防{stats.defense} · {weapon.name}
               </span>
               <span className="tabular-nums text-[#f2c97d] font-semibold">
-                {stats.estimatedDps} DPS
+                {effectiveDps ?? stats.estimatedDps} DPS
               </span>
             </div>
           </div>
@@ -592,14 +588,14 @@ export function HuntTab({
             <button
               type="button"
               onClick={onUsePotion}
-              disabled={state.potions <= 0 || state.hunterHp >= stats.maxHp}
+              disabled={state.potions <= 0 || state.hunterHp >= stats.maxHp || !!combat?.potionCooldownMs || state.phase === 'resting'}
               className="w-full py-1.5 px-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-200 flex items-center justify-between disabled:opacity-45 active:scale-95 transition"
             >
-              <span>恢复药</span>
+              <span>{combat?.potionCooldownMs ? (Math.ceil(combat.potionCooldownMs / 100) / 10) + 's' : '恢复药'}</span>
               <span className="tabular-nums font-bold">×{state.potions}</span>
             </button>
             <div className="text-[9px] text-center text-[#8d867a]">
-              自动喝药 &lt;{Math.round(state.autoPotionThreshold * 100)}%
+              自动喝药 ≤{Math.round(state.autoPotionThreshold * 100)}%
             </div>
           </div>
         </div>

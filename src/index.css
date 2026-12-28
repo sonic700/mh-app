@@ -329,3 +329,92 @@ body,
 .animate-ground-scroll {
   animation: groundScroll 0.6s linear infinite;
 }
+
+.hunter-model {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #101216;
+}
+.hunter-model img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.hunter-weapon {
+  position: absolute;
+  bottom: 6px;
+  left: 5px;
+  padding: 1px 4px;
+  border-left: 2px solid;
+  background: #0a0b0ce6;
+  font: bold 9px/1.4 sans-serif;
+}
+.hunter-charm {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 16px;
+  filter: drop-shadow(0 1px 2px black);
+}
+.hunter-trim {
+  position: absolute;
+  inset: auto 14% 1px;
+  display: flex;
+  gap: 2px;
+}
+.hunter-trim span { flex: 1; height: 2px; background: #38383c; }
+.fitting-room .hunter-model img { height: calc(100% - 26px); }
+.fitting-room .hunter-weapon { font-size: 11px; bottom: 8px; }
+.fitting-room .hunter-charm { width: 30px; }
+.hunter-caption {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  font-size: 11px;
+  color: #d5c3a3;
+}
+.fitting-room {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(92%, 380px);
+  max-height: 90dvh;
+  overflow: auto;
+  color: #eee5d2;
+  background: #17191e;
+  padding: 16px;
+  border: 1px solid #786039;
+  border-radius: 16px;
+}
+.fitting-room::backdrop { background: rgb(0 0 0 / 74%); }
+
+.tactic-panel {
+  font-size: 13px;
+  accent-color: #efc575;
+  color-scheme: dark;
+}
+.tactic-content { max-height: min(46dvh, 364px); overflow: auto; }
+.tactic-content button { padding: 10px 8px; color: #efc575; }
+.tactic-content button:disabled { opacity: .24; }
+.tactic-content input[type="checkbox"] { width: 16px; height: 16px; }
+.tactic-slider {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.tactic-slider input { width: 100%; height: 32px; margin: 0; }
+.tactic-slider output { color: #efd297; text-align: right; font-variant-numeric: tabular-nums; }
+.tactic-slider:has(:disabled) { opacity: .5; }
+@keyframes hunter-roll {
+  46% { transform: translate(-24px, 9px) rotate(-23deg) scale(.9); }
+}
+@keyframes hunter-guard {
+  40% { transform: translateX(6px) scale(.96); box-shadow: 0 0 16px #7dd3fc; }
+}
+.tactic-roll { animation: hunter-roll .38s ease-out; }
+.tactic-guard { animation: hunter-guard .35s ease-out; }
+.tactic-down { transform: translateY(9px) rotate(26deg) scaleY(.78); transition: transform .2s; }

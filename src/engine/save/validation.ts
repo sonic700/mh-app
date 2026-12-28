@@ -1,0 +1,135 @@
+import { MOVES, TIMINGS } from '../../data/weaponActions';
+import { defaultPlan, PRESETS, RULES, TARGETS } from '../../data/tactics';
+import type { HunterTactics, WeaponType } from '../../types/game';
+import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../../data/equipment';
+import { RANDOM_EVENT_TEMPLATES } from '../../data/events';
+import { MATERIALS } from '../../data/materials';
+import { MONSTERS } from '../../data/monsters';
+import { ZONES } from '../../data/zones';
+import type { ArmorSlot, GameState, LogEntry, SosHunterProfile } from '../../types/game';
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function isKnownId<T extends string>(table: Record<T, unknown>, id: unknown): id is T {
+  return typeof id === 'string' && Object.hasOwn(table, id);
+}
+
+export function count(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+
+export function restoreMaterials(value: unknown): GameState['materials'] {
+  const result: GameState['materials'] = {};
+  if (!isRecord(value)) return result;
+  for (const [id, qty] of Object.entries(value)) {
+    if (isKnownId(MATERIALS, id)) result[id] = count(qty);
+  }
+  return result;
+}
+
+export function restoreCodex(value: unknown): GameState['codex'] {
+  const result: GameState['codex'] = {};
+  if (!isRecord(value)) return result;
+  for (const [id, entry] of Object.entries(value)) {
+    if (!isKnownId(MONSTERS, id) || !isRecord(entry)) continue;
+    result[id] = {
+      kills: count(entry.kills), highRankKills: count(entry.highRankKills),
+      temperedKills: count(entry.temperedKills), partBreaks: count(entry.partBreaks),
+      tailSevers: count(entry.tailSevers), fastestMs: count(entry.fastestMs) || null,
+    };
+  }
+  return result;
+}
+
+export function isLog(value: unknown): value is LogEntry {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.text === 'string'
+    && Number.isFinite(value.timestamp) && typeof value.kind === 'string'
+    && ['gather', 'combat', 'crit', 'npc', 'loot', 'event', 'system', 'danger'].includes(value.kind);
+}
+
+export function isSosProfile(value: unknown): value is SosHunterProfile {
+  return isRecord(value) && typeof value.name === 'string' && isKnownId(WEAPON_TYPE_META, value.weaponType)
+    && typeof value.attackIntervalMs === 'number' && value.attackIntervalMs > 0 && Number.isFinite(value.attackIntervalMs)
+    && typeof value.powerMult === 'number' && value.powerMult > 0 && Number.isFinite(value.powerMult);
+}
+
+export function restoreEvent(event: GameState['activeEvent'] | undefined): GameState['activeEvent'] {
+  if (!event || typeof event.id !== 'string' || !isKnownId(ZONES, event.zoneId)
+    || !Number.isFinite(event.expiresInMs) || !Number.isFinite(event.maxExpiresMs) || event.maxExpiresMs <= 0) return null;
+  const template = RANDOM_EVENT_TEMPLATES.find(t => t.id === event.templateId && t.zones.includes(event.zoneId));
+  if (!template) return null;
+  return {
+    id: event.id, templateId: template.id, zoneId: event.zoneId, title: template.title,
+    description: template.description, choices: template.choices, autoChoiceIndex: template.autoChoiceIndex,
+    expiresInMs: event.expiresInMs, maxExpiresMs: event.maxExpiresMs,
+  };
+}
+
+export function restoreReport(report: GameState['pendingOfflineReport'] | undefined): GameState['pendingOfflineReport'] {
+  if (!report || !isKnownId(ZONES, report.zoneId) || !isRecord(report.materialsGained)
+    || (report.mode !== 'hunt' && report.mode !== 'gather')
+    || (report.mode === 'hunt' && !isKnownId(MONSTERS, report.targetMonsterId))
+    || !['low', 'high', 'tempered'].includes(report.difficulty)) return null;
+  const totals = [report.elapsedSec, report.gatherCycles, report.kills, report.carts,
+    report.zennyGained, report.expGained, report.eventsTriggered];
+  if (!totals.every(Number.isFinite)) return null;
+  return { ...report, timeouts: count(report.timeouts), escapes: count(report.escapes),
+    materialsGained: restoreMaterials(report.materialsGained) };
+}
+
+function idList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+}
+
+export function restoreGear(base: GameState, parsed: Partial<GameState>) {
+  const equippedArmor = { ...base.equippedArmor };
+  const armor = new Set(base.ownedArmorIds);
+  const weapons = new Set(base.ownedWeaponIds);
+  for (const id of idList(parsed.ownedArmorIds)) if (isKnownId(ARMORS, id)) armor.add(id);
+  for (const id of idList(parsed.ownedWeaponIds)) if (isKnownId(WEAPONS, id)) weapons.add(id);
+  for (const slot of Object.keys(equippedArmor) as ArmorSlot[]) {
+    const id = parsed.equippedArmor?.[slot];
+    if (id === null) equippedArmor[slot] = null;
+    else if (isKnownId(ARMORS, id) && ARMORS[id].slot === slot) {
+      equippedArmor[slot] = id;
+      armor.add(id);
+    }
+  }
+  const id = parsed.equippedWeaponId;
+  const equippedWeaponId = isKnownId(WEAPONS, id) ? id : base.equippedWeaponId;
+  weapons.add(equippedWeaponId);
+  const weaponEnhanceLevels: Record<string, number> = {};
+  for (const [key, lv] of Object.entries(parsed.weaponEnhanceLevels ?? {})) {
+    if (Object.hasOwn(WEAPONS, key) && Number.isInteger(lv)) weaponEnhanceLevels[key] = Math.max(0, Math.min(5, lv));
+  }
+  return { equippedArmor, equippedWeaponId, ownedWeaponIds: [...weapons], ownedArmorIds: [...armor], weaponEnhanceLevels };
+}
+
+export function restoreTactics(raw: unknown): GameState['tactics'] {
+  const result: GameState['tactics'] = {};
+  if (!isRecord(raw)) return result;
+  const percent = (n: unknown) => count(n, 101) <= 100;
+  for (const type of Object.keys(WEAPON_TYPE_META) as WeaponType[]) {
+    const value = raw[type];
+    if (!isRecord(value) || !isRecord(value.weights) || !Array.isArray(value.rules)) continue;
+    const t = value as unknown as HunterTactics;
+    if (!PRESETS.includes(t.preset) || ![t.dodge, t.counter, t.greed].every(percent)) continue;
+    if (!TARGETS.every(k => percent(t.weights[k])) || TARGETS.reduce((n, k) => n + t.weights[k], 0) !== 100) continue;
+    if (t.rules.length !== RULES.length || !t.rules.every(r => isRecord(r) && RULES.includes(r.id) && typeof r.enabled === 'boolean')) continue;
+    if (new Set(t.rules.map(r => r.id)).size !== RULES.length) continue;
+    const plan = defaultPlan(type, t.preset);
+    const p = t.plan;
+    if (isRecord(p)) {
+      if (typeof p.timing === 'string' && Object.hasOwn(TIMINGS, p.timing)) plan.timing = p.timing;
+      if (count(p.reserve, 101) <= 50) plan.reserve = p.reserve;
+      if (MOVES[type].levels?.includes(p.level)) plan.level = p.level;
+      for (const key of ['follow', 'execute', 'redShield', 'keepBottle'] as const) {
+        if (typeof p[key] === 'boolean') plan[key] = p[key];
+      }
+    }
+    result[type] = { ...t, plan };
+  }
+  return result;
+}

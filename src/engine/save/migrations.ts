@@ -1,0 +1,70 @@
+import { GATHER_DURATION_MS, SOS_FLARE_LIMIT, TRACKING_DURATION_MS } from '../../config/gameplay';
+import { MONSTERS } from '../../data/monsters';
+import { SUPPORT_NPCS } from '../../data/npcs';
+import { ZONES } from '../../data/zones';
+import type { GameState, NpcId, ZoneId } from '../../types/game';
+import { createInitialGameState, SAVE_VERSION } from './initialState';
+import {
+  count, isKnownId, isLog, isRecord, isSosProfile, restoreCodex, restoreEvent,
+  restoreGear, restoreMaterials, restoreReport, restoreTactics,
+} from './validation';
+
+// Both v1 (including unversioned codes) and v2 are merged onto fresh defaults.
+export function migrateSave(value: unknown, now: number): GameState | null {
+  if (!isRecord(value) || (value.version !== undefined && value.version !== 1 && value.version !== SAVE_VERSION)) return null;
+  if (!count(value.hr) || typeof value.equippedWeaponId !== 'string' || !value.equippedWeaponId) return null;
+  const saved = value as Partial<GameState>;
+  const state = createInitialGameState(now);
+  Object.assign(state, restoreGear(state, saved));
+  state.tactics = restoreTactics(saved.tactics);
+
+  for (const key of ['hr', 'hrExp', 'zenny', 'guildPoints', 'potions', 'palicoLevel',
+    'totalGathers', 'totalEvents', 'totalKills', 'totalCarts'] as const) {
+    state[key] = count(saved[key], state[key]);
+  }
+  for (const key of ['hunterHp', 'weatherTimerMs', 'sosFlareRegenMs', 'sosCooldownMs'] as const) {
+    const n = saved[key];
+    if (n !== undefined && Number.isFinite(n) && n >= 0) state[key] = n;
+  }
+  for (const key of ['hunterName', 'palicoName'] as const) {
+    const name = saved[key];
+    if (typeof name === 'string') state[key] = name;
+  }
+  if (typeof saved.autoBuyPotions === 'boolean') state.autoBuyPotions = saved.autoBuyPotions;
+  if (typeof saved.autoSosOnDanger === 'boolean') state.autoSosOnDanger = saved.autoSosOnDanger;
+  const threshold = saved.autoPotionThreshold;
+  if (typeof threshold === 'number' && threshold >= 0 && threshold <= 1) state.autoPotionThreshold = threshold;
+  state.sosFlares = Math.min(SOS_FLARE_LIMIT, count(saved.sosFlares, state.sosFlares));
+  if (Array.isArray(saved.cloudSosPool)) state.cloudSosPool = saved.cloudSosPool.filter(isSosProfile);
+  if (saved.gameSpeed === 2) state.gameSpeed = 2;
+
+  if (saved.mode === 'hunt') state.mode = 'hunt';
+  if (saved.difficulty === 'high' || saved.difficulty === 'tempered') state.difficulty = saved.difficulty;
+  if (saved.encounterPolicy === 'skip_apex' || saved.encounterPolicy === 'evade_all') {
+    state.encounterPolicy = saved.encounterPolicy;
+  }
+  if (isKnownId(ZONES, saved.activeZoneId)) state.activeZoneId = saved.activeZoneId;
+  if (isKnownId(MONSTERS, saved.targetMonsterId)) state.targetMonsterId = saved.targetMonsterId;
+  if (isKnownId(SUPPORT_NPCS, saved.activeNpcId)) state.activeNpcId = saved.activeNpcId;
+  for (const zone of Object.keys(ZONES) as ZoneId[]) {
+    const weather = saved.weatherByZone?.[zone];
+    if (isKnownId(ZONES[zone].weatherInfo, weather)) state.weatherByZone[zone] = weather;
+  }
+  for (const id of Object.keys(SUPPORT_NPCS) as NpcId[]) {
+    state.npcLevels[id] = count(saved.npcLevels?.[id]) || 1;
+    state.npcExp[id] = count(saved.npcExp?.[id]);
+  }
+
+  // Never resume a serialized fight or carry its timers into a new hunt.
+  state.phase = state.mode === 'hunt' ? 'tracking' : 'gathering';
+  state.phaseDurationMs = state.mode === 'hunt' ? TRACKING_DURATION_MS : GATHER_DURATION_MS;
+  if (saved.phase === state.phase) state.phaseProgressMs = count(saved.phaseProgressMs);
+  state.materials = restoreMaterials(saved.materials);
+  state.codex = restoreCodex(saved.codex);
+  state.activeEvent = restoreEvent(saved.activeEvent);
+  state.pendingOfflineReport = restoreReport(saved.pendingOfflineReport);
+  const logs = Array.isArray(saved.logs) ? saved.logs.filter(isLog) : [];
+  if (logs.length) state.logs = logs;
+  state.lastSavedAt = count(saved.lastSavedAt) || now;
+  return state;
+}

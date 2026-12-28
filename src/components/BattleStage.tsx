@@ -3,7 +3,8 @@ import { DAMAGE_TYPE_META, WEAPONS } from '../data/equipment';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
-import { DIFFICULTY_META, getDominantHunterVisualSet } from '../engine/stats';
+import { currentLoadout } from '../engine/hunterAppearance';
+import { DIFFICULTY_META } from '../engine/stats';
 import type { FloatingDamage, GameState } from '../types/game';
 import {
   HunterPortrait,
@@ -50,7 +51,7 @@ const ZONE_PALETTE = {
 };
 
 export function BattleStage({ state, floatingDamages }: BattleStageProps) {
-  const [hunterAnim, setHunterAnim] = useState<'idle' | 'attack' | 'hurt'>('idle');
+  const [hunterAnim, setHunterAnim] = useState<'idle' | 'attack' | 'hurt' | 'roll' | 'guard'>('idle');
   const [npcAnim, setNpcAnim] = useState<'idle' | 'attack' | 'skill'>('idle');
   const [sosAnim, setSosAnim] = useState<'idle' | 'attack'>('idle');
   const [monsterAnim, setMonsterAnim] = useState<'idle' | 'hurt' | 'attack'>('idle');
@@ -68,11 +69,12 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
   const pal = ZONE_PALETTE[state.activeZoneId];
   const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
   const enhanceLv = state.weaponEnhanceLevels[weapon.id] ?? 0;
-  const setKey = getDominantHunterVisualSet(state.equippedArmor);
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const combat = state.combat;
   const monster = combat ? MONSTERS[combat.monsterId] : null;
   const diffMeta = DIFFICULTY_META[state.difficulty];
+  const seconds = combat ? Math.max(0, Math.ceil((combat.limitMs - combat.elapsedMs) / 1000)) : 0;
+  const clock = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
 
   useEffect(() => {
     const timers: number[] = [];
@@ -83,9 +85,9 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         seenIdsRef.current = new Set(Array.from(seenIdsRef.current).slice(-30));
       }
 
-      if (fd.isIncoming) {
+      if (fd.isIncoming || fd.defense) {
         setMonsterAnim('attack');
-        setHunterAnim('hurt');
+        setHunterAnim(fd.defense ?? 'hurt');
         timers.push(
           window.setTimeout(() => {
             setMonsterAnim('idle');
@@ -133,7 +135,9 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
 
   const hunterAnimClass =
     state.phase === 'combat'
-      ? hunterAnim === 'attack'
+      ? hunterAnim === 'roll' ? 'tactic-roll'
+        : hunterAnim === 'guard' ? 'tactic-guard'
+        : hunterAnim === 'attack'
         ? 'animate-mh-lunge'
         : hunterAnim === 'hurt'
           ? 'animate-mh-hurt'
@@ -148,7 +152,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
     npcAnim === 'skill' || npcAnim === 'attack' ? 'animate-mh-lunge' : 'animate-mh-breathe';
 
   const monsterAnimClass =
-    monsterAnim === 'hurt'
+    combat?.downMs ? 'tactic-down' : monsterAnim === 'hurt'
       ? 'animate-monster-hurt'
       : monsterAnim === 'attack'
         ? 'animate-monster-attack'
@@ -241,9 +245,18 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
           >
             {diffMeta.shortLabel}
           </span>
-          <span className="px-1.5 py-0.5 rounded bg-black/55 border border-white/10 text-[9px] font-semibold text-[#e6dcc8]">
-            {zone.name} · {weather === 'inclemency' ? zone.inclemencyName : zone.weatherInfo[weather].name}
-          </span>
+          {combat ? (
+            <span role="timer" className={`rounded border px-1.5 py-0.5 text-[11px] font-bold tabular-nums whitespace-nowrap ${
+              seconds <= 10 ? 'border-rose-400 bg-rose-950 text-rose-100' : seconds <= 30
+                ? 'border-amber-400/60 bg-black/80 text-amber-200' : 'border-white/20 bg-black/70 text-white'
+            }`}>
+              {combat.source === 'targeted' ? '讨伐剩余' : seconds <= 10 ? '即将离场' : '野外离场'} {clock}
+            </span>
+          ) : (
+            <span className="px-1.5 py-0.5 rounded bg-black/55 border border-white/10 text-[9px] font-semibold text-[#e6dcc8]">
+              {zone.name} · {weather === 'inclemency' ? zone.inclemencyName : zone.weatherInfo[weather].name}
+            </span>
+          )}
         </div>
 
         {/* Live Synergy Pills */}
@@ -292,8 +305,11 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
 
           {/* Player Hunter (High-craft illustration reflecting equipped armor set!) */}
           <div className="relative flex flex-col items-center">
+            {!!combat?.actionLockMs && <span className="absolute bottom-5 z-20 whitespace-nowrap rounded border border-orange-300/40 bg-black/85 px-1.5 py-0.5 text-[9px] text-orange-200">
+              {combat.actionName.split(' · ')[0]} · 硬直 {(Math.ceil(combat.actionLockMs / 100) / 10).toFixed(1)}s
+            </span>}
             <HunterPortrait
-              setKey={setKey}
+              loadout={currentLoadout(state)}
               animClass={hunterAnimClass}
               enhanceLevel={enhanceLv}
               redHpActive={Boolean(combat && combat.hunterRedHp > 1)}
@@ -313,6 +329,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
               <div className="relative">
                 <HunterPortrait
                   setKey={combat.sosAlly.setKey}
+                  loadout={combat.sosAlly.loadout}
                   animClass={sosAnim === 'attack' ? 'animate-mh-lunge' : 'animate-mh-breathe'}
                   frenzyOvercome
                   className="w-[64px] h-[64px] ring-2 ring-amber-300/85 shadow-[0_0_16px_rgba(251,191,36,0.55)]"

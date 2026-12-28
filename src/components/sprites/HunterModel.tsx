@@ -1,0 +1,32 @@
+import { memo } from 'react';
+import type { Loadout } from '../../types/game';
+import { resolveAppearance } from '../../engine/hunterAppearance';
+import { ARMORS, WEAPON_TYPE_META } from '../../data/equipment';
+import { CharmLayer } from './CharmLayer';
+
+const slots = ['helm', 'chest', 'arms', 'waist', 'legs'] as const;
+
+export const HunterModel = memo(function HunterModel({ loadout, previewSet }: { loadout: Loadout; previewSet?: string }) {
+  const gear = resolveAppearance(loadout, previewSet);
+  const { weapon, finish, enhance } = gear;
+  return <div className="hunter-model">
+    <img src={gear.portrait} alt={`${gear.portraitName}猎人立绘`} draggable={false} />
+    <span className="hunter-weapon" title={weapon.name} style={{
+      borderColor: finish.trim, color: finish.light,
+      filter: enhance ? `drop-shadow(0 0 ${1 + enhance}px ${finish.trim})` : undefined,
+    }}>
+      {WEAPON_TYPE_META[weapon.type].name}
+    </span>
+    {gear.charm && <svg className="hunter-charm" viewBox="99 91 42 39" role="img" aria-label={ARMORS[gear.charm].name}>
+      <CharmLayer id={gear.charm} />
+    </svg>}
+    <div className="hunter-trim">
+      {slots.map(slot => <span key={slot} title={ARMORS[loadout.equippedArmor?.[slot] ?? '']?.name}
+        style={{ backgroundColor: gear[slot]?.light }} />)}
+    </div>
+    {previewSet && <div className="hunter-caption">
+      {previewSet === gear.portraitSet ? '套装示意' : '参考立绘'} · {gear.portraitName}
+    </div>}
+  </div>;
+}, (a,b) => a.previewSet === b.previewSet && a.loadout.equippedArmor === b.loadout.equippedArmor &&
+  a.loadout.equippedWeaponId === b.loadout.equippedWeaponId && a.loadout.enhanceLevel === b.loadout.enhanceLevel);

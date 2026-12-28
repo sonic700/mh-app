@@ -86,6 +86,10 @@ export function OfflineReportModal({ report, onDismiss }: OfflineReportModalProp
           </div>
         </div>
 
+        <div className="mt-2 flex justify-between gap-3 text-[11px] tabular-nums text-stone-300">
+          <span>讨伐超时 <b className="text-amber-200">{report.timeouts}</b> 次</span>
+          <span>野外离场 <b className="text-sky-200">{report.escapes}</b> 次</span>
+        </div>
         <div className="mt-3">
           <div className="text-[11px] font-medium text-[#b8b0a1] mb-1.5">
             已自动入库素材（{matEntries.length} 种）

@@ -7,9 +7,11 @@ import { NpcsTab } from './components/NpcsTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
 import { TopHud } from './components/TopHud';
 import { ZonesTab } from './components/ZonesTab';
+import { OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
   buyPotionPack,
   craftOrEquipArmor,
+  unequipArmorSlot,
   craftOrEquipWeapon,
   craftPotionsFromHerbs,
   dispatchGatherZone,
@@ -21,6 +23,7 @@ import {
   selectSupportNpc,
   sellMaterial,
   setEncounterPolicy,
+  setHunterTactics,
   setHuntDifficulty,
 } from './engine/actions';
 import {
@@ -97,8 +100,8 @@ export function App() {
       const rawDelta = now - lastTickRef.current;
       lastTickRef.current = now;
 
-      // If browser/phone slept > 30s, calculate offline progress instead of huge single tick
-      if (rawDelta >= 30_000) {
+      // Long pauses use the offline model instead of a single simulation tick.
+      if (rawDelta >= OFFLINE_THRESHOLD_SEC * 1000) {
         setState((prev) => {
           const offline = computeOfflineProgress(prev, rawDelta / 1000);
           return offline ? offline.nextState : prev;
@@ -143,7 +146,7 @@ export function App() {
         const now = Date.now();
         const elapsed = (now - lastTickRef.current) / 1000;
         lastTickRef.current = now;
-        if (elapsed >= 30) {
+        if (elapsed >= OFFLINE_THRESHOLD_SEC) {
           setState((prev) => {
             const offline = computeOfflineProgress(prev, elapsed);
             return offline ? offline.nextState : prev;
@@ -211,6 +214,7 @@ export function App() {
               state={state}
               stats={stats}
               floatingDamages={floatingDamages}
+              onSetTactics={(tactics) => setState(prev => setHunterTactics(prev, tactics))}
               onSetEncounterPolicy={(p) => setState((prev) => setEncounterPolicy(prev, p))}
               onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
               onUsePotion={() => setState((prev) => manualUsePotion(prev))}
@@ -253,6 +257,7 @@ export function App() {
               stats={stats}
               onCraftOrEquipWeapon={(wid) => setState((prev) => craftOrEquipWeapon(prev, wid))}
               onEnhanceWeapon={(wid) => setState((prev) => enhanceEquippedWeapon(prev, wid))}
+              onUnequip={(slot) => setState(prev => unequipArmorSlot(prev, slot))}
               onCraftOrEquipArmor={(aid) => setState((prev) => craftOrEquipArmor(prev, aid))}
             />
           )}

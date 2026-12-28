@@ -1,3 +1,12 @@
+import { BATTLE_LIMIT_MS, POTION } from '../config/gameplay';
+import { PRESET_NAMES } from '../data/tactics';
+import type { HunterTactics } from '../types/game';
+import {
+  POTION_CRAFT_QTY, POTION_HERB_COST, POTION_PACK_COST, POTION_PACK_QTY, SOS_FLARE_POINT_COST,
+} from '../config/economy';
+import {
+  GATHER_DURATION_MS, SOS_ALLY_DURATION_MS, SOS_COOLDOWN_MS, SOS_FLARE_LIMIT, TRACKING_DURATION_MS,
+} from '../config/gameplay';
 import { ARMORS, WEAPONS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
@@ -14,7 +23,7 @@ import type {
   SosHunterProfile,
   ZoneId,
 } from '../types/game';
-import { DIFFICULTY_META, computeHunterStats, weaponEnhanceCost } from './stats';
+import { DIFFICULTY_META, matchText, computeHunterStats, weaponEnhanceCost } from './stats';
 
 function appendLog(
   state: GameState,
@@ -78,7 +87,7 @@ export function dispatchGatherZone(state: GameState, zoneId: ZoneId): GameState 
     activeZoneId: zoneId,
     phase: 'gathering',
     phaseProgressMs: 0,
-    phaseDurationMs: 2800,
+    phaseDurationMs: GATHER_DURATION_MS,
     combat: null,
     logs: appendLog(
       state,
@@ -98,12 +107,12 @@ export function dispatchTargetHunt(state: GameState, monsterId: string): GameSta
     targetMonsterId: monster.id,
     phase: 'tracking',
     phaseProgressMs: 0,
-    phaseDurationMs: 2200,
+    phaseDurationMs: TRACKING_DURATION_MS,
     combat: null,
     logs: appendLog(
       state,
       'combat',
-      `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）！`
+      `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）· 限时 ${BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒 · ${matchText(monster, WEAPONS[state.equippedWeaponId].element)}！`
     ),
   };
 }
@@ -121,15 +130,26 @@ export function setEncounterPolicy(state: GameState, policy: EncounterPolicy): G
   };
 }
 
+export function setHunterTactics(state: GameState, tactics: HunterTactics): GameState {
+  const weapon = WEAPONS[state.equippedWeaponId];
+  return { ...state, tactics: { ...state.tactics, [weapon.type]: tactics },
+    logs: appendLog(state, 'system', weapon.name + ' · 战术已更新为「' + PRESET_NAMES[tactics.preset] + '」') };
+}
+
 export function craftOrEquipWeapon(state: GameState, weaponId: string): GameState {
   const weapon = WEAPONS[weaponId];
   if (!weapon || state.hr < weapon.unlockHr) return state;
 
+  if (state.equippedWeaponId === weaponId) return state;
+  const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
+    weaponSpecialBuffMs: 0, weaponCooldownMs: 0, hitComboCount: 0, burstRemainingMs: 0,
+    hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
+  const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element) : '';
   if (state.ownedWeaponIds.includes(weaponId)) {
     return {
       ...state,
-      equippedWeaponId: weaponId,
-      logs: appendLog(state, 'system', `⚔ 已换装武器【${weapon.name}】`),
+      equippedWeaponId: weaponId, combat,
+      logs: appendLog(state, 'system', `⚔ 已换装武器【${weapon.name}】${matchup}`),
     };
   }
 
@@ -139,8 +159,8 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
     ...state,
     ...paid,
     ownedWeaponIds: [...state.ownedWeaponIds, weaponId],
-    equippedWeaponId: weaponId,
-    logs: appendLog(state, 'loot', `🔨 工坊锻造完成！已装备新武器【${weapon.name}】`),
+    equippedWeaponId: weaponId, combat,
+    logs: appendLog(state, 'loot', `🔨 工坊锻造完成！已装备新武器【${weapon.name}】${matchup}`),
   };
 }
 
@@ -170,7 +190,7 @@ export function enhanceEquippedWeapon(state: GameState, weaponId: string): GameS
 
 export function craftOrEquipArmor(state: GameState, armorId: string): GameState {
   const armor = ARMORS[armorId];
-  if (!armor || state.hr < armor.unlockHr) return state;
+  if (!armor || state.hr < armor.unlockHr || state.equippedArmor[armor.slot] === armorId) return state;
 
   if (state.ownedArmorIds.includes(armorId)) {
     const nextState: GameState = {
@@ -198,10 +218,8 @@ export function craftOrEquipArmor(state: GameState, armorId: string): GameState 
 }
 
 export function unequipArmorSlot(state: GameState, slot: ArmorSlot): GameState {
-  return {
-    ...state,
-    equippedArmor: { ...state.equippedArmor, [slot]: null },
-  };
+  const next = { ...state, equippedArmor: { ...state.equippedArmor, [slot]: null } };
+  return { ...next, hunterHp: Math.min(next.hunterHp, computeHunterStats(next).maxHp) };
 }
 
 export function selectSupportNpc(state: GameState, npcId: NpcId): GameState {
@@ -215,14 +233,14 @@ export function selectSupportNpc(state: GameState, npcId: NpcId): GameState {
 }
 
 export function craftPotionsFromHerbs(state: GameState): GameState {
-  if ((state.materials.herb ?? 0) < 2) return state;
+  if ((state.materials.herb ?? 0) < POTION_HERB_COST) return state;
   const honeyBonus = (state.materials.honey ?? 0) >= 1 ? 1 : 0;
   const nextMat = {
     ...state.materials,
-    herb: (state.materials.herb ?? 0) - 2,
+    herb: (state.materials.herb ?? 0) - POTION_HERB_COST,
     ...(honeyBonus ? { honey: (state.materials.honey ?? 0) - 1 } : {}),
   };
-  const gain = 2 + honeyBonus;
+  const gain = POTION_CRAFT_QTY + honeyBonus;
   return {
     ...state,
     materials: nextMat,
@@ -232,21 +250,28 @@ export function craftPotionsFromHerbs(state: GameState): GameState {
 }
 
 export function buyPotionPack(state: GameState): GameState {
-  if (state.zenny < 120) return state;
+  if (state.zenny < POTION_PACK_COST) return state;
   return {
     ...state,
-    zenny: state.zenny - 120,
-    potions: state.potions + 5,
-    logs: appendLog(state, 'system', '🧪 公会补给站购入 恢复药×5（-120z）'),
+    zenny: state.zenny - POTION_PACK_COST,
+    potions: state.potions + POTION_PACK_QTY,
+    logs: appendLog(state, 'system', `🧪 公会补给站购入 恢复药×${POTION_PACK_QTY}（-${POTION_PACK_COST}z）`),
   };
+}
+
+export function potionDelay(c: NonNullable<GameState['combat']>) {
+  c.potionCooldownMs = POTION.cooldown[c.difficulty];
+  c.hunterNextAttackMs = Math.max(0, c.hunterNextAttackMs) + POTION.delay;
 }
 
 export function manualUsePotion(state: GameState): GameState {
   const stats = computeHunterStats(state);
-  if (state.potions <= 0 || state.hunterHp >= stats.maxHp) return state;
-  const heal = Math.round(stats.maxHp * 0.5);
+  if (state.potions <= 0 || state.hunterHp >= stats.maxHp || state.combat?.potionCooldownMs || state.phase === 'resting') return state;
+  const heal = Math.round(stats.maxHp * POTION.heal);
+  const combat = state.combat && { ...state.combat, hunterRedHp: Math.max(0, state.combat.hunterRedHp - heal * .5) };
+  if (combat) potionDelay(combat);
   return {
-    ...state,
+    ...state, combat,
     potions: state.potions - 1,
     hunterHp: Math.min(stats.maxHp, state.hunterHp + heal),
     logs: appendLog(state, 'system', `🧪 手动饮用恢复药，回复 ${heal} 点体力。`),
@@ -267,8 +292,7 @@ export function sellMaterial(state: GameState, matId: string, qty: number): Game
   };
 }
 
-export const SOS_ALLY_DURATION_MS = 28_000;
-export const SOS_COOLDOWN_MS = 35_000;
+export { SOS_ALLY_DURATION_MS, SOS_COOLDOWN_MS };
 
 export function pickSosHunterProfile(
   cloudPool: SosHunterProfile[],
@@ -316,17 +340,17 @@ export function fireSosFlare(
       'crit',
       `🎆 ${isAuto ? '[危急自动求救] ' : ''}发射救难信号烟火！${
         ally.isFromCloud ? '云端好友猛男' : '荒野传说猛男'
-      }【${ally.name}】(HR${ally.hr}·${ally.archetypeTag}) 空降参战 28s 并撒出广域生命粉尘(+${healAmt}HP)！${ally.entryQuote}`
+      }【${ally.name}】(HR${ally.hr}·${ally.archetypeTag}) 空降参战 ${SOS_ALLY_DURATION_MS / 1000}s 并撒出广域生命粉尘(+${healAmt}HP)！${ally.entryQuote}`
     ),
   };
 }
 
 export function exchangeSosFlare(state: GameState): GameState {
-  if (state.sosFlares >= 5 || state.guildPoints < 80) return state;
+  if (state.sosFlares >= SOS_FLARE_LIMIT || state.guildPoints < SOS_FLARE_POINT_COST) return state;
   return {
     ...state,
-    guildPoints: state.guildPoints - 80,
-    sosFlares: Math.min(5, state.sosFlares + 1),
-    logs: appendLog(state, 'system', '🎆 消耗 80 调查点数兑换了 1 发【救难信号烟火】！'),
+    guildPoints: state.guildPoints - SOS_FLARE_POINT_COST,
+    sosFlares: Math.min(SOS_FLARE_LIMIT, state.sosFlares + 1),
+    logs: appendLog(state, 'system', `🎆 消耗 ${SOS_FLARE_POINT_COST} 调查点数兑换了 1 发【救难信号烟火】！`),
   };
 }

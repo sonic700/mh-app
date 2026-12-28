@@ -19,7 +19,14 @@ export type WeaponType =
   | 'dual_blades'
   | 'hammer'
   | 'heavy_bowgun'
-  | 'insect_glaive';
+  | 'insect_glaive'
+  | 'hunting_horn'
+  | 'lance'
+  | 'gunlance'
+  | 'switch_axe'
+  | 'charge_blade'
+  | 'light_bowgun'
+  | 'bow';
 
 export type SharpnessColor = 'yellow' | 'green' | 'blue' | 'white';
 
@@ -50,7 +57,16 @@ export type SetBonusId =
   | 'arkveld_hunger'
   | 'rey_dau_voltage'
   | 'nu_udra_mutiny'
-  | 'doshaguma_might';
+  | 'doshaguma_might'
+  | 'chatacabra'
+  | 'quematrice'
+  | 'balahara'
+  | 'lala_barina'
+  | 'uth_duna'
+  | 'rompopolo'
+  | 'ajarakan'
+  | 'hirabami'
+  | 'jin_dahaad';
 
 /** True 5-piece MH armor slots + Charm */
 export type ArmorSlot = 'helm' | 'chest' | 'arms' | 'waist' | 'legs' | 'charm';
@@ -58,6 +74,29 @@ export type ArmorSlot = 'helm' | 'chest' | 'arms' | 'waist' | 'legs' | 'charm';
 export type NpcId = 'olivia' | 'alessa' | 'rosso' | 'kai' | 'mina';
 
 export type HuntMode = 'gather' | 'hunt';
+
+export type TargetPart = 'head' | 'legs' | 'tail' | 'body' | 'break';
+export type TacticRule = 'down' | 'danger' | 'rage' | 'heal' | 'severed' | 'wound' | 'finish' | 'recover';
+export type TacticPreset = 'balanced' | 'trip' | 'sever' | 'ko' | 'counter' | 'guard' | 'tank' | 'rush' | 'safe' | 'custom';
+export type BurstTiming = 'auto' | 'ready' | 'down' | 'wound' | 'hold';
+export interface WeaponPlan {
+  timing: BurstTiming;
+  reserve: number;
+  level: number;
+  follow: boolean;
+  execute: boolean;
+  redShield: boolean;
+  keepBottle: boolean;
+}
+export interface HunterTactics {
+  plan: WeaponPlan;
+  preset: TacticPreset;
+  weights: Record<TargetPart, number>;
+  dodge: number;
+  counter: number;
+  greed: number;
+  rules: { id: TacticRule; enabled: boolean }[];
+}
 
 export type EncounterPolicy = 'fight_all' | 'skip_apex' | 'evade_all';
 
@@ -166,6 +205,7 @@ export interface MonsterDefinition {
 }
 
 export interface WeaponDefinition {
+  series: string;
   id: string;
   name: string;
   type: WeaponType;
@@ -257,6 +297,7 @@ export interface HunterDerivedStats {
   element: ElementType;
   elementValue: number;
   affinity: number;
+  mightAffinity: number;
   weaknessAffinity: number;
   woundAffinity: number;
   critMultiplier: number;
@@ -280,6 +321,7 @@ export interface HunterDerivedStats {
 }
 
 export interface FloatingDamage {
+  defense?: 'roll' | 'guard';
   id: string;
   value: number | string;
   isCrit?: boolean;
@@ -296,7 +338,14 @@ export interface FloatingDamage {
   createdAt: number;
 }
 
+export interface Loadout {
+  equippedWeaponId: string;
+  equippedArmor: Record<ArmorSlot, string | null>;
+  enhanceLevel: number;
+}
+
 export interface SosHunterProfile {
+  loadout?: Loadout;
   id: string;
   name: string;
   title: string;
@@ -314,6 +363,7 @@ export interface SosHunterProfile {
 }
 
 export interface ActiveSosAlly {
+  loadout?: Loadout;
   id: string;
   name: string;
   title: string;
@@ -334,6 +384,15 @@ export interface ActiveSosAlly {
 }
 
 export interface ActiveCombatState {
+  stamina: number;
+  recoveryDelayMs: number;
+  rollChainMs: number;
+  exhausted: boolean;
+  tripProgress: number;
+  trips: number;
+  downMs: number;
+  lastTarget?: TargetPart | 'weak';
+  lastDefense?: string;
   monsterId: string;
   difficulty: HuntDifficulty;
   source: 'encounter' | 'targeted';
@@ -347,6 +406,8 @@ export interface ActiveCombatState {
   koProgress: number;
   woundProgress: number;
   flayerProgress: number;
+  venomMs?: number;
+  regenMs?: number;
   hitComboCount: number;
   /** Red recoverable HP gauge for 怨恨 (Resentment) & 碰瓷流! */
   hunterRedHp: number;
@@ -359,6 +420,10 @@ export interface ActiveCombatState {
   frenzyProgress: number;
   frenzyTimerMs: number;
   /** Weapon-specific live mechanic state (真蓄/红刃/蓝鬼人/精准防反/浑身蓄力/龙热机关龙弹) */
+  potionCooldownMs: number;
+  actionLockMs: number;
+  actionName: string;
+  weaponCooldownMs: number;
   weaponGauge: number; // 0..100 (HBG 龙热槽 / DB 鬼人槽 / LS 气刃进度)
   weaponStage: number; // LS 刃色 0..3 | GS/Hammer 蓄力段 0..2 | DB 0普通/1鬼人 | HBG 0普通/1龙热扫射
   weaponSpecialBuffMs: number; // DB 蓝鬼人身法 / HBG 龙热机关龙弹剩余 / GS 相杀霸体
@@ -377,6 +442,7 @@ export interface ActiveCombatState {
   cartsUsed: number;
   maxCarts: number;
   elapsedMs: number;
+  limitMs: number;
 }
 
 export interface RandomEventChoice {
@@ -422,6 +488,8 @@ export interface OfflineReport {
   gatherCycles: number;
   kills: number;
   carts: number;
+  timeouts: number;
+  escapes: number;
   zennyGained: number;
   expGained: number;
   materialsGained: Record<string, number>;
@@ -452,6 +520,7 @@ export interface GameState {
   activeZoneId: ZoneId;
   targetMonsterId: string;
   encounterPolicy: EncounterPolicy;
+  tactics: Partial<Record<WeaponType, HunterTactics>>;
   phase: ActivityPhase;
   phaseProgressMs: number;
   phaseDurationMs: number;

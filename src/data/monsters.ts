@@ -1,9 +1,21 @@
-import type { MonsterDefinition } from '../types/game';
+import { ATTACK_SCALE } from '../config/gameplay';
+import type { ElementType, HuntDifficulty, MonsterDefinition } from '../types/game';
 
 /**
  * Monster Hunter Wilds datamined-aligned hitzones (slash / blunt / ammo, 0..80)
  * and elemental absorption values (0..30), tail sever & KO mechanics.
  */
+// 上位波衣龙的连击比下位密集，不把上位专用参数叠到历战。
+export function attackProfile(m: MonsterDefinition, difficulty: HuntDifficulty) {
+  return difficulty === 'high' && m.id === 'uth_duna' ? { attack: 84, attackIntervalMs: 1700 } : m;
+}
+
+export function monsterAttackScale(m: MonsterDefinition, difficulty: HuntDifficulty) {
+  if (difficulty === 'low' && m.rank > 1) return ATTACK_SCALE.lateLow;
+  if (difficulty === 'tempered' && m.isApex) return m.rank >= 6 ? ATTACK_SCALE.final : ATTACK_SCALE.apex;
+  return ATTACK_SCALE[difficulty];
+}
+
 export const MONSTERS: Record<string, MonsterDefinition> = {
   chatacabra: {
     id: 'chatacabra',
@@ -455,5 +467,10 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
     flavor: '白之孤影！常规属性吸收偏低(10)，推荐物理满会心流、碰瓷逆袭流或锁刃加速再生流正面硬刚！',
   },
 };
+
+export function immuneElements(monster: MonsterDefinition) {
+  return (Object.keys(monster.elemHitzones) as ElementType[])
+    .filter(el => el !== 'none' && monster.elemHitzones[el] === 0);
+}
 
 export const MONSTER_LIST: MonsterDefinition[] = Object.values(MONSTERS);

@@ -223,6 +223,42 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
 };
 
 export const SET_BONUSES: Record<SetBonusId, SetBonusDefinition> = {
+  chatacabra: {
+    id: 'chatacabra', name: '缠蛙之岩肤', setName: '缠蛙α',
+    twoPieceDesc: '【2件】防御 +18', fourPieceDesc: '【4件】体力上限 +20',
+  },
+  quematrice: {
+    id: 'quematrice', name: '炎尾龙之引燃', setName: '炎尾龙α',
+    twoPieceDesc: '【2件】火属性值 +18%', fourPieceDesc: '【4件】火属性武器基础攻 +8%',
+  },
+  balahara: {
+    id: 'balahara', name: '沙海龙之逐浪', setName: '沙海龙α',
+    twoPieceDesc: '【2件】水属性值 +18%', fourPieceDesc: '【4件】精神抖擞的耐力惩罚取消，额外会心 +6%',
+  },
+  lala_barina: {
+    id: 'lala_barina', name: '刺花蜘蛛之盛放', setName: '刺花蜘蛛α',
+    twoPieceDesc: '【2件】会心 +6%', fourPieceDesc: '【4件】连击期间物理伤害 +9%',
+  },
+  uth_duna: {
+    id: 'uth_duna', name: '波衣龙之水幕', setName: '波衣龙α',
+    twoPieceDesc: '【2件】体力上限 +18', fourPieceDesc: '【4件】受到伤害减少 12%',
+  },
+  rompopolo: {
+    id: 'rompopolo', name: '沼喷龙之毒雾', setName: '沼喷龙α',
+    twoPieceDesc: '【2件】命中后施毒 4 秒，每秒造成基础攻 4% 的伤害', fourPieceDesc: '【4件】毒雾伤害提升到每秒基础攻的 8%',
+  },
+  ajarakan: {
+    id: 'ajarakan', name: '赫猿兽之崩裂', setName: '赫猿兽α',
+    twoPieceDesc: '【2件】部位破坏积蓄 +20%', fourPieceDesc: '【4件】破位后物理伤害 +15%',
+  },
+  hirabami: {
+    id: 'hirabami', name: '风铗龙之轻羽', setName: '风铗龙α',
+    twoPieceDesc: '【2件】攻击间隔缩短 5%', fourPieceDesc: '【4件】普通攻击有 12% 概率被回避',
+  },
+  jin_dahaad: {
+    id: 'jin_dahaad', name: '冻峰龙之冰垒', setName: '冻峰龙α',
+    twoPieceDesc: '【2件】防御 +35', fourPieceDesc: '【4件】冰属性值 +25%，受到伤害减少 8%',
+  },
   gore_eclipse: {
     id: 'gore_eclipse',
     name: '黑蚀龙之力',
@@ -234,8 +270,8 @@ export const SET_BONUSES: Record<SetBonusId, SetBonusDefinition> = {
     id: 'arkveld_hunger',
     name: '锁刃龙之饥饿',
     setName: '锁刃龙α',
-    twoPieceDesc: '【2件】加速再生 I：每连续命中 5 次恢复 6% 最大体力',
-    fourPieceDesc: '【4件】加速再生 II：每连续命中 5 次恢复 13% 最大体力（站撸历战不死续航）',
+    twoPieceDesc: '【2件】加速再生 I：持续命中每满 6 秒恢复 6% 最大体力',
+    fourPieceDesc: '【4件】加速再生 II：持续命中每满 6 秒恢复 13% 最大体力',
   },
   rey_dau_voltage: {
     id: 'rey_dau_voltage',
@@ -248,7 +284,7 @@ export const SET_BONUSES: Record<SetBonusId, SetBonusDefinition> = {
     id: 'nu_udra_mutiny',
     name: '狱焰蛸之叛逆',
     setName: '狱焰蛸α',
-    twoPieceDesc: '【2件】怨恨红血生效时，每次攻击额外附带 35 点黑炎灼伤',
+    twoPieceDesc: '【2件】怨恨红血生效时，按招式周期附带黑炎灼伤（每秒约 24 点）',
     fourPieceDesc: '【4件】红血期间基础攻额外 +12%，且受击伤害降低 15%（碰瓷流核心）',
   },
   doshaguma_might: {

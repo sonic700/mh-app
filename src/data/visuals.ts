@@ -1,3 +1,4 @@
+import { FINISHES } from './equipmentVisuals';
 import type { NpcId } from '../types/game';
 
 /**
@@ -5,14 +6,20 @@ import type { NpcId } from '../types/game';
  * and 2x2 tribal guild monster emblem sheets.
  */
 
-export const HUNTER_SET_IMAGES: Record<string, string> = {
+export const HUNTER_SET_IMAGES = {
   hope: '/assets/hunters/hope.jpg',
   rey_dau: '/assets/hunters/rey_dau.jpg',
   uth_duna: '/assets/hunters/uth_duna.jpg',
   nu_udra: '/assets/hunters/nu_udra.jpg',
   gore: '/assets/hunters/gore.jpg',
   arkveld: '/assets/hunters/arkveld.jpg',
-};
+} as const;
+
+export type PortraitSet = keyof typeof HUNTER_SET_IMAGES;
+
+export function hasPortrait(key: string): key is PortraitSet {
+  return Object.hasOwn(HUNTER_SET_IMAGES, key);
+}
 
 export const NPC_PORTRAIT_IMAGES: Record<NpcId, { image: string; fixedGearLabel: string }> = {
   olivia: {
@@ -78,11 +85,6 @@ export const SEIKRET_SPRITE: SpriteCell = {
 };
 
 export const SET_ACCENT_COLOR: Record<string, string> = {
-  hope: '#64a3bd',
-  rey_dau: '#f2c94c',
-  uth_duna: '#5ec7eb',
-  nu_udra: '#ff7033',
-  gore: '#b875ff',
-  arkveld: '#e2e8f0',
+  ...Object.fromEntries(Object.entries(FINISHES).map(([key, f]) => [key, f.light])),
   charm: '#eab85c',
 };

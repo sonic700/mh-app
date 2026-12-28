@@ -1,0 +1,37 @@
+export const WEATHER_DURATION_MS = 75_000;
+export const GATHER_DURATION_MS = 2_800;
+export const TRACKING_DURATION_MS = 2_200;
+export const RESTING_DURATION_MS = 4_000;
+export const EVENT_EXPIRE_MS = 14_000;
+
+export const BATTLE_LIMIT_MS = {
+  targeted: { low: 60_000, high: 90_000, tempered: 180_000 },
+  encounter: { low: 30_000, high: 45_000, tempered: 90_000 },
+};
+export const PHYSICAL_MATCH = .85;
+export const ELEMENT_MATCH = [
+  { max: 0, multiplier: 0, label: '免疫' },
+  { max: 5, multiplier: .25, label: '极强抗性' },
+  { max: 10, multiplier: .55, label: '强抗性' },
+  { max: 15, multiplier: .85, label: '抗性' },
+  { max: 20, multiplier: 1.1, label: '有效' },
+  { max: 25, multiplier: 1.35, label: '弱点' },
+  { max: Infinity, multiplier: 1.6, label: '极弱点' },
+];
+
+export const OFFLINE_THRESHOLD_SEC = 30;
+export const OFFLINE_CAP_SEC = 12 * 3_600;
+
+export const SOS_FLARE_LIMIT = 5;
+export const SOS_REGEN_MS = 60_000;
+export const SOS_ALLY_DURATION_MS = 28_000;
+export const SOS_COOLDOWN_MS = 35_000;
+
+export const POTION = { heal: .4, delay: 800, cooldown: { low: 2000, high: 3000, tempered: 3500 } };
+export const ATTACK_SCALE = { low: 1, lateLow: 1.15, high: 2, tempered: 2.35, apex: 2.2, final: 2.08 };
+
+export const STAMINA = {
+  max: 100, recovery: 12, roll: 20, chainRoll: 30, perfect: 10, guard: 15,
+  heavyGuard: 35, demonDrain: 6, bowSlide: 15, delayMs: 850, chainMs: 3000, recoverAt: 30,
+};
+export const TRIP = { durationMs: 4000, resistance: .4, damageBonus: 1.18 };

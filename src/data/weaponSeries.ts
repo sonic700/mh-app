@@ -1,0 +1,154 @@
+import type { ElementType, DamageType, SkillId, WeaponDefinition, WeaponType } from '../types/game';
+import { MONSTERS } from './monsters';
+
+export const WEAPON_TYPE_META: Record<
+  WeaponType,
+  { name: string; damageType: DamageType; tag: string; styleDesc: string }
+> = {
+  greatsword: {
+    name: '大剑',
+    damageType: 'slash',
+    tag: '斩击·蓄力断尾',
+    styleDesc: '极高单发动作值，蓄力重斩极易断尾与撕开伤口',
+  },
+  longsword: {
+    name: '太刀',
+    damageType: 'slash',
+    tag: '斩击·居合登龙',
+    styleDesc: '居合升刃，登龙降刃。保红刃持续连斩或在倒地时集中爆发。',
+  },
+  sns: {
+    name: '单手剑',
+    damageType: 'slash',
+    tag: '斩击·攻守兼备',
+    styleDesc: '出手极快兼顾防御，适合连击/锁刃刺击/盾反稳挂',
+  },
+  dual_blades: {
+    name: '双剑',
+    damageType: 'slash',
+    tag: '斩击·属性极速',
+    styleDesc: '超高频连击触发属性强化、会心击【属性】与加速再生',
+  },
+  hammer: {
+    name: '大锤',
+    damageType: 'blunt',
+    tag: '打击·气绝破甲',
+    styleDesc: '专精打击肉质与头部气绝(KO)，频繁将怪物砸晕倒地',
+  },
+  heavy_bowgun: {
+    name: '重弩',
+    damageType: 'ammo',
+    tag: '弹药·远程压制',
+    styleDesc: '远程减免怪物近战伤害18%，专打弹肉质与属性贯通',
+  },
+  insect_glaive: {
+    name: '操虫棍',
+    damageType: 'slash',
+    tag: '斩击·三灯飞天螺旋',
+    styleDesc: '猎虫采集红/白/橙三灯全面强化，满灯释放飞天螺旋斩并闪避地面攻势',
+  },
+  hunting_horn: { name: '狩猎笛', damageType: 'blunt', tag: '演奏', styleDesc: '四音奏响战歌，提升猎人与同伴伤害' },
+  lance: { name: '长枪', damageType: 'slash', tag: '精准格挡', styleDesc: '持盾三连刺，精准防御后强化反击' },
+  gunlance: { name: '铳枪', damageType: 'slash', tag: '炮击', styleDesc: '装填后全弹发射，周期性使用龙击炮' },
+  switch_axe: { name: '斩斧', damageType: 'slash', tag: '剑斧变形', styleDesc: '斧形态充能，剑形态引爆属性解放' },
+  charge_blade: { name: '盾斧', damageType: 'slash', tag: '蓄瓶', styleDesc: '蓄瓶强化盾牌，再释放超高出力' },
+  light_bowgun: { name: '轻弩', damageType: 'ammo', tag: '速射', styleDesc: '四发弹匣，末弹速射后装填，滑步回避' },
+  bow: { name: '弓', damageType: 'ammo', tag: '蓄力', styleDesc: '以追踪箭标记目标，蓄满射出龙之箭' },
+};
+
+// 每一行代表同一批素材可打造的装备，装备解锁不能早于素材来源。
+type Series = [prefix: string, raw: number, affinity: number, element: ElementType, value: number,
+  main: string, secondary: string, skill: SkillId, defense: number];
+const series: Record<string, Series> = {
+  hope: ['希望', 110, 5, 'none', 0, 'earth_crystal', 'monster_bone_s', 'attack_boost', 18],
+  chatacabra: ['缠蛙砂岩', 127, 0, 'none', 0, 'chatacabra_hide', 'chatacabra_jaw', 'defense_boost', 28],
+  quematrice: ['炎尾烈焰', 121, 5, 'fire', 170, 'quematrice_scale', 'quematrice_igniter', 'attack_boost', 30],
+  balahara: ['沙海涡流', 132, 5, 'water', 200, 'balahara_shell', 'balahara_pearl', 'element_boost', 36],
+  doshaguma: ['辟兽刚颚', 149, 0, 'none', 0, 'doshaguma_fur', 'doshaguma_fang', 'counterstrike', 44],
+  lala_barina: ['刺花蔷薇', 132, 20, 'none', 0, 'lala_barina_floret', 'scarlet_amber', 'critical_eye', 40],
+  rey_dau: ['煌雷苍鸣', 156, 10, 'thunder', 290, 'rey_dau_scale', 'rey_dau_plate', 'crit_element', 59],
+  rompopolo: ['沼喷蚀雾', 176, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 62],
+  uth_duna: ['波衣激流', 168, 5, 'water', 320, 'uth_duna_scale', 'uth_duna_gem', 'element_boost', 71],
+  ajarakan: ['赫猿熔拳', 185, 0, 'fire', 240, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 75],
+  nu_udra: ['狱焰黑炎', 181, 5, 'fire', 370, 'nu_udra_tentacle', 'nu_udra_gem', 'resentment', 80],
+  hirabami: ['风铗寒羽', 183, 15, 'ice', 300, 'hirabami_membrane', 'frost_crystal', 'focus', 82],
+  gore: ['黑蚀黯影', 194, 25, 'dragon', 310, 'gore_scale', 'gore_feeler', 'critical_boost', 87],
+  jin_dahaad: ['冻峰绝寒', 209, 0, 'ice', 420, 'jin_dahaad_plate', 'jin_dahaad_gem', 'agitator', 96],
+  arkveld: ['锁刃孤影', 218, 5, 'dragon', 360, 'arkveld_chainblade', 'arkveld_gem', 'flayer', 97],
+};
+
+export const SERIES = Object.entries(series).map(([key, row]) => {
+  const [prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense] = row;
+  const monster = MONSTERS[key === 'gore' ? 'gore_magala' : key];
+  const unlockHr = monster?.unlockHr ?? 1;
+  const rarity: WeaponDefinition['rarity'] = !monster ? 1 : unlockHr === 1 ? 2 : unlockHr === 2 ? 3 : unlockHr <= 4 ? 4 : unlockHr === 5 ? 5 : 6;
+  const price = monster?.zennyReward ?? 0;
+  return { key, prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense,
+    price, rarity, unlockHr, label: monster?.name ?? '希望' };
+});
+
+// 动作值按完整循环校准，破坏和断尾积蓄按攻击间隔折算。
+type Profile = [suffix: string, ms: number, motion: number, wound: number, part: number, ko: number, tail: number, skill: SkillId];
+const profiles: Record<WeaponType, Profile> = {
+  longsword: ['ls', 1400, 35, 14, 13, 0, 19, 'critical_eye'],
+  greatsword: ['gs', 2380, 55, 16, 19, 0, 20, 'focus'],
+  sns: ['sns', 980, 30, 14, 12, 8, 14, 'burst'],
+  dual_blades: ['db', 780, 19, 12, 11, 0, 15, 'burst'],
+  hammer: ['hammer', 1950, 47, 14, 18, 23, 0, 'partbreaker'],
+  hunting_horn: ['horn', 1710, 48, 13, 14, 18, 0, 'divine_blessing'],
+  lance: ['lance', 1280, 35, 13, 14, 0, 16, 'defense_boost'],
+  gunlance: ['gunlance', 1650, 42, 14, 19, 0, 11, 'partbreaker'],
+  switch_axe: ['sa', 1450, 39, 15, 15, 0, 17, 'burst'],
+  charge_blade: ['cb', 1520, 39, 14, 16, 8, 15, 'focus'],
+  insect_glaive: ['glaive', 1150, 23, 13, 12, 0, 14, 'critical_eye'],
+  light_bowgun: ['lbg', 850, 30, 14, 12, 0, 0, 'burst'],
+  heavy_bowgun: ['hbg', 1580, 51, 15, 17, 0, 0, 'maximum_might'],
+  bow: ['bow', 1180, 32, 16, 12, 0, 0, 'focus'],
+};
+
+const signature: Record<string, [string, WeaponDefinition['skills']]> = {
+  hope_longsword: ['希望之刀 I', { critical_eye: 1 }],
+  hope_greatsword: ['希望大剑 I', { focus: 1 }],
+  hope_sns: ['希望之剑 I', { defense_boost: 1, botanist: 1 }],
+  hope_dual_blades: ['希望双刃 I', { critical_eye: 1, burst: 1 }],
+  hope_hammer: ['希望大锤 I', { partbreaker: 1 }],
+  hope_hbg: ['希望重弩 I', { attack_boost: 1 }],
+  hope_glaive: ['希望长棍 I', { critical_eye: 1, focus: 1 }],
+  quematrice_gs: ['炎尾烈焰大剑', { focus: 1, attack_boost: 1 }],
+  balahara_db: ['沙海螺旋水双刃', { element_boost: 1, crit_element: 1 }],
+  lala_barina_sns: ['刺花蔷薇刺剑', { critical_eye: 2, critical_boost: 1 }],
+  doshaguma_hammer: ['辟兽刚颚重锤', { counterstrike: 1, partbreaker: 1 }],
+  rey_dau_ls: ['煌雷苍鸣太刀', { crit_element: 2, focus: 1 }],
+  uth_duna_hbg: ['波衣激流重弩', { element_boost: 2, burst: 1 }],
+  nu_udra_db: ['黑炎狱焰双刃', { resentment: 2, crit_element: 1 }],
+  gore_ls: ['黑蚀黯影太刀', { critical_boost: 2, antivirus: 1 }],
+  jin_dahaad_gs: ['冻峰绝寒巨剑', { focus: 2, counterstrike: 1 }],
+  arkveld_ls: ['锁刃孤影太刀', { flayer: 2, critical_boost: 2 }],
+  arkveld_hammer: ['锁刃破界战锤', { partbreaker: 2, attack_boost: 2 }],
+  lala_barina_glaive: ['刺花蔷薇虫棍', { burst: 2, critical_eye: 2 }],
+  gore_glaive: ['黑蚀黯穹操虫棍', { critical_boost: 2, antivirus: 1 }],
+  arkveld_glaive: ['锁刃苍空操虫棍', { flayer: 2, partbreaker: 2 }],
+};
+
+export const WEAPON_LIST = SERIES.flatMap((s) =>
+  (Object.keys(profiles) as WeaponType[]).map((type): WeaponDefinition => {
+    const [suffix, attackIntervalMs, motionValue, wound, part, ko, tail, skill] = profiles[type];
+    const meta = WEAPON_TYPE_META[type];
+    const initial = s.key === 'hope';
+    const id = s.key + '_' + (initial && ['ls', 'db', 'gs'].includes(suffix) ? type : suffix);
+    const power = (rate: number) => Math.round(rate * attackIntervalMs / 1000 * (1 + (s.rarity - 1) * .09));
+    const skills = { [s.skill]: s.rarity >= 4 ? 2 : 1 };
+    if (s.rarity >= 3) skills[skill] = (skills[skill] ?? 0) + 1;
+    return {
+      id, type, series: s.key, damageType: meta.damageType, name: signature[id]?.[0] ?? s.prefix + meta.name,
+      trueRaw: s.trueRaw, affinity: s.affinity, element: s.element, elementValue: s.elementValue,
+      rarity: s.rarity, unlockHr: s.unlockHr, sharpness: s.rarity >= 6 ? 'white' : s.rarity >= 4 ? 'blue' : 'green',
+      motionValue, attackIntervalMs, woundPower: power(wound), partBreakPower: power(part),
+      koPower: power(ko), tailSeverPower: power(tail), skills: signature[id]?.[1] ?? skills,
+      craftCost: initial ? { zenny: 0, materials: {} } : {
+        zenny: Math.round(s.price * 1.6), materials: { [s.main]: 3 + s.rarity, [s.secondary]: 1 },
+      },
+      description: s.label + '系列 · ' + meta.styleDesc,
+    };
+  })
+);

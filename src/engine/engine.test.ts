@@ -73,7 +73,7 @@ describe('MH Wilds Datamined Idle Engine v2', () => {
     expect(enragedCounterHit.damage).toBeGreaterThan(calmHit.damage * 1.45);
   });
 
-  it('differentiates build archetypes and core mechanics across all 6 weapon types', () => {
+  it('differentiates build archetypes and core mechanics across the original weapon types', () => {
     const base = {
       ...createInitialGameState(1000),
       hr: 8,
@@ -227,6 +227,20 @@ describe('MH Wilds Datamined Idle Engine v2', () => {
     expect(sawSosDmg).toBe(true);
   });
 
+  it('clears weapon-specific gauges on a real switch and preserves the ongoing hunt', () => {
+    const state = dispatchTargetHunt(createInitialGameState(1), 'quematrice');
+    let active = state;
+    for (let i = 0; i < 25 && !active.combat?.weaponGauge; i++) {
+      active = stepGameState(active, 250, () => .5, 250 * i).state;
+    }
+    expect(active.combat?.weaponGauge).toBeGreaterThan(0);
+    const next = craftOrEquipWeapon(active, 'hope_bow');
+    expect(next.combat?.weaponGauge).toBe(0);
+    expect(next.combat?.weaponStage).toBe(0);
+    expect(next.combat?.monsterHp).toBe(active.combat?.monsterHp);
+    expect(next.equippedWeaponId).toBe('hope_bow');
+  });
+
   it('computes offline progress cleanly across difficulties', () => {
     const state = dispatchTargetHunt(createInitialGameState(1000), 'chatacabra');
     const offline = computeOfflineProgress(state, 1800, () => 0.4);
@@ -234,4 +248,18 @@ describe('MH Wilds Datamined Idle Engine v2', () => {
     expect(offline!.report.kills).toBeGreaterThan(10);
     expect(offline!.report.zennyGained).toBeGreaterThan(0);
   });
+});
+
+it('离线估算考虑装备不变时的药品供应和战术', () => {
+  const s = dispatchTargetHunt({ ...createInitialGameState(1000), hr: 8, difficulty: 'high',
+    autoBuyPotions: false, potions: 0 }, 'uth_duna');
+  const undergeared = computeOfflineProgress(s, 3600, () => .5)!.report;
+  expect(undergeared.kills).toBe(0);
+  expect(undergeared.timeouts).toBeGreaterThan(0);
+  const thunder = { ...s, equippedWeaponId: 'rey_dau_ls' };
+  const empty = computeOfflineProgress(thunder, 3600, () => .5)!.report;
+  const supplied = computeOfflineProgress({ ...thunder, potions: 2000 }, 3600, () => .5)!.report;
+  expect(empty.kills).toBeGreaterThan(0);
+  expect(supplied.kills).toBeGreaterThan(empty.kills);
+  expect(supplied.carts / supplied.kills).toBeLessThanOrEqual(empty.carts / empty.kills);
 });

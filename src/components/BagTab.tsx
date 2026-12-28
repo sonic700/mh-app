@@ -12,6 +12,8 @@ import {
   Settings2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { POTION_HERB_COST, POTION_PACK_COST, POTION_PACK_QTY, SOS_FLARE_POINT_COST } from '../config/economy';
+import { OFFLINE_CAP_SEC, OFFLINE_THRESHOLD_SEC, SOS_ALLY_DURATION_MS, SOS_FLARE_LIMIT } from '../config/gameplay';
 import { MATERIALS } from '../data/materials';
 import { MONSTER_LIST } from '../data/monsters';
 import { DEFAULT_SOS_HUNTERS, buildMySosCard, fetchCloudSosPool } from '../data/sosHunters';
@@ -95,7 +97,7 @@ export function BagTab({
     .filter(([id, qty]) => qty > 0 && Boolean(MATERIALS[id]))
     .sort((a, b) => (MATERIALS[b[0]]?.rarity ?? 1) - (MATERIALS[a[0]]?.rarity ?? 1));
 
-  const canCraftPotion = (state.materials.herb ?? 0) >= 2;
+  const canCraftPotion = (state.materials.herb ?? 0) >= POTION_HERB_COST;
 
   const handleCopySave = () => {
     const code = exportSaveCode(state);
@@ -123,6 +125,7 @@ export function BagTab({
           </span>
         </div>
 
+        <p className="mt-2 text-[10px] text-stone-400 leading-4">恢复 40% 体力，攻击推迟 0.8 秒。手动与自动共用冷却：下位 2 秒、上位 3 秒、历战 3.5 秒。</p>
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -130,15 +133,15 @@ export function BagTab({
             onClick={onCraftPotions}
             className="py-2 px-2.5 rounded-xl bg-emerald-500/16 border border-emerald-500/35 text-[11px] font-bold text-emerald-200 disabled:opacity-40 active:scale-95 transition"
           >
-            调合恢复药 (药草×2)
+            调合恢复药 (药草×{POTION_HERB_COST})
           </button>
           <button
             type="button"
-            disabled={state.zenny < 120}
+            disabled={state.zenny < POTION_PACK_COST}
             onClick={onBuyPotions}
             className="py-2 px-2.5 rounded-xl bg-[#d6a34a]/16 border border-[#d6a34a]/40 text-[11px] font-bold text-[#f6d99a] disabled:opacity-40 active:scale-95 transition"
           >
-            购入×5 (120z)
+            购入×{POTION_PACK_QTY} ({POTION_PACK_COST}z)
           </button>
         </div>
 
@@ -163,7 +166,7 @@ export function BagTab({
         </div>
 
         <div className="mt-2 flex items-center justify-between text-[11px]">
-          <span className="text-[#b4aca0]">药水耗尽时自动向公会补购 (120z/5瓶)</span>
+          <span className="text-[#b4aca0]">药水耗尽时自动向公会补购 ({POTION_PACK_COST}z/{POTION_PACK_QTY}瓶)</span>
           <button
             type="button"
             onClick={onToggleAutoBuy}
@@ -379,21 +382,21 @@ export function BagTab({
                 🎆 救难信号 · 异步猛男助战池
               </span>
               <span className="text-[10px] text-amber-200 font-bold tabular-nums">
-                烟火 ×{state.sosFlares}/5
+                烟火 ×{state.sosFlares}/{SOS_FLARE_LIMIT}
               </span>
             </div>
             <p className="mt-1 text-[10px] text-[#a8a194] leading-snug">
               当前猛男池：内置传说猛男 {DEFAULT_SOS_HUNTERS.length} 位 + 云端好友{' '}
-              {state.cloudSosPool.length} 位。放烟火无延迟空降猛男帮砍 28s 并撒广域生命粉尘！
+              {state.cloudSosPool.length} 位。放烟火无延迟空降猛男帮砍 {SOS_ALLY_DURATION_MS / 1000}s 并撒广域生命粉尘！
             </p>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               <button
                 type="button"
-                disabled={state.sosFlares >= 5 || state.guildPoints < 80}
+                disabled={state.sosFlares >= SOS_FLARE_LIMIT || state.guildPoints < SOS_FLARE_POINT_COST}
                 onClick={onExchangeSosFlare}
                 className="py-1.5 px-2 rounded-xl bg-amber-500/16 border border-amber-400/40 text-[10px] font-bold text-amber-200 disabled:opacity-40 active:scale-95"
               >
-                80pts换烟火
+                {SOS_FLARE_POINT_COST}pts换烟火
               </button>
               <button
                 type="button"
@@ -551,7 +554,7 @@ export function BagTab({
               离线挂机补算体验
             </div>
             <p className="mt-1 text-[10px] text-[#9b9589] leading-relaxed">
-              关闭页面超过 30 秒重新打开会自动按当前配装与区域补算最高 12 小时离线收益。你也可以点下方按钮立即模拟一次 30 分钟离线结算：
+              离线满 {OFFLINE_THRESHOLD_SEC} 秒后重新打开会自动按当前配装与区域补算最高 {OFFLINE_CAP_SEC / 3600} 小时离线收益。你也可以点下方按钮立即模拟一次 30 分钟离线结算：
             </p>
             <button
               type="button"

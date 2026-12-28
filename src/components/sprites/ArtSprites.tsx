@@ -1,4 +1,5 @@
 import {
+  hasPortrait,
   HUNTER_SET_IMAGES,
   MONSTER_ICON_SPRITES,
   NPC_PORTRAIT_IMAGES,
@@ -6,7 +7,8 @@ import {
   SEIKRET_SPRITE,
   type SpriteCell,
 } from '../../data/visuals';
-import type { NpcId } from '../../types/game';
+import { HunterModel } from './HunterModel';
+import type { Loadout, NpcId } from '../../types/game';
 
 interface SpriteBoxProps {
   sprite: SpriteCell;
@@ -141,7 +143,8 @@ export function SeikretIcon({ className = 'w-16 h-16' }: { className?: string })
 }
 
 interface HunterPortraitProps {
-  setKey: string;
+  setKey?: string;
+  loadout?: Loadout;
   animClass?: string;
   className?: string;
   enhanceLevel?: number;
@@ -153,14 +156,15 @@ interface HunterPortraitProps {
  * High-craft Monster Hunter Wilds full-body Hunter illustration reflecting equipped armor set.
  */
 export function HunterPortrait({
-  setKey,
+  setKey = 'hope',
+  loadout,
   animClass = 'animate-mh-breathe',
   className = 'w-28 h-28',
   enhanceLevel = 0,
   redHpActive = false,
   frenzyOvercome = false,
 }: HunterPortraitProps) {
-  const src = HUNTER_SET_IMAGES[setKey] ?? HUNTER_SET_IMAGES.hope;
+  const src = HUNTER_SET_IMAGES[hasPortrait(setKey) ? setKey : 'hope'];
   const ringStyle = frenzyOvercome
     ? 'ring-2 ring-purple-400/70 shadow-[0_0_16px_rgba(192,132,252,0.45)]'
     : redHpActive
@@ -171,13 +175,12 @@ export function HunterPortrait({
     <div
       className={`relative rounded-2xl overflow-hidden bg-[#101217] ${ringStyle} ${className} ${animClass} select-none shrink-0`}
     >
-      <img
+      {loadout ? <HunterModel loadout={loadout} /> : <img
         src={src}
-        alt="猎人模型"
-        className="w-full h-full object-cover object-top scale-105"
+        alt="支援猎人立绘"
+        className="w-full h-full object-cover object-top"
         draggable={false}
-      />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-black/80 to-transparent" />
+      />}
       {enhanceLevel > 0 && (
         <span className="absolute top-1 right-1 px-1 py-[1px] rounded bg-black/75 border border-[#f2c97d]/50 text-[8px] font-black text-[#ffe082]">
           +{enhanceLevel}

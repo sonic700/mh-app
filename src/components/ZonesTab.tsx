@@ -12,9 +12,11 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { MATERIALS } from '../data/materials';
-import { MONSTER_LIST } from '../data/monsters';
+import { BATTLE_LIMIT_MS } from '../config/gameplay';
+import { WEAPONS } from '../data/equipment';
+import { immuneElements, MONSTER_LIST } from '../data/monsters';
 import { ZONE_ORDER, ZONES } from '../data/zones';
-import { DIFFICULTY_META, ELEMENT_META } from '../engine/stats';
+import { DIFFICULTY_META, ELEMENT_META, elementMatch, matchText } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
 import { MonsterIcon } from './sprites/ArtSprites';
 
@@ -38,6 +40,7 @@ export function ZonesTab({
   const zoneUnlocked = state.hr >= zone.unlockHr;
   const isGatheringHere = state.mode === 'gather' && state.activeZoneId === selectedZone;
   const diffMeta = DIFFICULTY_META[state.difficulty];
+  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
 
   const zoneMonsters = MONSTER_LIST.filter((m) => m.zoneId === selectedZone);
 
@@ -206,7 +209,7 @@ export function ZonesTab({
         <div className="flex items-center justify-between px-1">
           <h3 className="text-xs font-bold text-[#f0dec0] flex items-center gap-1.5">
             <Crosshair className="w-3.5 h-3.5 text-rose-400" />
-            {zone.name} · 指定讨伐（{diffMeta.shortLabel}）
+            {zone.name} · 指定讨伐（{diffMeta.shortLabel} · {BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒）
           </h3>
           <span className="text-[10px] text-[#8d867a]">肉质：斩/打/弹</span>
         </div>
@@ -221,6 +224,8 @@ export function ZonesTab({
             .filter(([el, val]) => el !== 'none' && val >= 18)
             .sort((a, b) => b[1] - a[1]);
 
+          const immunities = immuneElements(m);
+          const blocked = elementMatch(m, weapon.element).multiplier === 0;
           const scaledHp = Math.round(m.maxHp * diffMeta.hpMult);
           const scaledZenny = Math.round(m.zennyReward * diffMeta.rewardMult);
 
@@ -270,6 +275,14 @@ export function ZonesTab({
                     </span>
                   </div>
 
+                  <div className="mt-1 flex flex-wrap gap-x-2 text-[10px]">
+                    <span className={blocked ? 'font-bold text-rose-300' : 'text-stone-300'}>
+                      当前 · {matchText(m, weapon.element)}{blocked && '，需换武器'}
+                    </span>
+                    {!blocked && immunities.length > 0 && <span className="text-rose-300">
+                      免疫：{immunities.map(el => ELEMENT_META[el].label).join('、')}
+                    </span>}
+                  </div>
                   <div className="mt-1.5 flex items-center justify-between gap-1.5 flex-wrap">
                     <div className="flex items-center gap-1 flex-wrap">
                       {weakList.length === 0 ? (
