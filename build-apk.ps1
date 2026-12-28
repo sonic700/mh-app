@@ -205,6 +205,9 @@ Write-Host "OTA APK : $LatestApk"
 Write-Host "Manifest: $verPath"
 Write-Host "Size    : $($info.Length) bytes ($([Math]::Round($info.Length / 1048576.0, 2)) MB)"
 Write-Host "SHA256  : $sha"
+if ($info.Length -gt 19922944) {
+    Write-Warning "APK exceeds 19 MB! jsDelivr CDN blocks files > 20 MB with HTTP 403. Optimize public/assets before pushing OTA!"
+}
 
 if ($InstallAdb) {
     Write-Host "[adb] Installing APK to connected Xiaomi 14..." -ForegroundColor Yellow

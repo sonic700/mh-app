@@ -1,9 +1,9 @@
 {
-    "versionCode":  5,
-    "versionName":  "1.1.1",
+    "versionCode":  6,
+    "versionName":  "1.1.2",
     "apkFile":  "app/MHWildsIdle-latest.apk",
-    "sizeBytes":  25207462,
-    "sha256":  "959b17fb10a1c82d782b0cb1b24f4210ff2def2b8f1011af80d31441bcf1c000",
-    "updatedAt":  "2026-12-28T20:13:43+08:00",
-    "changelog":  "v1.1.1: 全面舒缓采集/战斗/随机事件节奏（采集周期放缓并提升单次收益、事件倒计时翻倍、降低高频遭遇），顶栏新增一键暂停与 0.5x/1x/2x 三档倍速。"
+    "sizeBytes":  2925222,
+    "sha256":  "f16af43f8376798e9eb27e2b9972d53eacf6567f2675fe2e571af42e7f495206",
+    "updatedAt":  "2026-12-28T23:55:54+08:00",
+    "changelog":  "v1.1.2: 优化全部30套防具与29怪图标体积使APK从24MB瘦身至~3MB（彻底修复jsDelivr 20MB限流导致一键更新403失败），新增顶栏一键更新实时进度/错误提示与Fastly CDN备源。"
 }

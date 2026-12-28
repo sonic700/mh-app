@@ -205,18 +205,44 @@ export function App() {
 
         {/* Silent Startup OTA Update Notification Banner */}
         {updateCheck?.success && updateCheck.hasUpdate && updateCheck.info && (
-          <div className="shrink-0 px-3 py-1.5 bg-gradient-to-r from-[#3a2a10] via-[#2b2112] to-[#3a2a10] border-b border-[#f2c97d]/45 flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-bold text-[#f7dca0] flex items-center gap-1.5 truncate">
-              <CloudDownload className="w-3.5 h-3.5 shrink-0" />
-              发现新版本 v{updateCheck.info.versionName}
-            </span>
-            <button
-              type="button"
-              onClick={() => triggerDownloadAndInstall()}
-              className="px-2.5 py-0.5 rounded-lg bg-[#d6a34a] text-[#141008] font-extrabold text-[10px] shrink-0 active:scale-95"
-            >
-              一键更新
-            </button>
+          <div className="shrink-0 px-3 py-1.5 bg-gradient-to-r from-[#3a2a10] via-[#2b2112] to-[#3a2a10] border-b border-[#f2c97d]/45 flex flex-col gap-1 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-[#f7dca0] flex items-center gap-1.5 truncate">
+                <CloudDownload className="w-3.5 h-3.5 shrink-0" />
+                发现新版本 v{updateCheck.info.versionName}
+                {updateCheck.info.sizeText ? ` (${updateCheck.info.sizeText})` : ''}
+              </span>
+              <button
+                type="button"
+                disabled={Boolean(downloadProgress && downloadProgress.percent < 100)}
+                onClick={() => {
+                  setUpdateMessage(null);
+                  setDownloadProgress({ percent: 0, text: '正在连接更新源...' });
+                  triggerDownloadAndInstall();
+                }}
+                className="px-2.5 py-0.5 rounded-lg bg-[#d6a34a] disabled:opacity-50 text-[#141008] font-extrabold text-[10px] shrink-0 active:scale-95"
+              >
+                {downloadProgress && downloadProgress.percent < 100
+                  ? `${downloadProgress.percent}%`
+                  : '一键更新'}
+              </button>
+            </div>
+            {downloadProgress && (
+              <div className="flex flex-col gap-0.5">
+                <div className="text-[10px] text-[#f2c97d] truncate">{downloadProgress.text}</div>
+                <div className="h-1 rounded-full bg-black/50 overflow-hidden">
+                  <div
+                    className="h-full bg-[#f2c97d] transition-all"
+                    style={{ width: `${downloadProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            {updateMessage && !downloadProgress && (
+              <div className="text-[10px] text-rose-300 leading-snug whitespace-pre-wrap">
+                {updateMessage}
+              </div>
+            )}
           </div>
         )}
 

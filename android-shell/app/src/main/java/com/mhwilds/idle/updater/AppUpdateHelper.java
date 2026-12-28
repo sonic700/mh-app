@@ -155,6 +155,8 @@ public final class AppUpdateHelper {
                 + "/" + branch + "/" + relPath;
         String cdnUrl = "https://cdn.jsdelivr.net/gh/" + owner + "/" + repo
                 + "@" + branch + "/" + relPath;
+        String fastlyCdnUrl = "https://fastly.jsdelivr.net/gh/" + owner + "/" + repo
+                + "@" + branch + "/" + relPath;
         String pagesUrl = "https://" + owner.toLowerCase(Locale.US) + ".github.io/" + repo
                 + "/" + relPath;
 
@@ -164,6 +166,7 @@ public final class AppUpdateHelper {
         } else {
             urls.add(rawUrl);
             urls.add(cdnUrl);
+            urls.add(fastlyCdnUrl);
             urls.add(pagesUrl);
         }
         return urls;
@@ -205,6 +208,7 @@ public final class AppUpdateHelper {
         if (url.startsWith("https://api.github.com/")) return "GitHub API";
         if (url.startsWith("https://raw.githubusercontent.com/")) return "GitHub Raw";
         if (url.startsWith("https://cdn.jsdelivr.net/")) return "jsDelivr CDN";
+        if (url.startsWith("https://fastly.jsdelivr.net/")) return "jsDelivr Fastly";
         if (url.contains(".github.io/")) return "GitHub Pages";
         String stripped = url.replaceFirst("^https?://", "");
         int slash = stripped.indexOf('/');
