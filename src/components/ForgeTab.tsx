@@ -76,8 +76,10 @@ export function ForgeTab({
   onApplyMetaTemplate,
 }: ForgeTabProps) {
   const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'decorations'>('armors');
-  const [weaponFilter, setWeaponFilter] = useState<WeaponType | 'all'>('all');
-  const [armorFilter, setArmorFilter] = useState<ArmorSlot | 'all'>('all');
+  const [weaponFilter, setWeaponFilter] = useState<WeaponType>(
+    () => (WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword).type
+  );
+  const [armorFilter, setArmorFilter] = useState<ArmorSlot>('helm');
   const [decoTierFilter, setDecoTierFilter] = useState<0 | 1 | 2 | 3>(0);
   const [activeSocket, setActiveSocket] = useState<{ armorId: string; slotIndex: number } | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
@@ -95,10 +97,10 @@ export function ForgeTab({
     ([, lv]) => lv > 0
   );
 
-  const filteredWeapons = WEAPON_LIST.filter(w => (weaponFilter === 'all' || w.type === weaponFilter)
+  const filteredWeapons = WEAPON_LIST.filter(w => w.type === weaponFilter
     && (rankFilter === 'all' || w.rank === rankFilter)
     && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
-  const filteredArmors = ARMOR_LIST.filter(a => (armorFilter === 'all' || a.slot === armorFilter)
+  const filteredArmors = ARMOR_LIST.filter(a => a.slot === armorFilter
     && (rankFilter === 'all' || a.rank === rankFilter)
     && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
   const filteredDecos = DECORATION_LIST.filter(
@@ -267,7 +269,11 @@ export function ForgeTab({
             />
             <button
               type="button"
-              onClick={() => setSubTab('weapons')}
+              onClick={() => {
+                setSubTab('weapons');
+                setWeaponFilter(equippedWeapon.type);
+                setLimit(15);
+              }}
               className="mt-1 w-full px-1.5 py-0.5 rounded-lg bg-[#d6a34a]/18 border border-[#d6a34a]/45 text-[9px] font-bold text-[#f6d99a] truncate text-center"
             >
               {equippedWeapon.name}
@@ -674,17 +680,6 @@ export function ForgeTab({
       {subTab === 'weapons' && (
         <>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 wilds-scroll">
-            <button
-              type="button"
-              onClick={() => setWeaponFilter('all')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
-                weaponFilter === 'all'
-                  ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
-                  : 'bg-white/5 border-white/5 text-[#9b9589]'
-              }`}
-            >
-              全部
-            </button>
             {(Object.keys(WEAPON_TYPE_META) as WeaponType[]).map((wt) => (
               <button
                 key={wt}
@@ -879,22 +874,22 @@ export function ForgeTab({
         </>
       )}
 
-      {/* 5-SLOT ARMORS & CHARMS VIEW */}
+      {/* 5-SLOT ARMORS & CHARMS VIEW (separated by slot, no mixed 'all' list) */}
       {subTab === 'armors' && (
         <>
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 wilds-scroll">
-            {(['all', 'helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const).map((slot) => (
+          <div className="grid grid-cols-6 gap-1">
+            {(['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const).map((slot) => (
               <button
                 key={slot}
                 type="button"
                 onClick={() => { setArmorFilter(slot); setLimit(15); if (slot === 'charm') setSeries('all'); }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
+                className={`py-1.5 rounded-lg text-[11px] font-semibold text-center border transition ${
                   armorFilter === slot
                     ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
                     : 'bg-white/5 border-white/5 text-[#9b9589]'
                 }`}
               >
-                {slot === 'all' ? '全部位' : SLOT_LABELS[slot]}
+                {SLOT_LABELS[slot]}
               </button>
             ))}
           </div>
