@@ -1,9 +1,9 @@
 {
-    "versionCode":  13,
-    "versionName":  "1.6.1",
-    "apkFile":  "app/MHWildsIdle-v1.6.1.apk",
+    "versionCode":  14,
+    "versionName":  "1.6.2",
+    "apkFile":  "app/MHWildsIdle-v1.6.2.apk",
     "sizeBytes":  2945702,
-    "sha256":  "ba83c9299b9965b17f93a76ec98bb3fe1f819ebddab2f77962a2470602c800c9",
-    "updatedAt":  "2026-12-29T01:16:44+08:00",
-    "changelog":  "v1.6.1: 优化工坊装备浏览体验，移除混杂的「全部位/全部」标签，防具按「头部/胸甲/腕甲/腰甲/腿甲/护石」六栏一屏分开展示，武器默认定位当前装备类别并按14类分开浏览。"
+    "sha256":  "7c675fcb7842488a9956fe7c0a6fa7be5a0d0ecae40c1abd727a660589af68f0",
+    "updatedAt":  "2026-12-29T01:17:29+08:00",
+    "changelog":  "v1.6.2: 工坊阶位筛选移除「全阶位」，改为纯粹的「下位装备 / 上位装备 (α)」双切换；HR 4 未解锁上位前自动锁定并默认只展示下位装备，开荒更清爽。"
 }

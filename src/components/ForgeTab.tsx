@@ -27,7 +27,7 @@ import {
   SHARPNESS_META,
   weaponEnhanceCost,
 } from '../engine/stats';
-import type { ArmorSlot, GameState, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
+import type { ArmorSlot, GameState, GearRank, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
 import { HunterPortrait } from './sprites/ArtSprites';
 import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
 
@@ -90,7 +90,11 @@ export function ForgeTab({
 
   const [preview, setPreview] = useState<string | null>(null);
   const [series, setSeries] = useState('all');
-  const [rankFilter, setRankFilter] = useState<'all' | 'low' | 'high'>('all');
+  const highRankUnlocked = state.hr >= 4;
+  const [rankFilter, setRankFilter] = useState<GearRank>(() =>
+    state.hr >= 4 && state.difficulty !== 'low' ? 'high' : 'low'
+  );
+  const effectiveRank: GearRank = highRankUnlocked ? rankFilter : 'low';
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [limit, setLimit] = useState(15);
   const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
@@ -98,10 +102,10 @@ export function ForgeTab({
   );
 
   const filteredWeapons = WEAPON_LIST.filter(w => w.type === weaponFilter
-    && (rankFilter === 'all' || w.rank === rankFilter)
+    && w.rank === effectiveRank
     && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
   const filteredArmors = ARMOR_LIST.filter(a => a.slot === armorFilter
-    && (rankFilter === 'all' || a.rank === rankFilter)
+    && a.rank === effectiveRank
     && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
   const filteredDecos = DECORATION_LIST.filter(
     (d) => (decoTierFilter === 0 || d.slotSize === decoTierFilter) && (!ownedOnly || (state.ownedDecorations?.[d.id] ?? 0) > 0)
@@ -626,33 +630,35 @@ export function ForgeTab({
 
       {subTab !== 'decorations' && (
         <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                { id: 'all', label: '全阶位' },
                 { id: 'low', label: '下位装备' },
-                { id: 'high', label: '上位装备 (α)' },
+                { id: 'high', label: highRankUnlocked ? '上位装备 (α)' : '上位装备 (HR4解锁)' },
               ] as const
             ).map((opt) => {
-              const active = rankFilter === opt.id;
+              const locked = opt.id === 'high' && !highRankUnlocked;
+              const active = effectiveRank === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={locked}
                   onClick={() => {
                     setRankFilter(opt.id);
                     setLimit(15);
                   }}
-                  className={`py-1 rounded-lg text-[10px] font-bold border transition ${
-                    active
-                      ? opt.id === 'high'
-                        ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
-                        : opt.id === 'low'
-                          ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
-                          : 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
-                      : 'bg-black/30 border-white/6 text-[#9b9589]'
+                  className={`py-1.5 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${
+                    locked
+                      ? 'bg-black/25 border-white/5 text-[#5e5950]'
+                      : active
+                        ? opt.id === 'high'
+                          ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+                          : 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                        : 'bg-black/30 border-white/6 text-[#9b9589]'
                   }`}
                 >
+                  {locked && <Lock className="w-3 h-3" />}
                   {opt.label}
                 </button>
               );
