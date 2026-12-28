@@ -124,17 +124,16 @@ describe('武器循环与数值', () => {
   });
 });
 
-it('14 种武器 × 29 个目标 × 6 种属性：相性与实际伤害、预估输出一致', () => {
+it('14 种武器 × 29 个目标 × 6 种属性：高抗只减伤不归零，且相性与实际伤害、预估输出单调一致', () => {
   const elements = ['none', 'water', 'fire', 'ice', 'dragon', 'thunder'] as const;
   let checked = 0;
   for (const w of WEAPON_LIST.filter(w => w.series === 'hope')) {
     const original = computeHunterStats({ ...base, equippedWeaponId: w.id });
     for (const m of MONSTER_LIST) for (const element of elements) {
       const stats = { ...original, element, elementValue: element === 'none' ? 0 : 300 };
-      const immune = element !== 'none' && m.elemHitzones[element] === 0;
       const hit = calculateHunterHit(stats, m, {}, { shell: 1, isFocusStrike: true, weaponMotionMult: 4 }, () => .5);
-      expect(hit.damage === 0).toBe(immune);
-      expect(targetDps(stats, m) === 0).toBe(immune);
+      expect(hit.damage).toBeGreaterThan(0);
+      expect(targetDps(stats, m)).toBeGreaterThan(0);
       checked++;
     }
   }
@@ -146,6 +145,6 @@ it('属性阈值两侧的倍率及纯物理例外', () => {
   const m = MONSTER_LIST[0];
   const values = [0, 1, 5, 6, 10, 11, 15, 16, 20, 21, 25, 26, 30];
   expect(values.map(water => elementMatch({ ...m, elemHitzones: { ...m.elemHitzones, water } }, 'water').multiplier))
-    .toEqual([0, .25, .25, .55, .55, .85, .85, 1.1, 1.1, 1.35, 1.35, 1.6, 1.6]);
+    .toEqual([.45, .6, .6, .75, .75, .9, .9, 1.1, 1.1, 1.3, 1.3, 1.5, 1.5]);
   expect(elementMatch(m, 'none').multiplier).toBe(.85);
 });

@@ -11,13 +11,13 @@ export const BATTLE_LIMIT_MS = {
 };
 export const PHYSICAL_MATCH = .85;
 export const ELEMENT_MATCH = [
-  { max: 0, multiplier: 0, label: '免疫' },
-  { max: 5, multiplier: .25, label: '极强抗性' },
-  { max: 10, multiplier: .55, label: '强抗性' },
-  { max: 15, multiplier: .85, label: '抗性' },
+  { max: 0, multiplier: .45, label: '高抗减伤' },
+  { max: 5, multiplier: .6, label: '强抗减伤' },
+  { max: 10, multiplier: .75, label: '抗性减伤' },
+  { max: 15, multiplier: .9, label: '略抗' },
   { max: 20, multiplier: 1.1, label: '有效' },
-  { max: 25, multiplier: 1.35, label: '弱点' },
-  { max: Infinity, multiplier: 1.6, label: '极弱点' },
+  { max: 25, multiplier: 1.3, label: '弱点' },
+  { max: Infinity, multiplier: 1.5, label: '极弱点' },
 ];
 
 export const OFFLINE_THRESHOLD_SEC = 30;

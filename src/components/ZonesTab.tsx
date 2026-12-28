@@ -16,7 +16,7 @@ import { BATTLE_LIMIT_MS } from '../config/gameplay';
 import { WEAPONS } from '../data/equipment';
 import { immuneElements, MONSTER_LIST } from '../data/monsters';
 import { ZONE_ORDER, ZONES } from '../data/zones';
-import { DIFFICULTY_META, ELEMENT_META, elementMatch, matchText } from '../engine/stats';
+import { DIFFICULTY_META, ELEMENT_META, matchText } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
 import { MonsterIcon } from './sprites/ArtSprites';
 
@@ -225,7 +225,7 @@ export function ZonesTab({
             .sort((a, b) => b[1] - a[1]);
 
           const immunities = immuneElements(m);
-          const blocked = elementMatch(m, weapon.element).multiplier === 0;
+          const resisted = weapon.element !== 'none' && (m.elemHitzones[weapon.element] ?? 0) === 0;
           const scaledHp = Math.round(m.maxHp * diffMeta.hpMult);
           const scaledZenny = Math.round(m.zennyReward * diffMeta.rewardMult);
 
@@ -276,11 +276,11 @@ export function ZonesTab({
                   </div>
 
                   <div className="mt-1 flex flex-wrap gap-x-2 text-[10px]">
-                    <span className={blocked ? 'font-bold text-rose-300' : 'text-stone-300'}>
-                      当前 · {matchText(m, weapon.element)}{blocked && '，需换武器'}
+                    <span className={resisted ? 'font-bold text-amber-300' : 'text-stone-300'}>
+                      当前 · {matchText(m, weapon.element)}
                     </span>
-                    {!blocked && immunities.length > 0 && <span className="text-rose-300">
-                      免疫：{immunities.map(el => ELEMENT_META[el].label).join('、')}
+                    {!resisted && immunities.length > 0 && <span className="text-amber-300/85">
+                      高抗：{immunities.map(el => ELEMENT_META[el].label).join('、')}
                     </span>}
                   </div>
                   <div className="mt-1.5 flex items-center justify-between gap-1.5 flex-wrap">

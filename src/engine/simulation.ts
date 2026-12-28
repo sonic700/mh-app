@@ -695,9 +695,9 @@ export function stepGameState(
     const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
     const diff = DIFFICULTY_META[state.combat.difficulty];
     const factor = elementMatch(monster, stats.element).multiplier;
-    const immune = factor === 0;
-    if (immune && !state.combat.elapsedMs) {
-      state.logs = pushLog(state.logs, 'danger', monster.name + ' · ' + matchText(monster, stats.element) + '，请更换武器。', now);
+    const highResist = stats.element !== 'none' && (monster.elemHitzones[stats.element] ?? 0) === 0;
+    if (highResist && !state.combat.elapsedMs) {
+      state.logs = pushLog(state.logs, 'danger', monster.name + ' · ' + matchText(monster, stats.element) + '，可更换克制武器提升输出。', now);
     }
 
     let combat: ActiveCombatState = {
@@ -790,10 +790,7 @@ export function stepGameState(
     const pauseForPotion = !combat.potionCooldownMs && intent.heal &&
       (state.potions > 0 || (state.autoBuyPotions && state.zenny >= POTION_PACK_COST));
     const attackReady = !pauseForPotion && !combat.actionLockMs && combat.hunterNextAttackMs <= 0 && combat.monsterHp > 0;
-    if (attackReady && immune) {
-      combat.hunterNextAttackMs += stats.attackIntervalMs;
-      floatingDamages.push({ id: makeId('immune'), value: '免疫', xPct: 62, createdAt: now });
-    } else if (attackReady) {
+    if (attackReady) {
       const lock = MOVES[weapon.type].lock + (weapon.type === 'longsword' && tactics.plan.follow ? HELM.followLock : 0);
       const allowed = shouldBurst(tactics, monster, combat, intent, lock);
       const cycle = advanceCycle(weapon.type, combat, tactics.plan, allowed);
@@ -1063,7 +1060,7 @@ export function stepGameState(
     }
 
     // B) Fixed-State Support NPC Attack & Active Signature Skill
-    if (combat.npcNextAttackMs <= 0 && combat.monsterHp > 0 && !immune) {
+    if (combat.npcNextAttackMs <= 0 && combat.monsterHp > 0) {
       combat.npcNextAttackMs = Math.max(-deltaMs, combat.npcNextAttackMs) + npc.attackIntervalMs;
       const npcHz = (monster.hitzones[npc.damageType] ?? 60) / 60;
       const npcPower =
@@ -1090,7 +1087,7 @@ export function stepGameState(
 
     if (combat.npcSkillCooldownMs <= 0 && combat.monsterHp > 0) {
       combat.npcSkillCooldownMs = npc.skillCooldownMs;
-      const skillDmg = immune ? 0 : Math.round(
+      const skillDmg = Math.round(
         (npc.baseAttack * 2.4 + state.hr * 8.5 + (npcLv - 1) * 9) * (0.95 + rng() * 0.12)
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - skillDmg);
@@ -1108,12 +1105,12 @@ export function stepGameState(
       const quote = npc.battleQuotes[Math.floor(rng() * npc.battleQuotes.length)];
       const effects: string[] = [`造成 ${skillDmg} 伤害`];
 
-      if (!immune && npc.stunDurationMs) {
+      if (npc.stunDurationMs) {
         combat.stunRemainingMs = Math.max(combat.stunRemainingMs, npc.stunDurationMs);
         combat.bigAttackChargeMs = 0;
         effects.push(`砸晕 ${(npc.stunDurationMs / 1000).toFixed(1)}s`);
       }
-      if (!immune && npc.paralyzeDurationMs) {
+      if (npc.paralyzeDurationMs) {
         combat.paralyzeRemainingMs = Math.max(combat.paralyzeRemainingMs, npc.paralyzeDurationMs);
         combat.minaBuffRemainingMs = 8000;
         effects.push('麻痹 + 鬼人粉尘');
@@ -1157,7 +1154,7 @@ export function stepGameState(
           xPct: 34,
           createdAt: now,
         });
-      } else if (!immune) {
+      } else {
         const plunderDmg = Math.round(14 + state.palicoLevel * 3.5);
         combat.monsterHp = Math.max(0, combat.monsterHp - plunderDmg);
         const stolen = monster.drops[0];
@@ -1175,7 +1172,7 @@ export function stepGameState(
 
     // Auto-SOS Flare on danger (Tempered / already carted / critical HP < 35%)!
     if (
-      !immune && state.autoSosOnDanger &&
+      state.autoSosOnDanger &&
       !combat.sosAlly &&
       state.sosFlares > 0 &&
       state.sosCooldownMs <= 0 &&
@@ -1204,7 +1201,7 @@ export function stepGameState(
         );
         combat.sosAlly = null;
       } else {
-        if (!immune && ally.nextAttackMs <= 0) {
+        if (ally.nextAttackMs <= 0) {
           ally.nextAttackMs = ally.attackIntervalMs;
           const allyHz = (monster.hitzones[ally.damageType] ?? 62) / 60;
           // Scales cleanly with player DPS & difficulty so the Chad always feels heroic!
@@ -1421,7 +1418,7 @@ export function stepGameState(
               rng
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
-            if (!immune) combat.koProgress += 22;
+            combat.koProgress += 22;
             floatingDamages.push({
               id: makeId('pg'),
               value: `-${reduced}`,

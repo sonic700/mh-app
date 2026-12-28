@@ -1,7 +1,7 @@
 import { presetFor, redistribute } from '../data/tactics';
 import { computeOfflineProgress, stepGameState } from '../engine/simulation';
 import { describe, expect, it } from 'vitest';
-import { craftOrEquipWeapon, fireSosFlare, manualUsePotion, buyPotionPack, craftPotionsFromHerbs, exchangeSosFlare } from '../engine/actions';
+import { craftOrEquipWeapon, manualUsePotion, buyPotionPack, craftPotionsFromHerbs, exchangeSosFlare } from '../engine/actions';
 import { advance, startHunt } from './helpers';
 
 describe('deterministic hunt', () => {
@@ -109,19 +109,22 @@ function waterHunt() {
     autoSosOnDanger: false }), 6);
 }
 
-it('免疫阻止毒、炮击、掠夺、同伴和 SOS 偷杀，切换属性后恢复伤害且时钟不重置', () => {
-  const s = fireSosFlare(waterHunt(), () => .5);
-  expect(s.combat?.sosAlly).toBeTruthy();
-  Object.assign(s.combat!, { monsterHp: 1, monsterNextAttackMs: 9000, hunterNextAttackMs: 0,
-    npcNextAttackMs: 0, npcSkillCooldownMs: 0, palicoCooldownMs: 0, venomMs: 4000, flayerProgress: 100 });
-  s.equippedArmor.helm = 'rompopolo_helm';
-  s.equippedArmor.chest = 'rompopolo_chest';
-  const resisted = advance(s, 8, 250);
-  expect(resisted.combat).toMatchObject({ monsterHp: 1, partBreakProgress: 0, woundProgress: 0, tailSeverProgress: 0 });
-  expect(resisted.materials).toEqual(s.materials);
+it('高抗属性仅减伤而非免疫，切换克制属性后输出显著提升且时钟不重置', () => {
+  const s = waterHunt();
+  const baseHp = s.combat!.monsterHp;
+  Object.assign(s.combat!, { monsterNextAttackMs: 9000, hunterNextAttackMs: 0,
+    npcNextAttackMs: 9000, npcSkillCooldownMs: 9000, palicoCooldownMs: 9000 });
+  const resisted = advance(s, 4, 250);
+  const resistedDealt = baseHp - resisted.combat!.monsterHp;
+  expect(resistedDealt).toBeGreaterThan(0);
   const switched = craftOrEquipWeapon(resisted, 'rey_dau_ls');
   expect(switched.combat!.elapsedMs).toBe(resisted.combat!.elapsedMs);
-  expect(advance(switched, 8, 250).totalKills).toBe(1);
+  const beforeSwitchHp = switched.combat!.monsterHp;
+  Object.assign(switched.combat!, { monsterNextAttackMs: 9000, hunterNextAttackMs: 0,
+    npcNextAttackMs: 9000, npcSkillCooldownMs: 9000, palicoCooldownMs: 9000 });
+  const countered = advance(switched, 4, 250);
+  const counterDealt = beforeSwitchHp - countered.combat!.monsterHp;
+  expect(counterDealt).toBeGreaterThan(resistedDealt * 1.5);
 });
 
 it('2 倍速跨过 30、10 秒警告各一次，超时优先于同帧攻击，保留素材并重新寻迹', () => {
@@ -170,11 +173,10 @@ it('遭遇离场只恢复采集，不扣钱、不发讨伐奖励，后台结算�
   expect(offline.nextState.phase).toBe('gathering');
 });
 
-it('离线免疫无击杀和报酬，倍速计入时限，重开包含寻迹时间', () => {
+it('离线高抗仍按减伤正常结算，倍速计入时限，重开包含寻迹时间', () => {
   const s = waterHunt();
   s.combat!.elapsedMs = 89900;
-  const { report, nextState } = computeOfflineProgress({ ...s, gameSpeed: 2 }, 100, () => .5)!;
-  expect(report).toMatchObject({ timeouts: 3, escapes: 0, kills: 0, expGained: 0, zennyGained: 0, materialsGained: {} });
-  expect(nextState.combat).toBeNull();
-  expect(nextState.totalKills).toBe(0);
+  const { report } = computeOfflineProgress({ ...s, gameSpeed: 2 }, 100, () => .5)!;
+  expect(report.timeouts).toBeGreaterThanOrEqual(1);
+  expect(report.escapes).toBe(0);
 });

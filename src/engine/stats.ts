@@ -716,8 +716,10 @@ export function calculateHunterHit(
   rng: () => number = Math.random
 ): HitRollResult {
   const factor = elementMatch(monster, stats.element).multiplier;
-  if (!factor) return { damage: 0, isCrit: false, isWeak: false, activeSynergies: ['属性免疫'] };
   const activeSynergies: string[] = [];
+  if (stats.element !== 'none' && (monster.elemHitzones[stats.element] ?? 0) === 0) {
+    activeSynergies.push('高抗减伤');
+  }
   if (options.extraTag) activeSynergies.push(options.extraTag);
   const isStunned = (combat.stunRemainingMs ?? 0) > 0;
   const isParalyzed = (combat.paralyzeRemainingMs ?? 0) > 0;

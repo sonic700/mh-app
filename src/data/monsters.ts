@@ -204,7 +204,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'rey_dau_plate', chance: 0.68, minQty: 1, maxQty: 1, partBreakOnly: true },
       { materialId: 'rey_dau_plate', chance: 0.72, minQty: 1, maxQty: 1, tailSeverOnly: true },
     ],
-    flavor: '天堑沙原顶点霸主。雷属完全免疫(0)，弱冰25，斩击断尾与重弩弹击翼角皆极佳。',
+    flavor: '天堑沙原顶点霸主。雷属高抗减伤(0)，弱冰25，斩击断尾与重弩弹击翼角皆极佳。',
   },
 
   uth_duna: {
@@ -527,7 +527,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'gypceros_crest', chance: 0.32, minQty: 1, maxQty: 1 },
       { materialId: 'gypceros_crest', chance: 0.82, minQty: 1, maxQty: 1, partBreakOnly: true },
     ],
-    flavor: '橡胶表皮完全免疫雷属性(0)！弱火高达30，破坏头冠可彻底封锁闪光晕眩。',
+    flavor: '橡胶表皮对雷属性高抗减伤(0)！弱火高达30，破坏头冠可彻底封锁闪光晕眩。',
   },
 
   yian_kut_ku: {
@@ -558,7 +558,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'kut_ku_ear', chance: 0.34, minQty: 1, maxQty: 1 },
       { materialId: 'kut_ku_ear', chance: 0.8, minQty: 1, maxQty: 2, partBreakOnly: true },
     ],
-    flavor: '老猎人的启蒙老师！火属免疫(0)，弱水(28)与弱冰(25)，全物理肉质极佳。',
+    flavor: '老猎人的启蒙老师！火属高抗减伤(0)，弱水(28)与弱冰(25)，全物理肉质极佳。',
   },
 
   rathian: {
@@ -590,7 +590,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'rathian_spike', chance: 0.82, minQty: 1, maxQty: 2, tailSeverOnly: true },
       { materialId: 'rathian_spike', chance: 0.65, minQty: 1, maxQty: 1, partBreakOnly: true },
     ],
-    flavor: '陆之女王！火属免疫(0)，极弱龙(30)与雷(24)，斩击断尾可大幅削弱空翻毒尾。',
+    flavor: '陆之女王！火属高抗减伤(0)，极弱龙(30)与雷(24)，斩击断尾可大幅削弱空翻毒尾。',
   },
 
   nerscylla: {
@@ -653,7 +653,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'rathalos_ruby', chance: 0.66, minQty: 1, maxQty: 1, partBreakOnly: true },
       { materialId: 'rathalos_ruby', chance: 0.7, minQty: 1, maxQty: 1, tailSeverOnly: true },
     ],
-    flavor: '天空之王者！火属完全免疫(0)，弱龙30/弱雷24，经典火龙套主打攻势灼烧与爆伤。',
+    flavor: '天空之王者！火属高抗减伤(0)，弱龙30/弱雷24，经典火龙套主打攻势灼烧与爆伤。',
   },
 
   gravios: {
@@ -716,7 +716,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'blangonga_fang', chance: 0.28, minQty: 1, maxQty: 1 },
       { materialId: 'blangonga_fang', chance: 0.76, minQty: 1, maxQty: 2, partBreakOnly: true },
     ],
-    flavor: '统领雪狮子群的极寒暴君，冰属免疫(0)，极度弱火(30)，破牙可显著压制其狂暴扑击。',
+    flavor: '统领雪狮子群的极寒暴君，冰属高抗减伤(0)，极度弱火(30)，破牙可显著压制其狂暴扑击。',
   },
 
   // ===== 第五地图「龙都遗迹」护龙 & 终局霸主线（7 只） =====
@@ -780,7 +780,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'g_rathalos_plate', chance: 0.68, minQty: 1, maxQty: 1, partBreakOnly: true },
       { materialId: 'g_rathalos_plate', chance: 0.72, minQty: 1, maxQty: 1, tailSeverOnly: true },
     ],
-    flavor: '白鳞红翼的护龙雄火龙，火属免疫(0)、弱龙30，产出强力灼热护龙套装。',
+    flavor: '白鳞红翼的护龙雄火龙，火属高抗减伤(0)、弱龙30，产出强力灼热护龙套装。',
   },
 
   guardian_ebony_odogaron: {
@@ -812,7 +812,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'g_ebony_gem', chance: 0.66, minQty: 1, maxQty: 1, partBreakOnly: true },
       { materialId: 'g_ebony_gem', chance: 0.68, minQty: 1, maxQty: 1, tailSeverOnly: true },
     ],
-    flavor: '攻速极快的暗紫造龙猎手！龙属免疫(0)、极弱水(28)，产出《荒野》顶级连击强化套【护凶爪龙α】！',
+    flavor: '攻速极快的暗紫造龙猎手！龙属高抗减伤(0)、极弱水(28)，产出《荒野》顶级连击强化套【护凶爪龙α】！',
   },
 
   guardian_fulgur_anjanath: {
@@ -844,7 +844,7 @@ export const MONSTERS: Record<string, MonsterDefinition> = {
       { materialId: 'g_fulgur_gem', chance: 0.66, minQty: 1, maxQty: 1, partBreakOnly: true },
       { materialId: 'g_fulgur_gem', chance: 0.68, minQty: 1, maxQty: 1, tailSeverOnly: true },
     ],
-    flavor: '雷属免疫(0)、弱冰28！产出【护雷颚龙α】额外耐力护盾套，是满会心精神抖擞流绝佳混搭！',
+    flavor: '雷属高抗减伤(0)、弱冰28！产出【护雷颚龙α】额外耐力护盾套，是满会心精神抖擞流绝佳混搭！',
   },
 
   xu_wu: {
