@@ -111,6 +111,16 @@ const sets: Record<string, [SetBonusId | undefined, SkillId[], ArmorDefinition['
   zoh_shia: ['zoh_shia', ['agitator','health_boost','critical_boost','weakness_exploit','agitator'], { fire: -2, water: 2, thunder: 2, ice: 0, dragon: -4 }],
 };
 
+function slotsForArmor(rarity: number, slot: (typeof slots)[number]): Array<1 | 2 | 3> {
+  const rich = slot === 'chest' || slot === 'waist';
+  if (rarity <= 1) return [1];
+  if (rarity === 2) return rich ? [1, 1] : [1];
+  if (rarity === 3) return rich ? [2, 1] : [2];
+  if (rarity === 4) return rich ? [3, 1] : [2, 1];
+  if (rarity === 5) return rich ? [3, 2] : [3, 1];
+  return rich ? [3, 2, 1] : [3, 2];
+}
+
 export const ARMOR_PIECES = SERIES.flatMap((s) => slots.map((slot, i): ArmorDefinition => {
   const id = s.key + '_' + slot;
   const [setBonusId, skills, elementRes] = sets[s.key] ?? [undefined, [], {}];
@@ -126,7 +136,7 @@ export const ARMOR_PIECES = SERIES.flatMap((s) => slots.map((slot, i): ArmorDefi
   return {
     id, slot, setKey: s.key, setName: s.label + (s.price ? 'α' : '套'), setBonusId,
     name: specialties[id]?.[0] ?? PIECE_NAMES[s.key]?.[i] ?? s.prefix + parts[i] + 'α',
-    defense: s.defense + [0, 4, -2, -2, 0][i], elementRes,
+    defense: s.defense + [0, 4, -2, -2, 0][i], decoSlots: slotsForArmor(s.rarity, slot), elementRes,
     skills: specialties[id]?.[1] ?? { [primary]: s.rarity >= 4 ? 2 : 1, [secondary]: 1 },
     rarity: s.rarity, unlockHr: s.unlockHr, craftCost: { materials, zenny: Math.round(s.price * (slot === 'chest' ? 1.2 : .95)) },
     description: s.label + '荒野模型复刻 · ' + parts[i],

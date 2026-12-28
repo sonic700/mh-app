@@ -259,6 +259,8 @@ export interface ArmorDefinition {
   setBonusId?: SetBonusId;
   rarity: 1 | 2 | 3 | 4 | 5 | 6;
   defense: number;
+  /** Authentic MH Wilds decoration slot sizes (e.g. [3, 2, 1]); charms have [] */
+  decoSlots?: Array<1 | 2 | 3>;
   elementRes: Partial<Record<ElementType, number>>;
   skills: Partial<Record<SkillId, number>>;
   craftCost: {
@@ -415,6 +417,8 @@ export interface ActiveCombatState {
   monsterHp: number;
   monsterMaxHp: number;
   enraged: boolean;
+  headBreakProgress?: number;
+  headBroken?: boolean;
   partBreakProgress: number;
   partBroken: boolean;
   tailSeverProgress: number;
@@ -549,6 +553,9 @@ export interface GameState {
   ownedWeaponIds: string[];
   ownedArmorIds: string[];
   weaponEnhanceLevels: Record<string, number>;
+  armorEnhanceLevels: Record<string, number>;
+  ownedDecorations: Record<string, number>;
+  armorDecorations: Record<string, Array<string | null>>;
 
   activeNpcId: NpcId;
   npcLevels: Record<NpcId, number>;

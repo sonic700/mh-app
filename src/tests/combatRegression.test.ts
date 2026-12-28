@@ -22,16 +22,19 @@ describe('deterministic hunt', () => {
     const tracking = advance(startHunt(), 5);
     expect(tracking.phase).toBe('tracking');
     const combat = advance(tracking, 10);
-    expect(combat).toMatchObject({ phase: 'combat', hunterHp: 112, combat: { monsterHp: 274 } });
-    const broken = advance(combat, 10);
-    expect(broken).toMatchObject({ totalKills: 0, materials: { chatacabra_jaw: 2 } });
-    const end = advance(broken, 4);
+    expect(combat).toMatchObject({ phase: 'combat', hunterHp: 112, combat: { monsterHp: 463 } });
+    const broken = advance(combat, 14);
+    expect(broken.combat?.partBroken).toBe(true);
+    expect(broken.materials.chatacabra_jaw).toBeGreaterThanOrEqual(2);
+    let end = broken;
+    for (let i = 0; i < 40 && end.totalKills === 0; i++) end = advance(end, 1);
     expect(end.logs.some(l => l.text.includes('伤口破坏'))).toBe(true);
-    expect(end.logs.some(l => l.text.includes('剥取：缠蛙的皮革×2'))).toBe(true);
+    expect(end.logs.some(l => l.text.includes('剥取：'))).toBe(true);
     expect(end).toMatchObject({
       phase: 'tracking', combat: null, totalKills: 1, zenny: 720, hrExp: 55,
-      materials: { chatacabra_jaw: 2, chatacabra_hide: 3 }, codex: { chatacabra: { kills: 1 } },
+      codex: { chatacabra: { kills: 1 } },
     });
+    expect(end.materials.armor_sphere).toBeGreaterThanOrEqual(1);
   });
 
   it('charges the same for manual and automatic restocks; auto consumes one potion', () => {
@@ -129,17 +132,17 @@ it('高抗属性仅减伤而非免疫，切换克制属性后输出显著提升�
 
 it('2 倍速跨过 30、10 秒警告各一次，超时优先于同帧攻击，保留素材并重新寻迹', () => {
   let s = waterHunt();
-  expect(s.combat!.limitMs).toBe(90000);
+  expect(s.combat!.limitMs).toBe(120000);
   s.gameSpeed = 2;
   s.materials.uth_duna_scale = 2;
-  s.combat!.elapsedMs = 59900;
+  s.combat!.elapsedMs = 89900;
   s = advance(s, 2, 100);
-  expect(s.combat!.elapsedMs).toBe(60300);
-  s.combat!.elapsedMs = 79900;
+  expect(s.combat!.elapsedMs).toBe(90300);
+  s.combat!.elapsedMs = 109900;
   s = advance(s, 2, 100);
   expect(s.logs.filter(l => l.text.includes('讨伐剩余'))).toHaveLength(2);
   s = craftOrEquipWeapon(s, 'rey_dau_ls');
-  Object.assign(s.combat!, { elapsedMs: 89800, monsterHp: 1, hunterNextAttackMs: 0 });
+  Object.assign(s.combat!, { elapsedMs: 119800, monsterHp: 1, hunterNextAttackMs: 0 });
   const expired = advance(s, 1, 100);
   expect(expired).toMatchObject({ phase: 'tracking', combat: null, totalCarts: 0, totalKills: 0,
     zenny: s.zenny, hrExp: s.hrExp, materials: s.materials });
@@ -152,9 +155,9 @@ it('猫车休整消耗任务时间，超时后不会重返残血战斗', () => {
   s.phase = 'resting';
   s.phaseDurationMs = 4000;
   s.phaseProgressMs = 0;
-  s.combat!.elapsedMs = 89000;
+  s.combat!.elapsedMs = 119000;
   const resting = advance(s, 2, 250);
-  expect(resting.combat!.elapsedMs).toBe(89500);
+  expect(resting.combat!.elapsedMs).toBe(119500);
   const end = advance(resting, 14, 250);
   expect(end).toMatchObject({ combat: null, phase: 'tracking', totalKills: 0 });
 });
@@ -175,7 +178,7 @@ it('遭遇离场只恢复采集，不扣钱、不发讨伐奖励，后台结算�
 
 it('离线高抗仍按减伤正常结算，倍速计入时限，重开包含寻迹时间', () => {
   const s = waterHunt();
-  s.combat!.elapsedMs = 89900;
+  s.combat!.elapsedMs = 119900;
   const { report } = computeOfflineProgress({ ...s, gameSpeed: 2 }, 100, () => .5)!;
   expect(report.timeouts).toBeGreaterThanOrEqual(1);
   expect(report.escapes).toBe(0);

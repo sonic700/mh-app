@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { currentTactics, tripThreshold } from '../engine/tactics';
 import { PART_NAMES, PRESET_NAMES } from '../data/tactics';
-import { monsterParts } from '../data/monsterParts';
+import { monsterPartHitzones, monsterParts } from '../data/monsterParts';
 import {
   SlidersHorizontal,
   AlertTriangle,
@@ -95,6 +95,7 @@ export function HuntTab({
   const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
   const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
   const [showTactics, setShowTactics] = useState(false);
+  const [showHitzones, setShowHitzones] = useState(false);
   const tactics = currentTactics(state, weapon.type);
   const sharpMeta = SHARPNESS_META[stats.sharpness];
 
@@ -454,6 +455,80 @@ export function HuntTab({
                       }}
                     />
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* Classic MH Multi-Part Break Status & Expandable Per-Part Hitzone Table */}
+            <div className="mt-2 rounded-xl bg-black/35 border border-white/6 px-2 py-1.5 text-[10px]">
+              <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span
+                    className={`px-1.5 py-[1px] rounded font-bold ${
+                      combat.headBroken
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-white/6 text-[#b6afa0]'
+                    }`}
+                  >
+                    破头{combat.headBroken ? ' ✓' : ` ${Math.min(100, Math.round(((combat.headBreakProgress ?? 0) / (monster.partBreakThreshold * 0.85 * (1 + (DIFFICULTY_META[combat.difficulty].hpMult - 1) * 0.45))) * 100))}%`}
+                  </span>
+                  <span
+                    className={`px-1.5 py-[1px] rounded font-bold ${
+                      combat.partBroken
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-white/6 text-[#b6afa0]'
+                    }`}
+                  >
+                    {monster.breakablePartName}{combat.partBroken ? ' · 肉质软化+15%' : ''}
+                  </span>
+                  {monster.canSeverTail && (
+                    <span
+                      className={`px-1.5 py-[1px] rounded font-bold ${
+                        combat.tailSevered
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-white/6 text-[#b6afa0]'
+                      }`}
+                    >
+                      断尾{combat.tailSevered ? ' · 怪攻-12%' : ''}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHitzones((v) => !v)}
+                  className="text-[10px] font-semibold text-[#efc779] shrink-0"
+                >
+                  {showHitzones ? '收起肉质 ▲' : '部位肉质 ▼'}
+                </button>
+              </div>
+              {showHitzones && (
+                <div className="mt-1.5 pt-1.5 border-t border-white/8 flex flex-col gap-1 tabular-nums">
+                  <div className="grid grid-cols-[1fr_36px_36px_36px] text-[9px] text-[#8f887b]">
+                    <span>部位（≥45触发弱特）</span>
+                    <span className="text-right">斩击</span>
+                    <span className="text-right">打击</span>
+                    <span className="text-right">弹药</span>
+                  </div>
+                  {monsterPartHitzones(monster, combat.partBroken).map((row) => (
+                    <div
+                      key={row.part}
+                      className="grid grid-cols-[1fr_36px_36px_36px] text-[10px] items-center"
+                    >
+                      <span className="text-[#e7decb] truncate">
+                        {row.label}
+                        {row.part === 'break' && combat.partBroken ? ' (软化)' : ''}
+                      </span>
+                      <span className={`text-right font-bold ${row.slash >= 45 ? 'text-[#f6d99a]' : 'text-[#9b9589]'}`}>
+                        {row.slash}
+                      </span>
+                      <span className={`text-right font-bold ${row.blunt >= 45 ? 'text-[#f6d99a]' : 'text-[#9b9589]'}`}>
+                        {row.blunt}
+                      </span>
+                      <span className={`text-right font-bold ${row.ammo >= 45 ? 'text-[#f6d99a]' : 'text-[#9b9589]'}`}>
+                        {row.ammo}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

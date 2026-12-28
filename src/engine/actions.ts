@@ -8,6 +8,7 @@ import {
   GATHER_DURATION_MS, SOS_ALLY_DURATION_MS, SOS_COOLDOWN_MS, SOS_FLARE_LIMIT, TRACKING_DURATION_MS,
 } from '../config/gameplay';
 import { ARMORS, WEAPONS } from '../data/equipment';
+import { DECORATIONS } from '../data/decorations';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
@@ -23,7 +24,15 @@ import type {
   SosHunterProfile,
   ZoneId,
 } from '../types/game';
-import { DIFFICULTY_META, matchText, computeHunterStats, weaponEnhanceCost } from './stats';
+import {
+  armorDefenseBonus,
+  armorEnhanceCost,
+  availableDecorationCount,
+  computeHunterStats,
+  DIFFICULTY_META,
+  matchText,
+  weaponEnhanceCost,
+} from './stats';
 
 function appendLog(
   state: GameState,
@@ -186,6 +195,89 @@ export function enhanceEquippedWeapon(state: GameState, weaponId: string): GameS
     weaponEnhanceLevels: { ...state.weaponEnhanceLevels, [weaponId]: nextLv },
     logs: appendLog(state, 'loot', `✨ 【${weapon.name}】强化至 +${nextLv}！`),
   };
+}
+
+export function enhanceArmor(state: GameState, armorId: string): GameState {
+  const armor = ARMORS[armorId];
+  if (!armor || armor.slot === 'charm' || !state.ownedArmorIds.includes(armorId)) return state;
+  const curLv = state.armorEnhanceLevels?.[armorId] ?? 0;
+  if (curLv >= 5) return state;
+
+  const cost = armorEnhanceCost(curLv, armor.rarity);
+  if (state.zenny < cost.zenny || (state.materials[cost.sphereId] ?? 0) < cost.sphereQty) {
+    return state;
+  }
+
+  const nextLv = curLv + 1;
+  const totalDef = armor.defense + armorDefenseBonus(armor.rarity, nextLv);
+  return {
+    ...state,
+    zenny: state.zenny - cost.zenny,
+    materials: {
+      ...state.materials,
+      [cost.sphereId]: (state.materials[cost.sphereId] ?? 0) - cost.sphereQty,
+    },
+    armorEnhanceLevels: { ...state.armorEnhanceLevels, [armorId]: nextLv },
+    logs: appendLog(state, 'loot', `🛡 【${armor.name}】铠玉强化至 +${nextLv}（防御 ${totalDef}）！`),
+  };
+}
+
+export function craftDecoration(state: GameState, decoId: string): GameState {
+  const deco = DECORATIONS[decoId];
+  if (!deco || state.hr < deco.unlockHr) return state;
+  if (!canAfford(state, deco.craftCost)) return state;
+  const paid = deductCost(state, deco.craftCost);
+  return {
+    ...state,
+    ...paid,
+    ownedDecorations: {
+      ...state.ownedDecorations,
+      [decoId]: (state.ownedDecorations?.[decoId] ?? 0) + 1,
+    },
+    logs: appendLog(state, 'loot', `💎 炼金制珠完成！获得【${deco.name}】×1`),
+  };
+}
+
+export function socketDecoration(
+  state: GameState,
+  armorId: string,
+  slotIndex: number,
+  decoId: string | null
+): GameState {
+  const armor = ARMORS[armorId];
+  const slotDefs = armor?.decoSlots ?? [];
+  if (!armor || !state.ownedArmorIds.includes(armorId) || slotIndex < 0 || slotIndex >= slotDefs.length) {
+    return state;
+  }
+
+  const currentSlots = slotDefs.map((_, idx) => state.armorDecorations?.[armorId]?.[idx] ?? null);
+  const existing = currentSlots[slotIndex];
+  if (existing === decoId) return state;
+
+  if (decoId !== null) {
+    const deco = DECORATIONS[decoId];
+    if (!deco || deco.slotSize > slotDefs[slotIndex]) return state;
+    if (availableDecorationCount(state, decoId) <= 0) return state;
+  }
+
+  const nextSlots = [...currentSlots];
+  nextSlots[slotIndex] = decoId;
+  const nextMap = { ...state.armorDecorations };
+  if (nextSlots.some(Boolean)) nextMap[armorId] = nextSlots;
+  else delete nextMap[armorId];
+
+  const msg = decoId
+    ? `💎 已将【${DECORATIONS[decoId].name}】镶嵌至【${armor.name}】第 ${slotIndex + 1} 孔`
+    : `💎 已从【${armor.name}】第 ${slotIndex + 1} 孔卸下【${existing ? DECORATIONS[existing]?.name : '装饰品'}】`;
+
+  const nextState: GameState = {
+    ...state,
+    armorDecorations: nextMap,
+    logs: appendLog(state, 'system', msg),
+  };
+  const stats = computeHunterStats(nextState);
+  nextState.hunterHp = Math.min(nextState.hunterHp, stats.maxHp);
+  return nextState;
 }
 
 export function craftOrEquipArmor(state: GameState, armorId: string): GameState {

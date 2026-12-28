@@ -42,3 +42,45 @@ export function monsterParts(monster: MonsterDefinition) {
     legsName: monster.id === 'nu_udra' || monster.id === 'xu_wu' ? '支撑触腕' : '腿部',
   };
 }
+
+export interface PartHitzoneRow {
+  part: TargetPart;
+  label: string;
+  slash: number;
+  blunt: number;
+  ammo: number;
+  isWeakspot: boolean;
+}
+
+/**
+ * Classic Monster Hunter per-part Slash / Blunt / Ammo hitzone table.
+ * Parts with hitzone >= 45 trigger Weakness Exploit (弱点特效).
+ */
+export function monsterPartHitzones(monster: MonsterDefinition, softened = false): PartHitzoneRow[] {
+  const { zones, legsName } = monsterParts(monster);
+  const rows: Array<[TargetPart, string]> = [
+    ['head', '头部'],
+    ['break', monster.breakablePartName],
+    ['body', '躯干'],
+    ['legs', legsName],
+    ['tail', monster.canSeverTail ? '尾部(可断)' : '尾部'],
+  ];
+  const out: PartHitzoneRow[] = [];
+  for (const [part, label] of rows) {
+    const mult = zones[part];
+    if (mult <= 0) continue;
+    const softMult = softened && part === 'break' ? 1.15 : 1;
+    const slash = Math.min(90, Math.round(monster.hitzones.slash * mult * softMult));
+    const blunt = Math.min(90, Math.round(monster.hitzones.blunt * mult * softMult));
+    const ammo = Math.min(90, Math.round(monster.hitzones.ammo * mult * softMult));
+    out.push({
+      part,
+      label,
+      slash,
+      blunt,
+      ammo,
+      isWeakspot: Math.max(slash, blunt, ammo) >= 45,
+    });
+  }
+  return out;
+}

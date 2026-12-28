@@ -54,6 +54,9 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     ownedWeaponIds: ['hope_longsword'],
     ownedArmorIds: ['hope_helm', 'hope_chest', 'hope_arms', 'hope_waist', 'hope_legs'],
     weaponEnhanceLevels: {},
+    armorEnhanceLevels: {},
+    ownedDecorations: { deco_health: 1, deco_defense: 1 },
+    armorDecorations: {},
 
     activeNpcId: 'olivia',
     npcLevels: { olivia: 1, alessa: 1, rosso: 1, kai: 1, mina: 1 },

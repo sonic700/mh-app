@@ -38,8 +38,9 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
     gatherPool: [
       { materialId: 'herb', weight: 30, minQty: 2, maxQty: 4, plentyBonus: true },
       { materialId: 'earth_crystal', weight: 32, minQty: 1, maxQty: 3 },
-      { materialId: 'monster_bone_s', weight: 26, minQty: 1, maxQty: 3 },
+      { materialId: 'monster_bone_s', weight: 22, minQty: 1, maxQty: 3 },
       { materialId: 'fulgurite_shard', weight: 12, minQty: 1, maxQty: 2 },
+      { materialId: 'armor_sphere', weight: 10, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
       { monsterId: 'chatacabra', weight: 28 },
@@ -88,8 +89,9 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
     gatherPool: [
       { materialId: 'honey', weight: 30, minQty: 2, maxQty: 4, plentyBonus: true },
       { materialId: 'machalite_ore', weight: 32, minQty: 1, maxQty: 3 },
-      { materialId: 'herb', weight: 20, minQty: 2, maxQty: 5, plentyBonus: true },
-      { materialId: 'scarlet_amber', weight: 18, minQty: 1, maxQty: 2 },
+      { materialId: 'herb', weight: 18, minQty: 2, maxQty: 5, plentyBonus: true },
+      { materialId: 'scarlet_amber', weight: 16, minQty: 1, maxQty: 2 },
+      { materialId: 'armor_sphere', weight: 10, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
       { monsterId: 'lala_barina', weight: 24 },
@@ -140,8 +142,9 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
     gatherPool: [
       { materialId: 'dragonite_ore', weight: 38, minQty: 1, maxQty: 3 },
       { materialId: 'machalite_ore', weight: 26, minQty: 2, maxQty: 4 },
-      { materialId: 'oil_sludge_core', weight: 22, minQty: 1, maxQty: 2 },
-      { materialId: 'monster_bone_s', weight: 14, minQty: 2, maxQty: 4 },
+      { materialId: 'oil_sludge_core', weight: 20, minQty: 1, maxQty: 2 },
+      { materialId: 'monster_bone_s', weight: 12, minQty: 2, maxQty: 4 },
+      { materialId: 'armor_sphere_plus', weight: 10, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
       { monsterId: 'rompopolo', weight: 26 },
@@ -191,8 +194,9 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
     gatherPool: [
       { materialId: 'frost_crystal', weight: 40, minQty: 1, maxQty: 3 },
       { materialId: 'dragonite_ore', weight: 28, minQty: 1, maxQty: 3 },
-      { materialId: 'ancient_wyvern_coin', weight: 20, minQty: 1, maxQty: 2 },
-      { materialId: 'honey', weight: 12, minQty: 2, maxQty: 4 },
+      { materialId: 'ancient_wyvern_coin', weight: 18, minQty: 1, maxQty: 2 },
+      { materialId: 'honey', weight: 10, minQty: 2, maxQty: 4 },
+      { materialId: 'armor_sphere_plus', weight: 10, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
       { monsterId: 'hirabami', weight: 28 },
@@ -241,8 +245,9 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
     gatherPool: [
       { materialId: 'wyvern_milk_crystal', weight: 38, minQty: 1, maxQty: 2, plentyBonus: true },
       { materialId: 'ancient_wyvern_coin', weight: 26, minQty: 1, maxQty: 2 },
-      { materialId: 'dragonite_ore', weight: 24, minQty: 1, maxQty: 3 },
-      { materialId: 'herb', weight: 12, minQty: 2, maxQty: 4 },
+      { materialId: 'dragonite_ore', weight: 20, minQty: 1, maxQty: 3 },
+      { materialId: 'herb', weight: 10, minQty: 2, maxQty: 4 },
+      { materialId: 'heavy_armor_sphere', weight: 10, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
       { monsterId: 'guardian_doshaguma', weight: 22 },

@@ -10,6 +10,7 @@ import {
 } from '../config/gameplay';
 import { advanceCycle, interruptWeapon, songMultiplier } from './weaponMechanics';
 import { RANDOM_EVENT_TEMPLATES } from '../data/events';
+import { DECORATIONS, DECORATION_POOL_BY_TIER } from '../data/decorations';
 import { WEAPONS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { attackProfile, MONSTERS } from '../data/monsters';
@@ -853,10 +854,15 @@ export function stepGameState(
             (tactics.rules.some(r => r.id === 'down' && r.enabled) ? ' 转攻' + monster.weakPartName : ''), now);
         }
       }
-      // 溅射可磨损外壳，但只有斩击尾部才能主动断尾。
-      // Build Part Break
+      // 溅射可磨损外壳，但只有斩击尾部才能主动断尾；攻头可独立触发破头/破角。
+      // Build Part Break & Head Break
       combat.partBreakProgress +=
         weapon.partBreakPower * (target === 'break' ? 1.45 : .7) * stats.partBreakMult * bonusPartMult * (hit.isCrit ? 1.15 : 1);
+      if ((target === 'head' || target === 'weak') && !combat.headBroken) {
+        combat.headBreakProgress =
+          (combat.headBreakProgress ?? 0) +
+          weapon.partBreakPower * 1.25 * stats.partBreakMult * bonusPartMult * (hit.isCrit ? 1.15 : 1);
+      }
 
       // Build Tail Sever (SLASH weapons ONLY!)
       if (target === 'tail' && monster.canSeverTail && !combat.tailSevered && weapon.tailSeverPower > 0) {
@@ -992,6 +998,27 @@ export function stepGameState(
         );
       }
 
+      // Check Head Break (经典破头/破角!)
+      if (
+        !combat.headBroken &&
+        (combat.headBreakProgress ?? 0) >= monster.partBreakThreshold * 0.85 * (1 + (diff.hpMult - 1) * 0.45)
+      ) {
+        combat.headBroken = true;
+        combat.monsterNextAttackMs += 750;
+        const headDrop = monster.drops.find((d) => !d.tailSeverOnly) ?? monster.drops[0];
+        let headLoot = '';
+        if (headDrop) {
+          state.materials = addMaterial(state.materials, headDrop.materialId, 1);
+          headLoot = ` 破头掉落：${MATERIALS[headDrop.materialId]?.name ?? headDrop.materialId}×1`;
+        }
+        state.logs = pushLog(
+          state.logs,
+          'crit',
+          `💥 头部破坏！【${monster.name}】头部/双角受创硬直！${headLoot}`,
+          now
+        );
+      }
+
       // Check Part Break
       if (
         !combat.partBroken &&
@@ -1023,7 +1050,7 @@ export function stepGameState(
         state.logs = pushLog(
           state.logs,
           'crit',
-          `💥 部位破坏！「${monster.breakablePartName}」已被击碎！${
+          `💥 部位破坏！「${monster.breakablePartName}」已被击碎（肉质软化物理+15% · 怪攻-8%）！${
             granted.length > 0 ? ` 额外掉落：${granted.join('、')}` : ''
           }`,
           now
@@ -1334,6 +1361,7 @@ export function stepGameState(
               difficulty: combat.difficulty,
               enraged: combat.enraged,
               tailSevered: combat.tailSevered,
+              partBroken: combat.partBroken,
               isBigAttack: false,
               npcDamageReductionPct: npc.damageReductionPct ?? 0,
               hasRedHp: combat.hunterRedHp > 0.5,
@@ -1502,10 +1530,18 @@ export function stepGameState(
               combat.lastDefense = guard ? '精准防御' : '格挡';
               combat.hunterNextAttackMs += guard ? 100 : 300;
             }
-            const igOrangeDr = weapon.type === 'insect_glaive' && combat.weaponStage >= 3 ? 0.85 : 1;
+            const igOrangeDr =
+              (weapon.type === 'insect_glaive' && combat.weaponStage >= 3) ||
+              (weapon.type === 'hunting_horn' && combat.weaponSpecialBuffMs > 0)
+                ? 0.85
+                : 1;
             const finalDmg = Math.max(
               3,
-              Math.round(incoming.damage * (guard ? .25 : redShield ? .35 : autoGuard ? .6 : 1) * igOrangeDr)
+              Math.round(
+                incoming.damage *
+                  (guard ? 0.25 : redShield ? 0.35 : autoGuard ? (weapon.type === 'gunlance' ? 0.48 : 0.6) : 1) *
+                  igOrangeDr
+              )
             );
             state.hunterHp = Math.max(0, state.hunterHp - finalDmg);
             combat.hunterRedHp = Math.min(stats.maxHp * 0.5, combat.hunterRedHp + finalDmg * 0.5);
@@ -1581,6 +1617,42 @@ export function stepGameState(
         const badges = monster.isApex ? 2 : 1;
         state.materials = addMaterial(state.materials, 'tempered_badge', badges);
         gainedNames.push(`历战狩猎之证×${badges}`);
+      }
+
+      // Armor Sphere reward (铠玉 / 上铠玉 / 重铠玉)
+      const sphereId =
+        combat.difficulty === 'tempered'
+          ? 'heavy_armor_sphere'
+          : combat.difficulty === 'high'
+            ? 'armor_sphere_plus'
+            : 'armor_sphere';
+      const sphereQty = monster.isApex ? 2 : 1;
+      state.materials = addMaterial(state.materials, sphereId, sphereQty);
+      gainedNames.push(`${MATERIALS[sphereId].name}×${sphereQty}`);
+
+      // Appraisal Decoration Drop (宝珠鉴定奖励)
+      const decoChance =
+        combat.difficulty === 'tempered' ? 0.78 : combat.difficulty === 'high' ? 0.42 : 0.22;
+      if (rng() < decoChance) {
+        const tier: 1 | 2 | 3 =
+          combat.difficulty === 'tempered'
+            ? rng() < 0.55
+              ? 3
+              : 2
+            : combat.difficulty === 'high'
+              ? rng() < 0.55
+                ? 2
+                : 1
+              : 1;
+        const pool = DECORATION_POOL_BY_TIER[tier];
+        const decoId = pool[Math.floor(rng() * pool.length) % pool.length];
+        if (decoId && DECORATIONS[decoId]) {
+          state.ownedDecorations = {
+            ...state.ownedDecorations,
+            [decoId]: (state.ownedDecorations?.[decoId] ?? 0) + 1,
+          };
+          gainedNames.push(`💎${DECORATIONS[decoId].name}`);
+        }
       }
 
       const zReward = Math.round(monster.zennyReward * diff.rewardMult);
@@ -1746,7 +1818,7 @@ export function computeOfflineProgress(
       ? Math.min(available, Math.ceil(duration * 1000 / POTION.cooldown[state.difficulty]),
         Math.max(0, damage / stats.maxHp - .5) / POTION.heal) : 0;
     const danger = damage / (stats.maxHp * (2.2 + doses * POTION.heal * .8));
-    const efficiency = danger > 2.2 ? .25 : danger > 1.3 ? .58 : .92;
+    const efficiency = Math.max(0.22, Math.min(0.95, 1.08 - danger * 0.32));
     const expectedCarts = danger > 1.1 ? Math.min(2, (danger - .9) * .8) : 0;
     const combatSec = duration + (doses * POTION.delay + expectedCarts * RESTING_DURATION_MS) / 1000;
     if (combatSec >= limit) return expired();

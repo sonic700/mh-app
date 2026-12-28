@@ -15,6 +15,7 @@ import { MATERIALS } from '../data/materials';
 import { BATTLE_LIMIT_MS } from '../config/gameplay';
 import { WEAPONS } from '../data/equipment';
 import { immuneElements, MONSTER_LIST } from '../data/monsters';
+import { monsterPartHitzones } from '../data/monsterParts';
 import { ZONE_ORDER, ZONES } from '../data/zones';
 import { DIFFICULTY_META, ELEMENT_META, matchText } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
@@ -264,7 +265,7 @@ export function ZonesTab({
                     </span>
                   </div>
 
-                  {/* Exact Datamined Physical & Elemental Hitzones */}
+                  {/* Exact Datamined Physical & Per-Part Hitzones */}
                   <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10px] tabular-nums">
                     <span className="text-[#c5bdb0]">
                       HP {scaledHp.toLocaleString()}
@@ -273,6 +274,14 @@ export function ZonesTab({
                     <span className="text-[#f2d699]">
                       斩{m.hitzones.slash} 打{m.hitzones.blunt} 弹{m.hitzones.ammo}
                     </span>
+                  </div>
+                  <div className="mt-0.5 text-[9px] text-[#a8a194] leading-snug tabular-nums">
+                    弱点「{m.weakPartName}」· 破位「{m.breakablePartName}」(软化+15%)
+                    {' · '}
+                    {monsterPartHitzones(m)
+                      .slice(0, 3)
+                      .map((r) => `${r.label} ${r.slash}/${r.blunt}/${r.ammo}`)
+                      .join(' · ')}
                   </div>
 
                   <div className="mt-1 flex flex-wrap gap-x-2 text-[10px]">

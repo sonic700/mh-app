@@ -6,8 +6,8 @@ export const RESTING_DURATION_MS = 4_000;
 export const EVENT_EXPIRE_MS = 28_000;
 
 export const BATTLE_LIMIT_MS = {
-  targeted: { low: 60_000, high: 90_000, tempered: 180_000 },
-  encounter: { low: 30_000, high: 45_000, tempered: 90_000 },
+  targeted: { low: 90_000, high: 120_000, tempered: 240_000 },
+  encounter: { low: 45_000, high: 65_000, tempered: 120_000 },
 };
 export const PHYSICAL_MATCH = .85;
 export const ELEMENT_MATCH = [

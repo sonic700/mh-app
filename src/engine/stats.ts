@@ -1,6 +1,7 @@
 import { attackProfile, monsterAttackScale } from '../data/monsters';
 import { ATTACK_SCALE, ELEMENT_MATCH, PHYSICAL_MATCH, TRIP } from '../config/gameplay';
 import { ARMORS, WEAPONS } from '../data/equipment';
+import { DECORATIONS } from '../data/decorations';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { SKILLS } from '../data/skills';
 import { CYCLE_FACTOR, songMultiplier } from './weaponMechanics';
@@ -89,31 +90,31 @@ export const DIFFICULTY_META: Record<
     label: '下位任务',
     shortLabel: '下位',
     unlockHr: 1,
-    hpMult: 1.0,
+    hpMult: 1.45,
     atkMult: ATTACK_SCALE.low,
     rewardMult: 1.0,
     color: '#6ad196',
-    desc: '开荒推荐，适合熟悉区域采集、断尾/气绝与初阶锻造。',
+    desc: '开荒推荐，适合熟悉区域采集、部位肉质与破位断尾、护甲强化与初阶锻造。',
   },
   high: {
     label: '上位任务',
     shortLabel: '上位',
     unlockHr: 4,
-    hpMult: 2.05,
+    hpMult: 2.55,
     atkMult: ATTACK_SCALE.high,
     rewardMult: 1.9,
     color: '#f2b84b',
-    desc: '怪物血量/伤害大幅提升且会发怒（触发挑战者），掉落高阶宝玉！',
+    desc: '怪物血量/伤害大幅提升且会发怒（触发挑战者），掉落高阶宝玉、上铠玉与 2 级装饰品！',
   },
   tempered: {
     label: '历战个体',
     shortLabel: '历战',
     unlockHr: 7,
-    hpMult: 3.35,
+    hpMult: 4.35,
     atkMult: ATTACK_SCALE.tempered,
     rewardMult: 3.2,
     color: '#c47dff',
-    desc: '极高危！历战强敌具备致命蓄力大招，防具/流派不成形极易3猫失败，产出历战狩猎之证！',
+    desc: '极高危！历战强敌血厚攻高且具备致命蓄力大招，强化满级护甲+嵌珠成型必备，产出重铠玉、3 级珠与历战之证！',
   },
 };
 
@@ -125,6 +126,44 @@ export function hrExpNeeded(hr: number): number {
 
 export function npcExpNeeded(level: number): number {
   return Math.round(125 * Math.pow(level, 1.35));
+}
+
+export function armorDefenseBonus(rarity: number, level: number): number {
+  const clamped = Math.max(0, Math.min(5, level));
+  const perLevel = rarity >= 5 ? 10 : rarity >= 3 ? 8 : 6;
+  return clamped * perLevel;
+}
+
+export function armorEnhanceCost(
+  currentLevel: number,
+  rarity: number
+): { zenny: number; sphereId: string; sphereQty: number } {
+  const nextLv = currentLevel + 1;
+  const sphereId =
+    rarity >= 5
+      ? 'heavy_armor_sphere'
+      : rarity >= 3
+        ? 'armor_sphere_plus'
+        : 'armor_sphere';
+  return {
+    zenny: Math.round((180 + rarity * 150) * nextLv),
+    sphereId,
+    sphereQty: nextLv <= 2 ? 1 : nextLv <= 4 ? 2 : 3,
+  };
+}
+
+export function usedDecorationCount(state: GameState, decoId: string): number {
+  let used = 0;
+  for (const slots of Object.values(state.armorDecorations ?? {})) {
+    for (const id of slots) {
+      if (id === decoId) used += 1;
+    }
+  }
+  return used;
+}
+
+export function availableDecorationCount(state: GameState, decoId: string): number {
+  return Math.max(0, (state.ownedDecorations?.[decoId] ?? 0) - usedDecorationCount(state, decoId));
 }
 
 export function weaponEnhanceCost(
@@ -493,8 +532,19 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     if (!armorId) continue;
     const armor = ARMORS[armorId];
     if (!armor) continue;
-    defense += armor.defense;
+    const armEnh = state.armorEnhanceLevels?.[armorId] ?? 0;
+    defense += armor.defense + (armor.slot !== 'charm' ? armorDefenseBonus(armor.rarity, armEnh) : 0);
     addSkills(armor.skills);
+    const socketed = state.armorDecorations?.[armorId];
+    if (socketed && armor.decoSlots) {
+      for (let i = 0; i < Math.min(socketed.length, armor.decoSlots.length); i++) {
+        const decoId = socketed[i];
+        const deco = decoId ? DECORATIONS[decoId] : null;
+        if (deco && deco.slotSize <= armor.decoSlots[i]) {
+          addSkills({ [deco.skillId]: deco.skillLevel });
+        }
+      }
+    }
     if (armor.setBonusId) {
       setPieceCounts[armor.setBonusId] = (setPieceCounts[armor.setBonusId] ?? 0) + 1;
     }
@@ -813,9 +863,11 @@ export function calculateHunterHit(
   const finalAff = Math.max(0, Math.min(100, baseAff + bonusAff - fatigue));
   const isCrit = rng() * 100 < finalAff;
 
-  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo!)
+  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo + Part Break Softening!)
   const hzVal = monster.hitzones[stats.damageType] ?? 55;
-  const effectiveHz = hzVal * (options.zone ?? (isWeak ? 1 : .72)) / 100;
+  const softMult = combat.partBroken ? 1.15 : 1;
+  if (combat.partBroken) activeSynergies.push('破位软化');
+  const effectiveHz = hzVal * (options.zone ?? (isWeak ? 1 : .72)) * softMult / 100;
   const totalRaw = (stats.trueRaw + bonusRaw) * pctRawMult;
 
   let physDamage =
@@ -866,6 +918,7 @@ export function calculateMonsterHit(
     difficulty: HuntDifficulty;
     enraged: boolean;
     tailSevered: boolean;
+    partBroken?: boolean;
     isBigAttack: boolean;
     npcDamageReductionPct: number;
     hasRedHp: boolean;
@@ -881,6 +934,7 @@ export function calculateMonsterHit(
   const rangedMult = stats.damageType === 'ammo' ? 0.82 : 1.0;
   const enrageMult = options.enraged ? 1.22 : 1.0;
   const tailMult = options.tailSevered ? 0.88 : 1.0;
+  const breakMult = options.partBroken ? 0.92 : 1.0;
   const bigMult = options.isBigAttack ? 1.6 : 1.0;
   const nu4Mult =
     options.hasRedHp && stats.activeSetBonuses.some((s) => s.id === 'nu_udra_mutiny' && s.pieces >= 4)
@@ -904,6 +958,7 @@ export function calculateMonsterHit(
     rangedMult *
     enrageMult *
     tailMult *
+    breakMult *
     bigMult *
     nu4Mult;
 

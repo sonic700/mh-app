@@ -2,6 +2,7 @@ import { MOVES, TIMINGS } from '../../data/weaponActions';
 import { defaultPlan, PRESETS, RULES, TARGETS } from '../../data/tactics';
 import type { HunterTactics, WeaponType } from '../../types/game';
 import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../../data/equipment';
+import { DECORATIONS } from '../../data/decorations';
 import { RANDOM_EVENT_TEMPLATES } from '../../data/events';
 import { MATERIALS } from '../../data/materials';
 import { MONSTERS } from '../../data/monsters';
@@ -104,7 +105,47 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   for (const [key, lv] of Object.entries(parsed.weaponEnhanceLevels ?? {})) {
     if (Object.hasOwn(WEAPONS, key) && Number.isInteger(lv)) weaponEnhanceLevels[key] = Math.max(0, Math.min(5, lv));
   }
-  return { equippedArmor, equippedWeaponId, ownedWeaponIds: [...weapons], ownedArmorIds: [...armor], weaponEnhanceLevels };
+  const armorEnhanceLevels: Record<string, number> = {};
+  for (const [key, lv] of Object.entries(parsed.armorEnhanceLevels ?? {})) {
+    if (Object.hasOwn(ARMORS, key) && ARMORS[key].slot !== 'charm' && Number.isInteger(lv)) {
+      armorEnhanceLevels[key] = Math.max(0, Math.min(5, lv));
+    }
+  }
+  const ownedDecorations: Record<string, number> = isRecord(parsed.ownedDecorations)
+    ? {}
+    : { ...base.ownedDecorations };
+  if (isRecord(parsed.ownedDecorations)) {
+    for (const [key, qty] of Object.entries(parsed.ownedDecorations)) {
+      if (isKnownId(DECORATIONS, key)) {
+        const n = count(qty);
+        if (n > 0) ownedDecorations[key] = n;
+      }
+    }
+  }
+  const armorDecorations: Record<string, Array<string | null>> = {};
+  const usedCounts: Record<string, number> = {};
+  if (isRecord(parsed.armorDecorations)) {
+    for (const [armorId, rawSlots] of Object.entries(parsed.armorDecorations)) {
+      if (!isKnownId(ARMORS, armorId) || !Array.isArray(rawSlots)) continue;
+      const slotDefs = ARMORS[armorId].decoSlots ?? [];
+      if (slotDefs.length === 0) continue;
+      const clean = slotDefs.map((slotSize, idx) => {
+        const decoId = rawSlots[idx];
+        if (!isKnownId(DECORATIONS, decoId)) return null;
+        if (DECORATIONS[decoId].slotSize > slotSize) return null;
+        const owned = ownedDecorations[decoId] ?? 0;
+        const used = usedCounts[decoId] ?? 0;
+        if (used >= owned) return null;
+        usedCounts[decoId] = used + 1;
+        return decoId;
+      });
+      if (clean.some(Boolean)) armorDecorations[armorId] = clean;
+    }
+  }
+  return {
+    equippedArmor, equippedWeaponId, ownedWeaponIds: [...weapons], ownedArmorIds: [...armor],
+    weaponEnhanceLevels, armorEnhanceLevels, ownedDecorations, armorDecorations,
+  };
 }
 
 export function restoreTactics(raw: unknown): GameState['tactics'] {

@@ -1,7 +1,7 @@
 import { EquipmentPreview } from './EquipmentPreview';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { SERIES } from '../data/weaponSeries';
-import { Eye, ArrowUpCircle, BookOpen, Check, Crown, Hammer, Lock, Shield, Sparkles, Swords } from 'lucide-react';
+import { Eye, ArrowUpCircle, BookOpen, Check, Crown, Gem, Hammer, Lock, Shield, Sparkles, Swords } from 'lucide-react';
 import { useState } from 'react';
 import {
   ARMOR_LIST,
@@ -11,6 +11,7 @@ import {
   WEAPONS,
   WEAPON_TYPE_META,
 } from '../data/equipment';
+import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
 import { MONSTERS } from '../data/monsters';
 import { MATERIALS } from '../data/materials';
 import { SET_BONUSES, SKILLS } from '../data/skills';
@@ -18,6 +19,9 @@ import { SET_ACCENT_COLOR } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
 import {
+  armorDefenseBonus,
+  armorEnhanceCost,
+  availableDecorationCount,
   computeHunterStats, ELEMENT_META, matchText, targetDps,
   SHARPNESS_META,
   weaponEnhanceCost,
@@ -30,6 +34,9 @@ interface ForgeTabProps {
   stats: HunterDerivedStats;
   onCraftOrEquipWeapon: (weaponId: string) => void;
   onEnhanceWeapon: (weaponId: string) => void;
+  onEnhanceArmor: (armorId: string) => void;
+  onCraftDecoration: (decoId: string) => void;
+  onSocketDecoration: (armorId: string, slotIndex: number, decoId: string | null) => void;
   onUnequip: (slot: ArmorSlot) => void;
   onCraftOrEquipArmor: (armorId: string) => void;
 }
@@ -43,17 +50,24 @@ const SLOT_LABELS: Record<ArmorSlot, string> = {
   charm: '护石',
 };
 
+const SLOT_ICON: Record<1 | 2 | 3, string> = { 1: '①', 2: '②', 3: '③' };
+
 export function ForgeTab({
   state,
   stats,
   onCraftOrEquipWeapon,
   onEnhanceWeapon,
+  onEnhanceArmor,
+  onCraftDecoration,
+  onSocketDecoration,
   onUnequip,
   onCraftOrEquipArmor,
 }: ForgeTabProps) {
-  const [subTab, setSubTab] = useState<'weapons' | 'armors'>('armors');
+  const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'decorations'>('armors');
   const [weaponFilter, setWeaponFilter] = useState<WeaponType | 'all'>('all');
   const [armorFilter, setArmorFilter] = useState<ArmorSlot | 'all'>('all');
+  const [decoTierFilter, setDecoTierFilter] = useState<0 | 1 | 2 | 3>(0);
+  const [activeSocket, setActiveSocket] = useState<{ armorId: string; slotIndex: number } | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
   const [showBuildGuides, setShowBuildGuides] = useState(false);
 
@@ -69,7 +83,15 @@ export function ForgeTab({
     && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
   const filteredArmors = ARMOR_LIST.filter(a => (armorFilter === 'all' || a.slot === armorFilter)
     && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
-  const count = subTab === 'weapons' ? filteredWeapons.length : filteredArmors.length;
+  const filteredDecos = DECORATION_LIST.filter(
+    (d) => (decoTierFilter === 0 || d.slotSize === decoTierFilter) && (!ownedOnly || (state.ownedDecorations?.[d.id] ?? 0) > 0)
+  );
+  const count =
+    subTab === 'weapons'
+      ? filteredWeapons.length
+      : subTab === 'armors'
+        ? filteredArmors.length
+        : filteredDecos.length;
   const tryOn = (id: string) => <button type="button" onClick={() => setPreview(id)}
     className="flex items-center gap-1 mt-1 px-2 py-1.5 text-xs text-[#f4d38e]">
     <Eye size={14} />试穿
@@ -87,6 +109,9 @@ export function ForgeTab({
   const renderSlotChip = (slot: ArmorSlot) => {
     const id = state.equippedArmor[slot];
     const item = id ? ARMORS[id] : null;
+    const armEnh = item && item.slot !== 'charm' ? (state.armorEnhanceLevels?.[item.id] ?? 0) : 0;
+    const totalDef = item ? item.defense + (item.slot !== 'charm' ? armorDefenseBonus(item.rarity, armEnh) : 0) : 0;
+    const socketedCnt = item ? (state.armorDecorations?.[item.id]?.filter(Boolean).length ?? 0) : 0;
     const accent = item ? (SET_ACCENT_COLOR[item.setKey] ?? '#d6a34a') : '#524e47';
     return (
       <button
@@ -104,8 +129,11 @@ export function ForgeTab({
         <div className="flex items-center justify-between text-[9px]">
           <span className="font-bold" style={{ color: accent }}>
             {SLOT_LABELS[slot]}
+            {armEnh > 0 ? `+${armEnh}` : ''}
           </span>
-          <span className="text-[#8e887b] tabular-nums">{item ? `防${item.defense}` : '--'}</span>
+          <span className="text-[#8e887b] tabular-nums">
+            {item ? `防${totalDef}${socketedCnt > 0 ? `·💎${socketedCnt}` : ''}` : '--'}
+          </span>
         </div>
         <div className="text-[10px] font-semibold text-[#eee5d2] truncate mt-0.5">
           {item ? item.name.replace('α', '') : '未穿戴'}
@@ -338,43 +366,57 @@ export function ForgeTab({
       </section>
 
       {/* Main Sub-tab Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#14161b] border border-white/6">
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#14161b] border border-white/6">
         <button
           type="button"
           onClick={() => setSubTab('armors')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'armors'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
               : 'text-[#8e877a]'
           }`}
         >
           <Shield className="w-3.5 h-3.5" />
-          5部位防具 & 护石
+          防具 & 嵌石
         </button>
         <button
           type="button"
           onClick={() => setSubTab('weapons')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'weapons'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
               : 'text-[#8e877a]'
           }`}
         >
           <Swords className="w-3.5 h-3.5" />
-          武器工坊 (斩/打/弹)
+          武器工坊
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('decorations')}
+          className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+            subTab === 'decorations'
+              ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
+              : 'text-[#8e877a]'
+          }`}
+        >
+          <Gem className="w-3.5 h-3.5" />
+          装饰品炼金
         </button>
       </div>
 
-      <div className="flex gap-3 items-center text-xs">
-        <select className="rounded-md border border-white/15 bg-[#202228] p-2" aria-label="系列筛选"
-          value={series} onChange={e => { setSeries(e.target.value); setLimit(15); }}>
-          <option value="all">全部系列</option>
-          {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
-        </select>
-        <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
-          onChange={e => { setOwnedOnly(e.target.checked); setLimit(15); }} />已拥有</label>
-        <span className="ml-auto text-stone-400">{count} 件</span>
-      </div>
+      {subTab !== 'decorations' && (
+        <div className="flex gap-3 items-center text-xs">
+          <select className="rounded-md border border-white/15 bg-[#202228] p-2" aria-label="系列筛选"
+            value={series} onChange={e => { setSeries(e.target.value); setLimit(15); }}>
+            <option value="all">全部系列</option>
+            {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
+          </select>
+          <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
+            onChange={e => { setOwnedOnly(e.target.checked); setLimit(15); }} />已拥有</label>
+          <span className="ml-auto text-stone-400">{count} 件</span>
+        </div>
+      )}
       {preview && <EquipmentPreview state={state} stats={stats} id={preview} onClose={() => setPreview(null)}
         onEquip={() => {
           if (ARMORS[preview]) onCraftOrEquipArmor(preview);
@@ -606,6 +648,17 @@ export function ForgeTab({
               const unlocked = state.hr >= a.unlockHr;
               const affordable = canAfford(state, a.craftCost);
               const accent = SET_ACCENT_COLOR[a.setKey] ?? '#d6a34a';
+              const armEnhLv = a.slot !== 'charm' ? (state.armorEnhanceLevels?.[a.id] ?? 0) : 0;
+              const armTotalDef = a.defense + (a.slot !== 'charm' ? armorDefenseBonus(a.rarity, armEnhLv) : 0);
+              const armEnhCost = armorEnhanceCost(armEnhLv, a.rarity);
+              const canEnhArmor =
+                owned &&
+                a.slot !== 'charm' &&
+                armEnhLv < 5 &&
+                state.zenny >= armEnhCost.zenny &&
+                (state.materials[armEnhCost.sphereId] ?? 0) >= armEnhCost.sphereQty;
+              const decoSlots = a.decoSlots ?? [];
+              const socketedList = state.armorDecorations?.[a.id] ?? [];
 
               return (
                 <div
@@ -623,10 +676,18 @@ export function ForgeTab({
                         >
                           {SLOT_LABELS[a.slot]}
                         </span>
-                        <span className="text-sm font-extrabold text-[#f7edd8]">{a.name}</span>
+                        <span className="text-sm font-extrabold text-[#f7edd8]">
+                          {a.name}
+                          {armEnhLv > 0 && <span className="ml-1 text-xs text-[#f2c97d]">+{armEnhLv}</span>}
+                        </span>
                       </div>
                       <div className="mt-1 text-[11px] text-[#b4aca0] tabular-nums flex items-center gap-2 flex-wrap">
-                        <span>防御 +{a.defense}</span>
+                        <span>防御 +{armTotalDef}</span>
+                        {decoSlots.length > 0 && (
+                          <span className="text-[10px] text-sky-300 font-semibold">
+                            孔位 {decoSlots.map((s) => SLOT_ICON[s]).join('')}
+                          </span>
+                        )}
                         {a.setBonusId && (
                           <span className="text-[10px] text-purple-300 flex items-center gap-0.5">
                             <Sparkles className="w-2.5 h-2.5" />
@@ -713,6 +774,120 @@ export function ForgeTab({
                     ))}
                   </div>
 
+                  {/* Classic MH Decoration Sockets on owned armor */}
+                  {owned && decoSlots.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-white/5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] text-sky-300 font-semibold flex items-center gap-0.5">
+                          <Gem className="w-3 h-3" />
+                          嵌石
+                        </span>
+                        {decoSlots.map((slotSize, sIdx) => {
+                          const sockId = socketedList[sIdx] ?? null;
+                          const sockDeco = sockId ? DECORATIONS[sockId] : null;
+                          const isOpen =
+                            activeSocket?.armorId === a.id && activeSocket?.slotIndex === sIdx;
+                          return (
+                            <button
+                              key={sIdx}
+                              type="button"
+                              onClick={() =>
+                                setActiveSocket(isOpen ? null : { armorId: a.id, slotIndex: sIdx })
+                              }
+                              className={`px-2 py-0.5 rounded-lg border text-[10px] font-semibold transition active:scale-95 ${
+                                isOpen
+                                  ? 'bg-sky-500/25 border-sky-300 text-sky-100'
+                                  : sockDeco
+                                    ? 'bg-amber-500/18 border-amber-400/50 text-[#f8de9a]'
+                                    : 'bg-black/40 border-white/15 text-[#9b9589]'
+                              }`}
+                            >
+                              {SLOT_ICON[slotSize]} {sockDeco ? sockDeco.name : '空孔位'}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeSocket?.armorId === a.id && (
+                        <div className="mt-2 p-2 rounded-xl bg-black/55 border border-sky-400/35 text-[10px]">
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="font-bold text-sky-200">
+                              选择装饰品（第 {activeSocket.slotIndex + 1} 孔 · 最大 {SLOT_ICON[decoSlots[activeSocket.slotIndex]]} 级）
+                            </span>
+                            {socketedList[activeSocket.slotIndex] && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onSocketDecoration(a.id, activeSocket.slotIndex, null);
+                                  setActiveSocket(null);
+                                }}
+                                className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold"
+                              >
+                                卸下珠子
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {DECORATION_LIST.filter(
+                              (d) =>
+                                d.slotSize <= decoSlots[activeSocket.slotIndex] &&
+                                availableDecorationCount(state, d.id) > 0
+                            ).map((d) => {
+                              const avail = availableDecorationCount(state, d.id);
+                              return (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onSocketDecoration(a.id, activeSocket.slotIndex, d.id);
+                                    setActiveSocket(null);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-white/8 border border-[#d6a34a]/35 text-[#f6e5bc] font-semibold active:scale-95"
+                                >
+                                  {d.name} · {SKILLS[d.skillId].name}+1 (余{avail})
+                                </button>
+                              );
+                            })}
+                            {DECORATION_LIST.filter(
+                              (d) =>
+                                d.slotSize <= decoSlots[activeSocket.slotIndex] &&
+                                availableDecorationCount(state, d.id) > 0
+                            ).length === 0 && (
+                              <span className="text-[#9b9589]">
+                                暂无可用兼容珠子，可前往「装饰品炼金」制珠或狩猎掉落。
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Armor Sphere Upgrade row on owned non-charm armor */}
+                  {owned && a.slot !== 'charm' && (
+                    <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between gap-2 text-[10px]">
+                      {armEnhLv >= 5 ? (
+                        <span className="text-[#f2c97d] font-semibold">★ 铠玉已强化至满级 (+5)</span>
+                      ) : (
+                        <>
+                          <span className="text-[#9b9589] tabular-nums">
+                            铠玉强化 +{armEnhLv + 1}：{armEnhCost.zenny}z · {MATERIALS[armEnhCost.sphereId]?.name}{' '}
+                            {state.materials[armEnhCost.sphereId] ?? 0}/{armEnhCost.sphereQty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canEnhArmor}
+                            onClick={() => onEnhanceArmor(a.id)}
+                            className="px-2 py-1 rounded-lg bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[#f6d99a] font-bold flex items-center gap-1 disabled:opacity-35 active:scale-95 transition shrink-0"
+                          >
+                            <ArrowUpCircle className="w-3 h-3" />
+                            强化
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {!owned && (
                     <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5 text-[10px]">
                       <span
@@ -747,8 +922,122 @@ export function ForgeTab({
           </div>
         </>
       )}
-      {count === 0 && <div className="p-4 text-center text-xs text-stone-400">暂无符合条件的装备</div>}
-      {count > limit && <button type="button" className="py-3 text-xs text-[#f2c97d]" onClick={() => setLimit(n => n + 15)}>更多装备 · {limit}/{count}</button>}
+
+      {/* DECORATION MELDING VIEW */}
+      {subTab === 'decorations' && (
+        <>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1">
+              {([0, 1, 2, 3] as const).map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setDecoTierFilter(tier)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                    decoTierFilter === tier
+                      ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
+                      : 'bg-white/5 border-white/5 text-[#9b9589]'
+                  }`}
+                >
+                  {tier === 0 ? '全部珠子' : `${SLOT_ICON[tier]}级珠`}
+                </button>
+              ))}
+            </div>
+            <span className="text-stone-400">{filteredDecos.length} 种</span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {filteredDecos.map((d) => {
+              const ownedQty = state.ownedDecorations?.[d.id] ?? 0;
+              const availQty = availableDecorationCount(state, d.id);
+              const unlocked = state.hr >= d.unlockHr;
+              const affordable = canAfford(state, d.craftCost);
+
+              return (
+                <div
+                  key={d.id}
+                  className={`rounded-2xl p-3 guild-card ${!unlocked ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ color: d.color, backgroundColor: `${d.color}22` }}
+                        >
+                          {SLOT_ICON[d.slotSize]}级孔
+                        </span>
+                        <span className="text-sm font-extrabold text-[#f7edd8]">{d.name}</span>
+                        <span className="text-[10px] text-emerald-300 tabular-nums">
+                          持有 {ownedQty}（余 {availQty}）
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-[#f2d699] font-semibold">
+                        技能：{SKILLS[d.skillId].name} Lv.+{d.skillLevel}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#9b9589]">{d.description}</div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked || !affordable}
+                      onClick={() => onCraftDecoration(d.id)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
+                        !unlocked
+                          ? 'bg-white/5 text-[#757067]'
+                          : affordable
+                            ? 'bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008]'
+                            : 'bg-white/5 border border-white/10 text-[#857e72]'
+                      }`}
+                    >
+                      {!unlocked ? (
+                        <>
+                          <Lock className="w-3 h-3" />
+                          HR{d.unlockHr}
+                        </>
+                      ) : (
+                        <>
+                          <Gem className="w-3.5 h-3.5" />
+                          炼金
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5 text-[10px]">
+                    <span
+                      className={`px-1.5 py-0.5 rounded tabular-nums ${
+                        state.zenny >= d.craftCost.zenny
+                          ? 'bg-emerald-500/12 text-emerald-300'
+                          : 'bg-rose-500/12 text-rose-300'
+                      }`}
+                    >
+                      {d.craftCost.zenny}z
+                    </span>
+                    {Object.entries(d.craftCost.materials).map(([matId, need]) => {
+                      const have = state.materials[matId] ?? 0;
+                      return (
+                        <span
+                          key={matId}
+                          className={`px-1.5 py-0.5 rounded tabular-nums ${
+                            have >= need
+                              ? 'bg-emerald-500/12 text-emerald-300'
+                              : 'bg-rose-500/12 text-rose-300'
+                          }`}
+                        >
+                          {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {subTab !== 'decorations' && count === 0 && <div className="p-4 text-center text-xs text-stone-400">暂无符合条件的装备</div>}
+      {subTab !== 'decorations' && count > limit && <button type="button" className="py-3 text-xs text-[#f2c97d]" onClick={() => setLimit(n => n + 15)}>更多装备 · {limit}/{count}</button>}
     </div>
   );
 }

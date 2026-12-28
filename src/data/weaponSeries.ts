@@ -110,7 +110,7 @@ const profiles: Record<WeaponType, Profile> = {
   sns: ['sns', 980, 30, 14, 12, 8, 14, 'burst'],
   dual_blades: ['db', 780, 19, 12, 11, 0, 15, 'burst'],
   hammer: ['hammer', 1950, 47, 14, 18, 23, 0, 'partbreaker'],
-  hunting_horn: ['horn', 1710, 48, 13, 14, 18, 0, 'divine_blessing'],
+  hunting_horn: ['horn', 1710, 52, 13, 14, 18, 0, 'divine_blessing'],
   lance: ['lance', 1280, 35, 13, 14, 0, 16, 'defense_boost'],
   gunlance: ['gunlance', 1650, 42, 14, 19, 0, 11, 'partbreaker'],
   switch_axe: ['sa', 1450, 39, 15, 15, 0, 17, 'burst'],

@@ -10,12 +10,14 @@ import { ZonesTab } from './components/ZonesTab';
 import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
   buyPotionPack,
+  craftDecoration,
   craftOrEquipArmor,
   unequipArmorSlot,
   craftOrEquipWeapon,
   craftPotionsFromHerbs,
   dispatchGatherZone,
   dispatchTargetHunt,
+  enhanceArmor,
   enhanceEquippedWeapon,
   exchangeSosFlare,
   fireSosFlare,
@@ -25,6 +27,7 @@ import {
   setEncounterPolicy,
   setHunterTactics,
   setHuntDifficulty,
+  socketDecoration,
 } from './engine/actions';
 import {
   computeOfflineProgress,
@@ -296,6 +299,11 @@ export function App() {
               stats={stats}
               onCraftOrEquipWeapon={(wid) => setState((prev) => craftOrEquipWeapon(prev, wid))}
               onEnhanceWeapon={(wid) => setState((prev) => enhanceEquippedWeapon(prev, wid))}
+              onEnhanceArmor={(aid) => setState((prev) => enhanceArmor(prev, aid))}
+              onCraftDecoration={(did) => setState((prev) => craftDecoration(prev, did))}
+              onSocketDecoration={(aid, slotIdx, did) =>
+                setState((prev) => socketDecoration(prev, aid, slotIdx, did))
+              }
               onUnequip={(slot) => setState(prev => unequipArmorSlot(prev, slot))}
               onCraftOrEquipArmor={(aid) => setState((prev) => craftOrEquipArmor(prev, aid))}
             />

@@ -616,4 +616,32 @@ export const MATERIALS: Record<string, MaterialItem> = {
     sellPrice: 650,
     description: '讨伐历战强敌后由公会颁发的荣耀徽章，用于锻造终极护石与毕业装。',
   },
+  // ===== 护甲强化铠玉 =====
+  armor_sphere: {
+    id: 'armor_sphere',
+    name: '铠玉',
+    category: 'ore',
+    rarity: 2,
+    sellPrice: 80,
+    zoneId: 'windward_plains',
+    description: '用于强化下位/低阶防具防御力的经典矿玉，狩猎与采集均可获得。',
+  },
+  armor_sphere_plus: {
+    id: 'armor_sphere_plus',
+    name: '上铠玉',
+    category: 'ore',
+    rarity: 4,
+    sellPrice: 210,
+    zoneId: 'oilwell_basin',
+    description: '用于强化上位高阶防具防御力的优质铠玉，上位狩猎必掉。',
+  },
+  heavy_armor_sphere: {
+    id: 'heavy_armor_sphere',
+    name: '重铠玉',
+    category: 'rare',
+    rarity: 6,
+    sellPrice: 480,
+    zoneId: 'ruins_of_wyveria',
+    description: '用于将终局 R5/R6 防具强化至满级 (+5) 的珍稀重铠玉，历战狩猎与龙都遗迹产出。',
+  },
 };

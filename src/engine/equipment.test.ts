@@ -7,9 +7,27 @@ import { SET_BONUSES, SKILLS } from '../data/skills';
 import { presetFor } from '../data/tactics';
 import { SERIES } from '../data/weaponSeries';
 import { WEAPON_BUILD_GUIDES } from '../data/weaponBuilds';
-import { craftOrEquipArmor, craftOrEquipWeapon, dispatchTargetHunt, enhanceEquippedWeapon } from './actions';
+import {
+  craftDecoration,
+  craftOrEquipArmor,
+  craftOrEquipWeapon,
+  dispatchTargetHunt,
+  enhanceArmor,
+  enhanceEquippedWeapon,
+  socketDecoration,
+} from './actions';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
-import { calculateHunterHit, computeHunterStats, elementMatch, targetDps, weaponEnhanceCost } from './stats';
+import {
+  armorEnhanceCost,
+  availableDecorationCount,
+  calculateHunterHit,
+  calculateMonsterHit,
+  computeHunterStats,
+  elementMatch,
+  targetDps,
+  weaponEnhanceCost,
+} from './stats';
+import { monsterPartHitzones } from '../data/monsterParts';
 import { stepGameState } from './simulation';
 
 const base = createInitialGameState(1);
@@ -95,8 +113,11 @@ describe('武器循环与数值', () => {
     const times: number[] = [];
     for (const weapon of WEAPON_LIST.filter(w => w.series === 'rey_dau')) {
       expect(WEAPON_BUILD_GUIDES[weapon.type].length).toBeGreaterThanOrEqual(2);
+      const reyPieces = ARMOR_LIST.filter(a => a.setKey === 'rey_dau');
       const setup = { ...base, hr: 8, difficulty: 'high' as const, autoSosOnDanger: false, potions: 100,
-        equippedWeaponId: weapon.id, equippedArmor: { ...base.equippedArmor, ...Object.fromEntries(ARMOR_LIST.filter(a => a.setKey === 'rey_dau').map(a => [a.slot, a.id])) } };
+        equippedWeaponId: weapon.id,
+        equippedArmor: { ...base.equippedArmor, ...Object.fromEntries(reyPieces.map(a => [a.slot, a.id])) },
+        armorEnhanceLevels: Object.fromEntries(reyPieces.map(a => [a.id, 2])) };
       // 每类武器使用相同种子；恒定掷骰会让某些武器每次都反击，另一些从不反击。
       const runTimes: number[] = [];
       let victories = 0;
@@ -107,7 +128,7 @@ describe('武器循环与数值', () => {
         let state = dispatchTargetHunt({ ...setup, hunterHp: computeHunterStats(setup).maxHp, tactics }, 'uth_duna');
         let active = false;
         let t = 0;
-        while (t < 120000 && !state.totalKills && state.totalCarts < 3) {
+        while (t < 150000 && !state.totalKills && state.totalCarts < 3) {
           t += 250;
           const step = stepGameState(state, 250, rng, t);
           state = step.state;
@@ -147,4 +168,62 @@ it('属性阈值两侧的倍率及纯物理例外', () => {
   expect(values.map(water => elementMatch({ ...m, elemHitzones: { ...m.elemHitzones, water } }, 'water').multiplier))
     .toEqual([.45, .6, .6, .75, .75, .9, .9, 1.1, 1.1, 1.3, 1.3, 1.5, 1.5]);
   expect(elementMatch(m, 'none').multiplier).toBe(.85);
+});
+
+it('铠玉护甲强化 +5、装饰品炼金与嵌石生效并完整保留于存档', () => {
+  let state = { ...base, hr: 8, zenny: 50000, ownedArmorIds: [...base.ownedArmorIds, 'arkveld_chest'] };
+  state = craftOrEquipArmor(state, 'arkveld_chest');
+  const defBefore = computeHunterStats(state).defense;
+  for (let i = 0; i < 5; i++) {
+    const cost = armorEnhanceCost(i, 6);
+    state = enhanceArmor(
+      { ...state, materials: { ...state.materials, [cost.sphereId]: cost.sphereQty } },
+      'arkveld_chest'
+    );
+  }
+  expect(state.armorEnhanceLevels.arkveld_chest).toBe(5);
+  expect(computeHunterStats(state).defense).toBe(defBefore + 50);
+
+  // Craft & socket Lv.3 Weakness Exploit jewel into Arkveld Chest slot 0 (size 3)
+  state = craftDecoration(
+    { ...state, materials: { ...state.materials, dragonite_ore: 3, ancient_wyvern_coin: 1 } },
+    'deco_wex'
+  );
+  expect(availableDecorationCount(state, 'deco_wex')).toBe(1);
+  const wexBefore = computeHunterStats(state).skills.weakness_exploit ?? 0;
+  // Cannot socket Lv.3 jewel into Lv.1 slot (index 2)
+  expect(socketDecoration(state, 'arkveld_chest', 2, 'deco_wex')).toBe(state);
+  // Can socket into Lv.3 slot (index 0)
+  state = socketDecoration(state, 'arkveld_chest', 0, 'deco_wex');
+  expect(availableDecorationCount(state, 'deco_wex')).toBe(0);
+  expect(computeHunterStats(state).skills.weakness_exploit).toBe(wexBefore + 1);
+
+  const restored = importSaveCode(exportSaveCode(state))!;
+  expect(restored.armorEnhanceLevels.arkveld_chest).toBe(5);
+  expect(restored.armorDecorations.arkveld_chest?.[0]).toBe('deco_wex');
+  expect(computeHunterStats(restored).defense).toBe(computeHunterStats(state).defense);
+  expect(computeHunterStats(restored).skills.weakness_exploit).toBe(wexBefore + 1);
+});
+
+it('部位肉质表与破位肉质软化(+15%伤害 / -8%怪攻)', () => {
+  const m = MONSTER_LIST[0];
+  const rows = monsterPartHitzones(m, false);
+  const softRows = monsterPartHitzones(m, true);
+  expect(rows.length).toBeGreaterThanOrEqual(3);
+  const breakRow = rows.find((r) => r.part === 'break')!;
+  const softBreakRow = softRows.find((r) => r.part === 'break')!;
+  expect(softBreakRow.slash).toBeGreaterThan(breakRow.slash);
+
+  const stats = computeHunterStats(base);
+  const normalHit = calculateHunterHit(stats, m, { partBroken: false }, {}, () => 0.5);
+  const brokenHit = calculateHunterHit(stats, m, { partBroken: true }, {}, () => 0.5);
+  expect(brokenHit.damage).toBeGreaterThan(normalHit.damage);
+
+  const normalIncoming = calculateMonsterHit(
+    stats, m, { difficulty: 'low', enraged: false, tailSevered: false, partBroken: false, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false }, () => 0.5
+  );
+  const brokenIncoming = calculateMonsterHit(
+    stats, m, { difficulty: 'low', enraged: false, tailSevered: false, partBroken: true, isBigAttack: false, npcDamageReductionPct: 0, hasRedHp: false }, () => 0.5
+  );
+  expect(brokenIncoming.damage).toBeLessThan(normalIncoming.damage);
 });

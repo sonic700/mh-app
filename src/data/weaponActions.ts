@@ -25,7 +25,7 @@ export const MOVES: Record<WeaponType, Action> = {
     tip: '鬼人化持续耗耐，乱舞消耗 23 耐力。退鬼人后短暂保留鬼人强化。' },
   hammer: { name: '浑身蓄力猛击', motion: 2.35, lock: 820, cost: 18,
     tip: '蓄力猛击消耗 18 耐力，命中头部大幅提高气绝积累。' },
-  hunting_horn: { name: '响音演奏', motion: 1.65, lock: 850, cost: 0,
+  hunting_horn: { name: '响音演奏', motion: 1.65, lock: 550, cost: 0,
     tip: '三音后演奏，队伍攻击提高 12%，持续 8 秒。演奏会延迟下一击。' },
   lance: { name: '强力反击突刺', motion: 2, lock: 380, cost: 10,
     tip: '精准格挡后 3.5 秒内可反击，消耗 10 耐力。耐力不足无法格挡。' },
