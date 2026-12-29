@@ -60,6 +60,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     armorDecorations: {},
     artianWeapons: [],
     weaponDecorations: {},
+    meldedCharms: [],
     savedLoadouts: [],
 
     activeNpcId: 'olivia',

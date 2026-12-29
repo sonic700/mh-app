@@ -1,9 +1,9 @@
 {
-    "versionCode":  29,
-    "versionName":  "2.6.1",
-    "apkFile":  "app/MHWildsIdle-v2.6.1.apk",
-    "sizeBytes":  3491660,
-    "sha256":  "8bcb9830719a58a7a35d37f0f975909ddcb23a465e71eb75df8a890e5f1c806b",
-    "updatedAt":  "2026-12-29T16:03:45+08:00",
-    "changelog":  "v2.6.1: 彻底修复「百兽夜行」手机端触控延迟与松手惯性滑行问题：改用原生零回流 Touch 管线、移除移动中高频布局重排、补全全屏/升级弹窗/失焦摇杆瞬停清零并加入动态跟随中心，指哪打哪松手即停"
+    "versionCode":  30,
+    "versionName":  "2.7.0",
+    "apkFile":  "app/MHWildsIdle-v2.7.0.apk",
+    "sizeBytes":  3499852,
+    "sha256":  "58707169e53e09ff3b54fb0b9191ee6eaf15def751dabe01c5e997e0a78c6626",
+    "updatedAt":  "2026-12-29T16:11:11+08:00",
+    "changelog":  "v2.7.0: 新增「🔮神秘护石炼金釜」系统！支持幽玄(R5~R6)/霸气(R6~R7)/神威(R7~R8)三阶炼金壶，1抽/5连炼金刷随机双技能组合+最多③③/③②①孔位神护石，支持自由嵌石、S级神护石自动锁定、一键批量分解回收，全面接入智能配装与存档持久化"
 }

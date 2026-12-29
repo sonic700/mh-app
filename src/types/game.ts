@@ -276,6 +276,16 @@ export interface ArtianWeaponInstance {
   createdAt: number;
 }
 
+export interface MeldedCharmInstance {
+  id: string;
+  name: string;
+  rarity: 5 | 6 | 7 | 8;
+  skills: Partial<Record<SkillId, number>>;
+  decoSlots: Array<1 | 2 | 3>;
+  locked?: boolean;
+  createdAt: number;
+}
+
 export interface WeaponDefinition {
   series: string;
   id: string;
@@ -321,7 +331,7 @@ export interface ArmorDefinition {
   setName: string;
   setKey: string;
   setBonusId?: SetBonusId;
-  rarity: 1 | 2 | 3 | 4 | 5 | 6;
+  rarity: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   defense: number;
   /** Authentic MH Wilds decoration slot sizes (e.g. [3, 2, 1]); charms have [] */
   decoSlots?: Array<1 | 2 | 3>;
@@ -701,6 +711,7 @@ export interface GameState {
   armorDecorations: Record<string, Array<string | null>>;
   artianWeapons: ArtianWeaponInstance[];
   weaponDecorations: Record<string, Array<string | null>>;
+  meldedCharms: MeldedCharmInstance[];
   savedLoadouts: SavedEquipmentLoadout[];
 
   activeNpcId: NpcId;

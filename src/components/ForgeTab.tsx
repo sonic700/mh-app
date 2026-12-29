@@ -1,5 +1,6 @@
 import { EquipmentPreview } from './EquipmentPreview';
 import { ArtianForgePanel } from './ArtianForgePanel';
+import { CharmMeldingPanel } from './CharmMeldingPanel';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { SERIES } from '../data/weaponSeries';
 import { Eye, ArrowUpCircle, BookOpen, Bookmark, Check, Cog, Crown, Gem, GitBranch, Hammer, Lock, Save, Shield, Sparkles, Swords, Trash2 } from 'lucide-react';
@@ -19,6 +20,7 @@ import { SET_ACCENT_COLOR, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
 import { resolveWeapon, type ArtianAffinityTrait } from '../engine/artian';
+import { resolveArmor, type CharmMeldingTier } from '../engine/charms';
 import { computeReactionRates } from '../engine/tactics';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from '../engine/weaponTalents';
 import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
@@ -60,6 +62,10 @@ interface ForgeTabProps {
   onResetArtianRolls: (artianId: string) => void;
   onDismantleArtian: (artianId: string) => void;
   onSocketWeaponDecoration: (weaponId: string, slotIndex: number, decoId: string | null) => void;
+  onMeldCharms: (tier: CharmMeldingTier, count: 1 | 5) => void;
+  onToggleCharmLock: (charmId: string) => void;
+  onDismantleCharm: (charmId: string) => void;
+  onDismantleUnlockedCharms: () => void;
   onOpenTalentTree: (weaponType: WeaponType) => void;
   onInspectMaterial: (materialId: string, neededQty?: number) => void;
 }
@@ -95,10 +101,15 @@ export function ForgeTab({
   onResetArtianRolls,
   onDismantleArtian,
   onSocketWeaponDecoration,
+  onMeldCharms,
+  onToggleCharmLock,
+  onDismantleCharm,
+  onDismantleUnlockedCharms,
   onOpenTalentTree,
   onInspectMaterial,
 }: ForgeTabProps) {
   const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'artian' | 'decorations'>('armors');
+  const [alchemySubTab, setAlchemySubTab] = useState<'charms' | 'decos'>('charms');
   const [weaponFilter, setWeaponFilter] = useState<WeaponType>(
     () => resolveWeapon(state, state.equippedWeaponId).type
   );
@@ -161,7 +172,7 @@ export function ForgeTab({
 
   const renderSlotChip = (slot: ArmorSlot) => {
     const id = state.equippedArmor[slot];
-    const item = id ? ARMORS[id] : null;
+    const item = resolveArmor(state, id);
     const armEnh = item && item.slot !== 'charm' ? (state.armorEnhanceLevels?.[item.id] ?? 0) : 0;
     const totalDef = item ? item.defense + (item.slot !== 'charm' ? armorDefenseBonus(item.rarity, armEnh) : 0) : 0;
     const socketedCnt = item ? (state.armorDecorations?.[item.id]?.filter(Boolean).length ?? 0) : 0;
@@ -1059,6 +1070,29 @@ export function ForgeTab({
           </div>
 
           <div className="flex flex-col gap-2">
+            {armorFilter === 'charm' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('decorations');
+                  setAlchemySubTab('charms');
+                }}
+                className="w-full p-2.5 rounded-2xl bg-gradient-to-r from-purple-950/65 via-[#221a2e] to-amber-950/50 border border-purple-400/55 flex items-center justify-between gap-2 text-left active:scale-[0.98] transition"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-[#fde6a4] flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                    🔮 神秘护石炼金釜（随机双技能组 + 孔位）
+                  </div>
+                  <div className="text-[10px] text-[#cfc7b8] mt-0.5">
+                    已炼出 {state.meldedCharms?.length ?? 0} 枚神秘护石 · 支持 5 连炼金刷 R8 神护石！
+                  </div>
+                </div>
+                <span className="px-2 py-1 rounded-xl bg-purple-400 text-[#190826] text-[10px] font-black shrink-0">
+                  去炼金 ›
+                </span>
+              </button>
+            )}
             {filteredArmors.slice(0, limit).map((a) => {
               const owned = state.ownedArmorIds.includes(a.id);
               const equipped = state.equippedArmor[a.slot] === a.id;
@@ -1367,122 +1401,162 @@ export function ForgeTab({
         </>
       )}
 
-      {/* DECORATION MELDING VIEW */}
+      {/* ALCHEMY VIEW: MYSTERIOUS TALISMAN MELDING + DECORATION CRAFTING */}
       {subTab === 'decorations' && (
         <>
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-1">
-              {([0, 1, 2, 3] as const).map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  onClick={() => setDecoTierFilter(tier)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                    decoTierFilter === tier
-                      ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
-                      : 'bg-white/5 border-white/5 text-[#9b9589]'
-                  }`}
-                >
-                  {tier === 0 ? '全部珠子' : `${SLOT_ICON[tier]}级珠`}
-                </button>
-              ))}
-            </div>
-            <span className="text-stone-400">{filteredDecos.length} 种</span>
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#14161b] border border-purple-400/25">
+            <button
+              type="button"
+              onClick={() => setAlchemySubTab('charms')}
+              className={`py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+                alchemySubTab === 'charms'
+                  ? 'bg-purple-500/25 text-amber-200 border border-purple-400/55'
+                  : 'text-[#9b9589]'
+              }`}
+            >
+              🔮 神秘护石炼金 ({state.meldedCharms?.length ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlchemySubTab('decos')}
+              className={`py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+                alchemySubTab === 'decos'
+                  ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/50'
+                  : 'text-[#9b9589]'
+              }`}
+            >
+              💎 装饰品制珠
+            </button>
           </div>
 
-          <div className="flex flex-col gap-2">
-            {filteredDecos.map((d) => {
-              const ownedQty = state.ownedDecorations?.[d.id] ?? 0;
-              const availQty = availableDecorationCount(state, d.id);
-              const unlocked = state.hr >= d.unlockHr;
-              const affordable = canAfford(state, d.craftCost);
-
-              return (
-                <div
-                  key={d.id}
-                  className={`rounded-2xl p-3 guild-card ${!unlocked ? 'opacity-60' : ''}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[9px] font-bold"
-                          style={{ color: d.color, backgroundColor: `${d.color}22` }}
-                        >
-                          {SLOT_ICON[d.slotSize]}级孔
-                        </span>
-                        <span className="text-sm font-extrabold text-[#f7edd8]">{d.name}</span>
-                        <span className="text-[10px] text-emerald-300 tabular-nums">
-                          持有 {ownedQty}（余 {availQty}）
-                        </span>
-                      </div>
-                      <div className="mt-1 text-[11px] text-[#f2d699] font-semibold">
-                        技能：{SKILLS[d.skillId].name} Lv.+{d.skillLevel}
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-[#9b9589]">{d.description}</div>
-                    </div>
-
+          {alchemySubTab === 'charms' ? (
+            <CharmMeldingPanel
+              state={state}
+              onMeldCharms={onMeldCharms}
+              onEquipCharm={onCraftOrEquipArmor}
+              onToggleLock={onToggleCharmLock}
+              onDismantleCharm={onDismantleCharm}
+              onDismantleUnlocked={onDismantleUnlockedCharms}
+              onSocketDecoration={onSocketDecoration}
+              onInspectMaterial={onInspectMaterial}
+            />
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1">
+                  {([0, 1, 2, 3] as const).map((tier) => (
                     <button
+                      key={tier}
                       type="button"
-                      disabled={!unlocked || !affordable}
-                      onClick={() => onCraftDecoration(d.id)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
-                        !unlocked
-                          ? 'bg-white/5 text-[#757067]'
-                          : affordable
-                            ? 'bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008]'
-                            : 'bg-white/5 border border-white/10 text-[#857e72]'
+                      onClick={() => setDecoTierFilter(tier)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                        decoTierFilter === tier
+                          ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
+                          : 'bg-white/5 border-white/5 text-[#9b9589]'
                       }`}
                     >
-                      {!unlocked ? (
-                        <>
-                          <Lock className="w-3 h-3" />
-                          HR{d.unlockHr}
-                        </>
-                      ) : (
-                        <>
-                          <Gem className="w-3.5 h-3.5" />
-                          炼金
-                        </>
-                      )}
+                      {tier === 0 ? '全部珠子' : `${SLOT_ICON[tier]}级珠`}
                     </button>
-                  </div>
+                  ))}
+                </div>
+                <span className="text-stone-400">{filteredDecos.length} 种</span>
+              </div>
 
-                  <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5 text-[10px]">
-                    <span
-                      className={`px-1.5 py-0.5 rounded tabular-nums ${
-                        state.zenny >= d.craftCost.zenny
-                          ? 'bg-emerald-500/12 text-emerald-300'
-                          : 'bg-rose-500/12 text-rose-300'
-                      }`}
+              <div className="flex flex-col gap-2">
+                {filteredDecos.map((d) => {
+                  const ownedQty = state.ownedDecorations?.[d.id] ?? 0;
+                  const availQty = availableDecorationCount(state, d.id);
+                  const unlocked = state.hr >= d.unlockHr;
+                  const affordable = canAfford(state, d.craftCost);
+
+                  return (
+                    <div
+                      key={d.id}
+                      className={`rounded-2xl p-3 guild-card ${!unlocked ? 'opacity-60' : ''}`}
                     >
-                      {d.craftCost.zenny}z
-                    </span>
-                    {Object.entries(d.craftCost.materials).map(([matId, need]) => {
-                      const have = state.materials[matId] ?? 0;
-                      const lacking = have < need;
-                      return (
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                              style={{ color: d.color, backgroundColor: `${d.color}22` }}
+                            >
+                              {SLOT_ICON[d.slotSize]}级孔
+                            </span>
+                            <span className="text-sm font-extrabold text-[#f7edd8]">{d.name}</span>
+                            <span className="text-[10px] text-emerald-300 tabular-nums">
+                              持有 {ownedQty}（余 {availQty}）
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[11px] text-[#f2d699] font-semibold">
+                            技能：{SKILLS[d.skillId].name} Lv.+{d.skillLevel}
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-[#9b9589]">{d.description}</div>
+                        </div>
+
                         <button
-                          key={matId}
                           type="button"
-                          onClick={() => onInspectMaterial(matId, need)}
-                          title="点击查看采集/讨伐获取途径"
-                          className={`px-1.5 py-0.5 rounded tabular-nums border transition active:scale-95 ${
-                            lacking
-                              ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted underline-offset-2'
-                              : 'bg-emerald-500/12 border-transparent text-emerald-300'
+                          disabled={!unlocked || !affordable}
+                          onClick={() => onCraftDecoration(d.id)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-1 transition active:scale-95 ${
+                            !unlocked
+                              ? 'bg-white/5 text-[#757067]'
+                              : affordable
+                                ? 'bg-gradient-to-r from-[#b8822c] to-[#d6a34a] text-[#141008]'
+                                : 'bg-white/5 border border-white/10 text-[#857e72]'
                           }`}
                         >
-                          {MATERIALS[matId]?.name ?? matId} {have}/{need}
-                          {lacking ? ' ⌕' : ''}
+                          {!unlocked ? (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              HR{d.unlockHr}
+                            </>
+                          ) : (
+                            <>
+                              <Gem className="w-3.5 h-3.5" />
+                              炼金
+                            </>
+                          )}
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                      </div>
+
+                      <div className="mt-2 pt-2 border-t border-white/5 flex flex-wrap gap-1.5 text-[10px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded tabular-nums ${
+                            state.zenny >= d.craftCost.zenny
+                              ? 'bg-emerald-500/12 text-emerald-300'
+                              : 'bg-rose-500/12 text-rose-300'
+                          }`}
+                        >
+                          {d.craftCost.zenny}z
+                        </span>
+                        {Object.entries(d.craftCost.materials).map(([matId, need]) => {
+                          const have = state.materials[matId] ?? 0;
+                          const lacking = have < need;
+                          return (
+                            <button
+                              key={matId}
+                              type="button"
+                              onClick={() => onInspectMaterial(matId, need)}
+                              title="点击查看采集/讨伐获取途径"
+                              className={`px-1.5 py-0.5 rounded tabular-nums border transition active:scale-95 ${
+                                lacking
+                                  ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted underline-offset-2'
+                                  : 'bg-emerald-500/12 border-transparent text-emerald-300'
+                              }`}
+                            >
+                              {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                              {lacking ? ' ⌕' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </>
       )}
       {subTab !== 'decorations' && subTab !== 'artian' && count === 0 && <div className="p-4 text-center text-xs text-stone-400">暂无符合条件的装备</div>}

@@ -1,5 +1,6 @@
 import { ARMORS } from '../data/equipment';
 import { getAllOwnedWeaponDefs, resolveWeapon } from './artian';
+import { resolveArmor } from './charms';
 import { MONSTERS } from '../data/monsters';
 import type { ArmorSlot, GameState, MonsterDefinition } from '../types/game';
 import { armorDefenseBonus, computeHunterStats, targetDps } from './stats';
@@ -153,6 +154,9 @@ export function buildRecommendedLoadout(
     const a = ARMORS[aid];
     if (a) bySlot[a.slot].push(aid);
   }
+  for (const mc of state.meldedCharms ?? []) {
+    bySlot.charm.push(mc.id);
+  }
 
   // Build candidate baselines: current armor + any owned 4-piece set baselines + greedy per-slot
   const candidates: Array<Record<ArmorSlot, string | null>> = [];
@@ -165,7 +169,8 @@ export function buildRecommendedLoadout(
     let bestId = greedy[slot];
     let bestVal = -Infinity;
     for (const aid of list) {
-      const a = ARMORS[aid];
+      const a = resolveArmor(state, aid);
+      if (!a) continue;
       const enh = a.slot !== 'charm' ? (state.armorEnhanceLevels?.[aid] ?? 0) : 0;
       const def = a.defense + (a.slot !== 'charm' ? armorDefenseBonus(a.rarity, enh) : 0);
       const val =

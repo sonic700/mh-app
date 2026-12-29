@@ -27,6 +27,8 @@ import {
   craftPotionsFromHerbs,
   deleteEquipmentLoadout,
   dismantleArtianWeapon,
+  dismantleMeldedCharm,
+  dismantleUnlockedCharms,
   dispatchGatherZone,
   dispatchTargetHunt,
   enhanceArmor,
@@ -34,6 +36,7 @@ import {
   exchangeSosFlare,
   fireSosFlare,
   manualUsePotion,
+  meldCharms,
   refreshInvestigations,
   reinforceArtianWeapon,
   resetArtianRolls,
@@ -47,6 +50,7 @@ import {
   setHuntDifficulty,
   socketDecoration,
   socketWeaponDecoration,
+  toggleCharmLock,
   unlockWeaponTalent,
 } from './engine/actions';
 import {
@@ -387,6 +391,10 @@ export function App() {
               onSocketWeaponDecoration={(wid, slotIdx, did) =>
                 setState((prev) => socketWeaponDecoration(prev, wid, slotIdx, did))
               }
+              onMeldCharms={(tier, count) => setState((prev) => meldCharms(prev, tier, count))}
+              onToggleCharmLock={(cid) => setState((prev) => toggleCharmLock(prev, cid))}
+              onDismantleCharm={(cid) => setState((prev) => dismantleMeldedCharm(prev, cid))}
+              onDismantleUnlockedCharms={() => setState((prev) => dismantleUnlockedCharms(prev))}
               onOpenTalentTree={(wt) => setTalentModalWeapon(wt)}
               onInspectMaterial={(materialId, neededQty) =>
                 setInspectMaterial({ materialId, neededQty })

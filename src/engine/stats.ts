@@ -2,6 +2,7 @@ import { attackProfile, monsterAttackScale } from '../data/monsters';
 import { ATTACK_SCALE, ELEMENT_MATCH, PHYSICAL_MATCH, TRIP } from '../config/gameplay';
 import { ARMORS } from '../data/equipment';
 import { resolveWeapon } from './artian';
+import { resolveArmor } from './charms';
 import { computeCrownSummary } from './crowns';
 import { computeWeaponTalentEffects } from './weaponTalents';
 import { DECORATIONS } from '../data/decorations';
@@ -637,7 +638,7 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   for (const slot of ARMOR_SLOTS_ALL) {
     const armorId = state.equippedArmor[slot];
     if (!armorId) continue;
-    const armor = ARMORS[armorId];
+    const armor = resolveArmor(state, armorId);
     if (!armor) continue;
     const armEnh = state.armorEnhanceLevels?.[armorId] ?? 0;
     defense += armor.defense + (armor.slot !== 'charm' ? armorDefenseBonus(armor.rarity, armEnh) : 0);

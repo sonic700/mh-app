@@ -2,6 +2,7 @@ import { MOVES, TIMINGS } from '../../data/weaponActions';
 import { defaultPlan, PRESETS, RULES, TARGETS } from '../../data/tactics';
 import type { HunterTactics, WeaponType } from '../../types/game';
 import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../../data/equipment';
+import { SKILLS } from '../../data/skills';
 import { WEAPON_TALENT_TREES } from '../../data/weaponTalents';
 import { DECORATIONS } from '../../data/decorations';
 import { RANDOM_EVENT_TEMPLATES } from '../../data/events';
@@ -15,10 +16,13 @@ import type {
   ElementType,
   GameState,
   LogEntry,
+  MeldedCharmInstance,
   SavedEquipmentLoadout,
+  SkillId,
   SosHunterProfile,
 } from '../../types/game';
 import { MAX_ARTIAN_ROLLS, MAX_ARTIAN_WEAPONS } from '../artian';
+import { MAX_MELDED_CHARMS } from '../charms';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -106,12 +110,47 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   const weapons = new Set(base.ownedWeaponIds);
   for (const id of idList(parsed.ownedArmorIds)) if (isKnownId(ARMORS, id)) armor.add(id);
   for (const id of idList(parsed.ownedWeaponIds)) if (isKnownId(WEAPONS, id)) weapons.add(id);
+  const meldedCharms: MeldedCharmInstance[] = [];
+  const meldedCharmMap = new Map<string, MeldedCharmInstance>();
+  if (Array.isArray(parsed.meldedCharms)) {
+    for (const rawC of parsed.meldedCharms.slice(0, MAX_MELDED_CHARMS)) {
+      if (!isRecord(rawC) || typeof rawC.id !== 'string' || !rawC.id.startsWith('mcharm_')) continue;
+      if (meldedCharmMap.has(rawC.id)) continue;
+      const rarity = rawC.rarity === 8 || rawC.rarity === 7 || rawC.rarity === 6 || rawC.rarity === 5 ? rawC.rarity : 5;
+      const cleanSkills: Partial<Record<SkillId, number>> = {};
+      if (isRecord(rawC.skills)) {
+        for (const [sid, lv] of Object.entries(rawC.skills)) {
+          if (isKnownId(SKILLS, sid) && typeof lv === 'number' && Number.isInteger(lv) && lv >= 1) {
+            cleanSkills[sid] = Math.min(SKILLS[sid].maxLevel, lv);
+          }
+        }
+      }
+      if (Object.keys(cleanSkills).length === 0) continue;
+      const decoSlots = Array.isArray(rawC.decoSlots)
+        ? rawC.decoSlots.filter((s): s is 1 | 2 | 3 => s === 1 || s === 2 || s === 3).slice(0, 3)
+        : [];
+      const name = typeof rawC.name === 'string' && rawC.name.trim() ? rawC.name.trim().slice(0, 20) : '神秘护石';
+      const inst: MeldedCharmInstance = {
+        id: rawC.id.slice(0, 48),
+        name,
+        rarity,
+        skills: cleanSkills,
+        decoSlots,
+        locked: Boolean(rawC.locked),
+        createdAt: count(rawC.createdAt) || Date.now(),
+      };
+      meldedCharmMap.set(inst.id, inst);
+      meldedCharms.push(inst);
+    }
+  }
   for (const slot of Object.keys(equippedArmor) as ArmorSlot[]) {
     const id = parsed.equippedArmor?.[slot];
     if (id === null) equippedArmor[slot] = null;
     else if (isKnownId(ARMORS, id) && ARMORS[id].slot === slot) {
       equippedArmor[slot] = id;
       armor.add(id);
+    } else if (slot === 'charm' && typeof id === 'string' && meldedCharmMap.has(id)) {
+      equippedArmor[slot] = id;
     }
   }
   const artianWeapons: ArtianWeaponInstance[] = [];
@@ -185,8 +224,10 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   const usedCounts: Record<string, number> = {};
   if (isRecord(parsed.armorDecorations)) {
     for (const [armorId, rawSlots] of Object.entries(parsed.armorDecorations)) {
-      if (!isKnownId(ARMORS, armorId) || !Array.isArray(rawSlots)) continue;
-      const slotDefs = ARMORS[armorId].decoSlots ?? [];
+      if (!Array.isArray(rawSlots)) continue;
+      const slotDefs = isKnownId(ARMORS, armorId)
+        ? (ARMORS[armorId].decoSlots ?? [])
+        : (meldedCharmMap.get(armorId)?.decoSlots ?? []);
       if (slotDefs.length === 0) continue;
       const clean = slotDefs.map((slotSize, idx) => {
         const decoId = rawSlots[idx];
@@ -230,6 +271,7 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
         for (const slot of Object.keys(armorMap) as ArmorSlot[]) {
           const aid = entry.equippedArmor[slot];
           if (isKnownId(ARMORS, aid) && ARMORS[aid].slot === slot) armorMap[slot] = aid;
+          else if (slot === 'charm' && typeof aid === 'string' && meldedCharmMap.has(aid)) armorMap[slot] = aid;
         }
       }
       savedLoadouts.push({
@@ -243,7 +285,7 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   return {
     equippedArmor, equippedWeaponId, ownedWeaponIds: [...weapons], ownedArmorIds: [...armor],
     weaponEnhanceLevels, armorEnhanceLevels, ownedDecorations, armorDecorations,
-    artianWeapons, weaponDecorations, savedLoadouts,
+    artianWeapons, weaponDecorations, meldedCharms, savedLoadouts,
   };
 }
 

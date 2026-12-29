@@ -23,6 +23,16 @@ import {
   rollArtianBonus,
   type ArtianAffinityTrait,
 } from './artian';
+import {
+  CHARM_MELDING_TIERS,
+  charmDismantleRefund,
+  evaluateCharmGrade,
+  isOwnedArmorInState,
+  MAX_MELDED_CHARMS,
+  resolveArmor,
+  rollMeldedCharm,
+  type CharmMeldingTier,
+} from './charms';
 import { DECORATIONS } from '../data/decorations';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
@@ -272,8 +282,11 @@ function applyGearSnapshot(
     const aid = equippedArmor[slot];
     if (aid === null) {
       nextArmor[slot] = null;
-    } else if (ARMORS[aid] && ARMORS[aid].slot === slot && state.ownedArmorIds.includes(aid)) {
-      nextArmor[slot] = aid;
+    } else {
+      const resolved = resolveArmor(state, aid);
+      if (resolved && resolved.slot === slot && isOwnedArmorInState(state, aid)) {
+        nextArmor[slot] = aid;
+      }
     }
   }
   const weaponChanged = nextWeaponId !== state.equippedWeaponId;
@@ -700,9 +713,9 @@ export function socketDecoration(
   slotIndex: number,
   decoId: string | null
 ): GameState {
-  const armor = ARMORS[armorId];
+  const armor = resolveArmor(state, armorId);
   const slotDefs = armor?.decoSlots ?? [];
-  if (!armor || !state.ownedArmorIds.includes(armorId) || slotIndex < 0 || slotIndex >= slotDefs.length) {
+  if (!armor || !isOwnedArmorInState(state, armorId) || slotIndex < 0 || slotIndex >= slotDefs.length) {
     return state;
   }
 
@@ -737,6 +750,19 @@ export function socketDecoration(
 }
 
 export function craftOrEquipArmor(state: GameState, armorId: string): GameState {
+  const melded = state.meldedCharms?.find((c) => c.id === armorId);
+  if (melded) {
+    if (state.equippedArmor.charm === armorId) return state;
+    const nextState: GameState = {
+      ...state,
+      equippedArmor: { ...state.equippedArmor, charm: armorId },
+      logs: appendLog(state, 'crit', `🔮 已佩戴神秘炼金护石【${melded.name}】！`),
+    };
+    const stats = computeHunterStats(nextState);
+    nextState.hunterHp = Math.min(nextState.hunterHp, stats.maxHp);
+    return nextState;
+  }
+
   const armor = ARMORS[armorId];
   if (!armor || state.hr < armor.unlockHr || state.equippedArmor[armor.slot] === armorId) return state;
   if (armor.rank === 'high' && !isHighRankUnlocked(state) && !state.ownedArmorIds.includes(armorId)) return state;
@@ -769,6 +795,142 @@ export function craftOrEquipArmor(state: GameState, armorId: string): GameState 
 export function unequipArmorSlot(state: GameState, slot: ArmorSlot): GameState {
   const next = { ...state, equippedArmor: { ...state.equippedArmor, [slot]: null } };
   return { ...next, hunterHp: Math.min(next.hunterHp, computeHunterStats(next).maxHp) };
+}
+
+export function meldCharms(
+  state: GameState,
+  tier: CharmMeldingTier,
+  batchCount: 1 | 5 = 1,
+  rng: () => number = Math.random
+): GameState {
+  const cfg = CHARM_MELDING_TIERS[tier];
+  if (cfg.requiresHighRank && !isHighRankUnlocked(state)) return state;
+  const existing = state.meldedCharms ?? [];
+  const room = MAX_MELDED_CHARMS - existing.length;
+  const actualCount = Math.min(batchCount, room);
+  if (actualCount <= 0) return state;
+
+  const totalPoints = cfg.pointCost * actualCount;
+  const totalZenny = cfg.zenny * actualCount;
+  const totalMaterials: Record<string, number> = {};
+  for (const [mid, qty] of Object.entries(cfg.materials)) {
+    totalMaterials[mid] = qty * actualCount;
+  }
+  if (state.guildPoints < totalPoints) return state;
+  if (!canAfford(state, { zenny: totalZenny, materials: totalMaterials })) return state;
+
+  const paid = deductCost(state, { zenny: totalZenny, materials: totalMaterials });
+  const created = [];
+  let godCount = 0;
+  for (let i = 0; i < actualCount; i++) {
+    const rolled = rollMeldedCharm(tier, rng);
+    const grade = evaluateCharmGrade(rolled);
+    if (grade.grade === 'S') {
+      rolled.locked = true;
+      godCount += 1;
+    }
+    created.push(rolled);
+  }
+  const best = [...created].sort(
+    (a, b) => evaluateCharmGrade(b).score - evaluateCharmGrade(a).score
+  )[0];
+  const bestGrade = evaluateCharmGrade(best);
+  return {
+    ...state,
+    ...paid,
+    guildPoints: state.guildPoints - totalPoints,
+    meldedCharms: [...created, ...existing],
+    logs: appendLog(
+      state,
+      godCount > 0 || bestGrade.grade === 'A' ? 'crit' : 'loot',
+      `🔮 【${cfg.name} ×${actualCount}】出炉！最佳：【${best.name}】（R${best.rarity}·${bestGrade.label}）${
+        godCount > 0 ? ` · 出货 ${godCount} 枚神护石并已自动锁定！` : ''
+      }`
+    ),
+  };
+}
+
+export function toggleCharmLock(state: GameState, charmId: string): GameState {
+  const list = state.meldedCharms ?? [];
+  if (!list.some((c) => c.id === charmId)) return state;
+  return {
+    ...state,
+    meldedCharms: list.map((c) => (c.id === charmId ? { ...c, locked: !c.locked } : c)),
+  };
+}
+
+export function dismantleMeldedCharm(state: GameState, charmId: string): GameState {
+  const list = state.meldedCharms ?? [];
+  const target = list.find((c) => c.id === charmId);
+  if (!target || target.locked || state.equippedArmor.charm === charmId) return state;
+  const refund = charmDismantleRefund(target);
+  const nextDecos = { ...state.armorDecorations };
+  delete nextDecos[charmId];
+  const nextLoadouts = (state.savedLoadouts ?? []).map((lo) =>
+    lo.equippedArmor.charm === charmId
+      ? { ...lo, equippedArmor: { ...lo.equippedArmor, charm: null } }
+      : lo
+  );
+  return {
+    ...state,
+    guildPoints: state.guildPoints + refund.guildPoints,
+    materials:
+      refund.orichalcite > 0
+        ? {
+            ...state.materials,
+            orichalcite: (state.materials.orichalcite ?? 0) + refund.orichalcite,
+          }
+        : state.materials,
+    meldedCharms: list.filter((c) => c.id !== charmId),
+    armorDecorations: nextDecos,
+    savedLoadouts: nextLoadouts,
+    logs: appendLog(
+      state,
+      'loot',
+      `♻ 分解护石【${target.name}】，回收 ${refund.guildPoints} 调查点${
+        refund.orichalcite > 0 ? ` + 七彩矿石×${refund.orichalcite}` : ''
+      }。`
+    ),
+  };
+}
+
+export function dismantleUnlockedCharms(state: GameState): GameState {
+  const list = state.meldedCharms ?? [];
+  const toRemove = list.filter((c) => !c.locked && state.equippedArmor.charm !== c.id);
+  if (toRemove.length === 0) return state;
+  const removeIds = new Set(toRemove.map((c) => c.id));
+  let pts = 0;
+  let ori = 0;
+  const nextDecos = { ...state.armorDecorations };
+  for (const c of toRemove) {
+    const r = charmDismantleRefund(c);
+    pts += r.guildPoints;
+    ori += r.orichalcite;
+    delete nextDecos[c.id];
+  }
+  const nextLoadouts = (state.savedLoadouts ?? []).map((lo) =>
+    lo.equippedArmor.charm && removeIds.has(lo.equippedArmor.charm)
+      ? { ...lo, equippedArmor: { ...lo.equippedArmor, charm: null } }
+      : lo
+  );
+  return {
+    ...state,
+    guildPoints: state.guildPoints + pts,
+    materials:
+      ori > 0
+        ? { ...state.materials, orichalcite: (state.materials.orichalcite ?? 0) + ori }
+        : state.materials,
+    meldedCharms: list.filter((c) => !removeIds.has(c.id)),
+    armorDecorations: nextDecos,
+    savedLoadouts: nextLoadouts,
+    logs: appendLog(
+      state,
+      'loot',
+      `♻ 批量分解 ${toRemove.length} 枚未锁定护石，回收 ${pts} 调查点${
+        ori > 0 ? ` + 七彩矿石×${ori}` : ''
+      }（已装备与锁定神护石安全保留）。`
+    ),
+  };
 }
 
 export function selectSupportNpc(state: GameState, npcId: NpcId): GameState {

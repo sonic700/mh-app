@@ -14,8 +14,11 @@ import {
   craftOrEquipWeapon,
   deleteEquipmentLoadout,
   dismantleArtianWeapon,
+  dismantleMeldedCharm,
+  dismantleUnlockedCharms,
   dispatchTargetHunt,
   fireSosFlare,
+  meldCharms,
   refreshInvestigations,
   reinforceArtianWeapon,
   resetArtianRolls,
@@ -23,7 +26,9 @@ import {
   saveEquipmentLoadout,
   setFinishPolicy,
   setHuntDifficulty,
+  socketDecoration,
   socketWeaponDecoration,
+  toggleCharmLock,
   unlockWeaponTalent,
 } from './actions';
 import { resolveWeapon } from './artian';
@@ -1070,4 +1075,64 @@ it('缺啥点啥素材获取来源解析（燕雀石下位采集、上位矿解�
   const artianSources = resolveMaterialSources(hrUnlockedState, 'artian_part_r8');
   expect(artianSources.some((o) => o.kind === 'hunt')).toBe(true);
   expect(artianSources.some((o) => o.kind === 'night_parade' && o.unlocked)).toBe(true);
+});
+
+it('神秘护石炼金系统：5连刷随机双技能组+孔位、佩戴生效、护石嵌石、存档持久化、锁定与批量分解回收', () => {
+  const hrReady: GameState = {
+    ...createInitialGameState(1000),
+    hr: 10,
+    zenny: 100000,
+    guildPoints: 5000,
+    materials: { orichalcite: 20 },
+    ownedDecorations: { deco_attack: 2, deco_wex: 1 },
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+
+  // 1. 5x God Melding produces 5 distinct 2-skill high-rarity charms with deco slots!
+  let s = meldCharms(hrReady, 'god', 5, () => 0.15);
+  expect(s.meldedCharms).toHaveLength(5);
+  const first = s.meldedCharms[0];
+  expect(first.rarity).toBe(8);
+  expect(Object.keys(first.skills)).toHaveLength(2);
+  expect(first.decoSlots.length).toBeGreaterThanOrEqual(2);
+
+  // 2. Equipping melded charm & socketing a decoration applies both charm skill group and jewel to hunter stats!
+  const statsBefore = computeHunterStats(s);
+  s = craftOrEquipArmor(s, first.id);
+  expect(s.equippedArmor.charm).toBe(first.id);
+  const statsEquipped = computeHunterStats(s);
+  expect(statsEquipped.defense).toBeGreaterThan(statsBefore.defense);
+
+  s = socketDecoration(s, first.id, 0, 'deco_attack');
+  expect(s.armorDecorations[first.id]?.[0]).toBe('deco_attack');
+  const statsSocketed = computeHunterStats(s);
+  expect(statsSocketed.skills.attack_boost ?? 0).toBeGreaterThanOrEqual(
+    (statsEquipped.skills.attack_boost ?? 0) + 1
+  );
+
+  // 3. Save round-trip preserves meldedCharms, equipped charm, and socketed charm decorations!
+  const restored = importSaveCode(exportSaveCode(s))!;
+  expect(restored.meldedCharms).toHaveLength(5);
+  expect(restored.equippedArmor.charm).toBe(first.id);
+  expect(restored.armorDecorations[first.id]?.[0]).toBe('deco_attack');
+
+  // 4. Lock protection + batch dismantle unlocked charms refunds guild points & orichalcite while keeping equipped/locked!
+  const second = restored.meldedCharms[1];
+  let d = toggleCharmLock(restored, second.id);
+  // Unlock all others except equipped(first) and locked(second)
+  d = {
+    ...d,
+    meldedCharms: d.meldedCharms.map((c) => ({
+      ...c,
+      locked: c.id === second.id ? true : false,
+    })),
+  };
+  // Locked charm cannot be individually dismantled
+  expect(dismantleMeldedCharm(d, second.id).meldedCharms).toHaveLength(5);
+  const ptsBefore = d.guildPoints;
+  const batch = dismantleUnlockedCharms(d);
+  expect(batch.meldedCharms).toHaveLength(2); // equipped + locked kept!
+  expect(batch.guildPoints).toBeGreaterThan(ptsBefore);
 });
