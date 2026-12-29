@@ -108,6 +108,14 @@ function matchesRarityTier(rarity: number, tier: RarityTierFilter): boolean {
   return rarity >= 6;
 }
 
+function rarityToTier(rarity: number): RarityTierFilter {
+  if (rarity >= 6) return 'r6';
+  if (rarity === 5) return 'r5';
+  if (rarity === 4) return 'r4';
+  if (rarity === 3) return 'r3';
+  return 'r12';
+}
+
 export function ForgeTab({
   state,
   stats,
@@ -160,9 +168,9 @@ export function ForgeTab({
   const highRankUnlocked = isHighRankUnlocked(state);
   const [manualRank, setManualRank] = useState<GearRank | null>(null);
   const effectiveRank: GearRank = highRankUnlocked ? (manualRank ?? 'high') : 'low';
-  const [rarityTier, setRarityTier] = useState<RarityTierFilter>('all');
+  const [manualRarityTier, setManualRarityTier] = useState<RarityTierFilter | null>(null);
   const [ownedOnly, setOwnedOnly] = useState(false);
-  const [limit, setLimit] = useState(15);
+  const [limit, setLimit] = useState(30);
   const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
     ([, lv]) => lv > 0
   );
@@ -173,24 +181,54 @@ export function ForgeTab({
   const baseRankArmors = ARMOR_LIST.filter(a => a.slot === armorFilter
     && a.rank === effectiveRank
     && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
-  const filteredWeapons = baseRankWeapons.filter(w => matchesRarityTier(w.rarity, rarityTier));
-  const filteredArmors = baseRankArmors.filter(a => matchesRarityTier(a.rarity, rarityTier));
   const tierSourceList = subTab === 'weapons' ? baseRankWeapons : baseRankArmors;
+  const highestUnlockedRarity = tierSourceList.reduce(
+    (max, it) => (state.hr >= it.unlockHr && it.rarity > max ? it.rarity : max),
+    0
+  );
+  const autoRarityTier: RarityTierFilter =
+    series !== 'all' || ownedOnly || (subTab === 'armors' && armorFilter === 'charm') || highestUnlockedRarity === 0
+      ? 'all'
+      : rarityToTier(highestUnlockedRarity);
+  const rarityTier: RarityTierFilter = manualRarityTier ?? autoRarityTier;
+
+  const sortGearTopUnlocked = <T extends { unlockHr: number; rarity: number }>(
+    list: T[],
+    tiePower: (item: T) => number
+  ): T[] =>
+    [...list].sort((a, b) => {
+      const aUnlocked = state.hr >= a.unlockHr;
+      const bUnlocked = state.hr >= b.unlockHr;
+      if (aUnlocked !== bUnlocked) return aUnlocked ? -1 : 1;
+      if (aUnlocked) {
+        return b.rarity - a.rarity || b.unlockHr - a.unlockHr || tiePower(b) - tiePower(a);
+      }
+      return a.unlockHr - b.unlockHr || a.rarity - b.rarity || tiePower(a) - tiePower(b);
+    });
+
+  const filteredWeapons = sortGearTopUnlocked(
+    baseRankWeapons.filter(w => matchesRarityTier(w.rarity, rarityTier)),
+    w => w.trueRaw
+  );
+  const filteredArmors = sortGearTopUnlocked(
+    baseRankArmors.filter(a => matchesRarityTier(a.rarity, rarityTier)),
+    a => a.defense
+  );
   const rarityTierOptions: Array<{ id: RarityTierFilter; label: string; color: string }> =
     effectiveRank === 'high'
       ? [
-          { id: 'all', label: '全部', color: '#f6d99a' },
-          { id: 'r4', label: 'R4 初阶', color: RARITY_COLOR[4] },
-          { id: 'r5', label: 'R5 进阶', color: RARITY_COLOR[5] },
           { id: 'r6', label: 'R6 终局', color: RARITY_COLOR[6] },
+          { id: 'r5', label: 'R5 进阶', color: RARITY_COLOR[5] },
+          { id: 'r4', label: 'R4 初阶', color: RARITY_COLOR[4] },
+          { id: 'all', label: '全部', color: '#f6d99a' },
         ]
       : [
-          { id: 'all', label: '全部', color: '#f6d99a' },
-          { id: 'r12', label: 'R1-2', color: RARITY_COLOR[2] },
-          { id: 'r3', label: 'R3', color: RARITY_COLOR[3] },
-          { id: 'r4', label: 'R4', color: RARITY_COLOR[4] },
-          { id: 'r5', label: 'R5', color: RARITY_COLOR[5] },
           { id: 'r6', label: 'R6', color: RARITY_COLOR[6] },
+          { id: 'r5', label: 'R5', color: RARITY_COLOR[5] },
+          { id: 'r4', label: 'R4', color: RARITY_COLOR[4] },
+          { id: 'r3', label: 'R3', color: RARITY_COLOR[3] },
+          { id: 'r12', label: 'R1-2', color: RARITY_COLOR[2] },
+          { id: 'all', label: '全部', color: '#f6d99a' },
         ];
   const filteredDecos = DECORATION_LIST.filter(
     (d) => (decoTierFilter === 0 || d.slotSize === decoTierFilter) && (!ownedOnly || (state.ownedDecorations?.[d.id] ?? 0) > 0)
@@ -878,8 +916,8 @@ export function ForgeTab({
                   disabled={locked}
                   onClick={() => {
                     setManualRank(opt.id);
-                    setRarityTier('all');
-                    setLimit(15);
+                    setManualRarityTier(null);
+                    setLimit(30);
                   }}
                   className={`py-1.5 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${
                     locked
@@ -907,7 +945,7 @@ export function ForgeTab({
                   key={opt.id}
                   type="button"
                   onClick={() => {
-                    setRarityTier(opt.id);
+                    setManualRarityTier(opt.id);
                     setLimit(30);
                   }}
                   className={`py-1 px-0.5 rounded-lg text-[10px] font-bold border transition tabular-nums truncate active:scale-95 ${
@@ -929,12 +967,12 @@ export function ForgeTab({
           </div>
           <div className="flex gap-3 items-center text-xs">
             <select className="rounded-md border border-white/15 bg-[#202228] p-2" aria-label="系列筛选"
-              value={series} onChange={e => { setSeries(e.target.value); setLimit(15); }}>
+              value={series} onChange={e => { setSeries(e.target.value); setManualRarityTier(null); setLimit(30); }}>
               <option value="all">全部系列</option>
               {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
             </select>
             <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
-              onChange={e => { setOwnedOnly(e.target.checked); setLimit(15); }} />已拥有</label>
+              onChange={e => { setOwnedOnly(e.target.checked); setManualRarityTier(null); setLimit(30); }} />已拥有</label>
             <span className="ml-auto text-stone-400">{count} 件</span>
           </div>
         </div>
