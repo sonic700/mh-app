@@ -23,6 +23,11 @@ import type {
 } from '../../types/game';
 import { MAX_ARTIAN_ROLLS, MAX_ARTIAN_WEAPONS } from '../artian';
 import { MAX_MELDED_CHARMS } from '../charms';
+import {
+  getMasteryLevelForExp,
+  getTotalTalentPointsForLevel,
+  TIER_SPENT_REQUIREMENTS,
+} from '../weaponTalents';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -336,13 +341,27 @@ export function restoreWeaponTalents(
       const list = rawTalents[type];
       if (!Array.isArray(list)) continue;
       const tree = WEAPON_TALENT_TREES[type];
-      const validIds = new Set(tree.nodes.map((n) => n.id));
+      const nodeById = new Map(tree.nodes.map((n) => [n.id, n]));
+      const rootNode = tree.nodes.find((n) => n.tier === 0);
+      const maxPoints = getTotalTalentPointsForLevel(
+        getMasteryLevelForExp(weaponMasteryExp[type] ?? 0)
+      );
+
+      // Deduplicate and sort by tier ascending so cross-branch tier prerequisites validate cleanly
+      const uniqueNodes = Array.from(
+        new Set(list.filter((id): id is string => typeof id === 'string' && nodeById.has(id)))
+      )
+        .map((id) => nodeById.get(id)!)
+        .sort((a, b) => a.tier - b.tier);
+
       const clean: string[] = [];
-      for (const id of list) {
-        if (typeof id !== 'string' || !validIds.has(id) || clean.includes(id)) continue;
-        const node = tree.nodes.find((n) => n.id === id);
-        if (node?.requires && !clean.includes(node.requires)) continue;
-        clean.push(id);
+      let spent = 0;
+      for (const node of uniqueNodes) {
+        if (node.tier > 0 && rootNode && !clean.includes(rootNode.id)) continue;
+        if (spent < TIER_SPENT_REQUIREMENTS[node.tier]) continue;
+        if (spent + node.cost > maxPoints) continue;
+        clean.push(node.id);
+        spent += node.cost;
       }
       if (clean.length > 0) weaponTalents[type] = clean;
     }

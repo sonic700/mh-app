@@ -657,7 +657,7 @@ export function ForgeTab({
         >
           <span className="flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            🎯 指定技能自动配装器（自选攻击/看破/弱特/属性拉满）
+            🎯 指定技能自动配装（自选技能 + 推荐缺珠炼金）
           </span>
           <span className="text-[10px] text-amber-200 shrink-0">打开 ›</span>
         </button>
@@ -669,14 +669,14 @@ export function ForgeTab({
             onClick={() => onApplyRecommended('target_dps')}
             className="py-1.5 px-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[10px] font-bold text-amber-200 active:scale-95 transition"
           >
-            ⚔ 针对目标最优(自动嵌珠)
+            ⚔ 针对当前怪最优(含换武器)
           </button>
           <button
             type="button"
             onClick={onAutoSocketDecorations}
             className="py-1.5 px-1.5 rounded-xl bg-purple-500/16 border border-purple-400/45 text-[10px] font-bold text-purple-200 active:scale-95 transition"
           >
-            💎 一键防溢出自动填孔
+            💎 仅重填防溢出宝珠
           </button>
           <button
             type="button"
@@ -692,6 +692,10 @@ export function ForgeTab({
           >
             ⛏ 采集专精
           </button>
+        </div>
+        <div className="mt-1.5 px-2 py-1 rounded-lg bg-black/35 border border-white/6 text-[9px] text-[#a8a194] leading-snug">
+          💡 <span className="text-[#f5dfb2] font-bold">指定技能配装</span>：按你自选技能拉满(保留当前武器)并推荐缺啥珠子；
+          <span className="text-amber-200 font-bold">针对当前怪</span>：自动切克制武器+高伤防具。
         </div>
 
         {showLoadoutDrawer && (
@@ -1464,7 +1468,10 @@ export function ForgeTab({
                                     : 'bg-black/40 border-white/15 text-[#9b9589]'
                               }`}
                             >
-                              {SLOT_ICON[slotSize]} {sockDeco ? sockDeco.name : '空孔位'}
+                              {SLOT_ICON[slotSize]}{' '}
+                              {sockDeco
+                                ? `${sockDeco.name.replace(/【\d】/, '')}·${SKILLS[sockDeco.skillId].name}+${sockDeco.skillLevel}`
+                                : '空孔位'}
                             </button>
                           );
                         })}

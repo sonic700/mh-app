@@ -4,6 +4,7 @@ import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
 import { WEAPON_TYPE_META } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
+import { SKILLS } from '../data/skills';
 import { WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { canAfford } from '../engine/actions';
 import {
@@ -581,7 +582,9 @@ export function ArtianForgePanel({
                                 : 'bg-black/35 border-white/12 text-[#8d867a]'
                           }`}
                         >
-                          {deco ? `③ ${deco.name.replace(/【\d】/, '')}` : '③ 空孔位'}
+                          {deco
+                            ? `③ ${SKILLS[deco.skillId].name}+${deco.skillLevel}`
+                            : '③ 空孔位'}
                         </button>
                       );
                     })}
@@ -617,7 +620,7 @@ export function ArtianForgePanel({
                               }}
                               className="px-1.5 py-1 rounded-lg bg-white/8 border border-white/12 text-[9px] text-[#f4ead6] hover:border-amber-400/50 active:scale-95"
                             >
-                              {d.name} ({availableDecorationCount(state, d.id)})
+                              {d.name} · {SKILLS[d.skillId].name}+{d.skillLevel} (余{availableDecorationCount(state, d.id)})
                             </button>
                           )
                         )}

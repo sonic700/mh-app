@@ -7,8 +7,10 @@ import { computeReactionRates } from '../engine/tactics';
 import {
   canUnlockWeaponTalent,
   computeWeaponTalentEffects,
+  getTalentUnlockBlocker,
   getWeaponMasteryProgress,
   MAX_WEAPON_MASTERY_LV,
+  TIER_SPENT_REQUIREMENTS,
 } from '../engine/weaponTalents';
 import type { GameState, WeaponType } from '../types/game';
 
@@ -55,6 +57,10 @@ export function WeaponTalentTreeModal({
 
   const canUnlockFocused = canUnlockWeaponTalent(state, selectedType, activeDetail.id);
   const isFocusedUnlocked = unlockedSet.has(activeDetail.id);
+  const focusedBlocker = isFocusedUnlocked
+    ? null
+    : getTalentUnlockBlocker(state, selectedType, activeDetail.id);
+  const rootUnlocked = unlockedSet.has(rootNode.id);
 
   const renderNodeCard = (node: WeaponTalentNode, accent: string) => {
     const unlocked = unlockedSet.has(node.id);
@@ -134,7 +140,7 @@ export function WeaponTalentTreeModal({
                 <div className="flex items-center gap-1">
                   <GitBranch className="w-3.5 h-3.5 text-[#f2c97d] shrink-0" />
                   <span className="text-xs font-black text-[#fff3d6] truncate">
-                    {WEAPON_TYPE_META[selectedType].name} · 16节点三流派天赋树
+                    {WEAPON_TYPE_META[selectedType].name} · 自由三列天赋树
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[9px] tabular-nums">
@@ -199,7 +205,7 @@ export function WeaponTalentTreeModal({
             <div className="flex-1 min-w-0">
               <div className="flex justify-between text-[9px] mb-1">
                 <span className="text-amber-200 font-bold">
-                  天赋点：{progress.availablePoints}/{progress.totalPoints}（满级16点=1满5层+半流派）
+                  剩余 {progress.availablePoints} / 总 {progress.totalPoints} 点（已投 {progress.spentPoints} · 3列跨支自由混点）
                 </span>
                 <span className="text-[#9b9589]">
                   {progress.nextExp !== null ? `${progress.exp}/${progress.nextExp}` : 'MAX'}
@@ -271,45 +277,41 @@ export function WeaponTalentTreeModal({
             ))}
           </div>
 
-          {/* 5 Deep Tiers (T1 -> T5) */}
+          {/* 5 Deep Cross-Branch Tiers (T1 -> T5): Unlock by total points invested across ANY of the 3 columns! */}
           {([1, 2, 3, 4, 5] as const).map((tier) => {
             const na = getNode('a', tier);
             const nb = getNode('b', tier);
             const nc = getNode('c', tier);
+            const reqSpent = TIER_SPENT_REQUIREMENTS[tier];
+            const tierOpen = rootUnlocked && progress.spentPoints >= reqSpent;
+            const needMore = Math.max(0, reqSpent - progress.spentPoints);
             return (
               <Fragment key={tier}>
-                {tier > 1 && (
-                  <svg viewBox="0 0 360 14" className="w-full h-3.5 -my-1 pointer-events-none">
-                    <line
-                      x1="58"
-                      y1="0"
-                      x2="58"
-                      y2="14"
-                      stroke={unlockedSet.has(na.id) ? tree.branchA.color : 'rgba(255,255,255,0.14)'}
-                      strokeWidth={unlockedSet.has(na.id) ? 2.5 : 1.4}
-                    />
-                    <line
-                      x1="180"
-                      y1="0"
-                      x2="180"
-                      y2="14"
-                      stroke={unlockedSet.has(nb.id) ? tree.branchB.color : 'rgba(255,255,255,0.14)'}
-                      strokeWidth={unlockedSet.has(nb.id) ? 2.5 : 1.4}
-                    />
-                    <line
-                      x1="302"
-                      y1="0"
-                      x2="302"
-                      y2="14"
-                      stroke={unlockedSet.has(nc.id) ? tree.branchC.color : 'rgba(255,255,255,0.14)'}
-                      strokeWidth={unlockedSet.has(nc.id) ? 2.5 : 1.4}
-                    />
-                  </svg>
-                )}
-                <div className="flex items-center justify-center">
-                  <span className="px-2 py-[0.5px] rounded-full bg-white/6 text-[8px] font-bold text-[#9c9588]">
-                    {TIER_LABELS[tier]}
+                <div className="mt-1 flex items-center gap-1.5">
+                  <div
+                    className={`h-[1px] flex-1 ${
+                      tierOpen ? 'bg-emerald-400/40' : 'bg-white/10'
+                    }`}
+                  />
+                  <span
+                    className={`px-2 py-[1px] rounded-full border text-[8px] font-bold tabular-nums shrink-0 ${
+                      tierOpen
+                        ? 'bg-emerald-500/16 border-emerald-400/45 text-emerald-200'
+                        : 'bg-white/5 border-white/12 text-[#9c9588]'
+                    }`}
+                  >
+                    {TIER_LABELS[tier]} ·{' '}
+                    {tierOpen
+                      ? '✓ 全3列已开放'
+                      : !rootUnlocked
+                        ? '先点亮顶部核心'
+                        : `任意分支共投 ${reqSpent} 点开放(差${needMore})`}
                   </span>
+                  <div
+                    className={`h-[1px] flex-1 ${
+                      tierOpen ? 'bg-emerald-400/40' : 'bg-white/10'
+                    }`}
+                  />
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {renderNodeCard(na, tree.branchA.color)}
@@ -337,6 +339,11 @@ export function WeaponTalentTreeModal({
               <p className="mt-1 text-[10px] text-[#d0c8b8] leading-snug">
                 {activeDetail.desc}
               </p>
+              {focusedBlocker && (
+                <p className="mt-1 text-[9px] text-amber-300/90 font-semibold leading-snug">
+                  🔒 {focusedBlocker}
+                </p>
+              )}
             </div>
             <button
               type="button"

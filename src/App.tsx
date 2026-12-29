@@ -540,6 +540,8 @@ export function App() {
             onApplyDesiredBuild={(desiredSkills, opts) =>
               setState((prev) => applyDesiredSkillsLoadout(prev, desiredSkills, opts))
             }
+            onCraftDecoration={(decoId) => setState((prev) => craftDecoration(prev, decoId))}
+            onInspectMaterial={(matId, neededQty) => setInspectMaterial({ materialId: matId, neededQty })}
             onClose={() => setSkillPlannerOpen(false)}
           />
         )}

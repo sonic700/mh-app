@@ -1,7 +1,11 @@
-import { Check, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
+import { Check, Gem, Lock, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
+import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SKILLS } from '../data/skills';
+import { canAfford } from '../engine/actions';
+import { resolveWeapon } from '../engine/artian';
 import { resolveArmor } from '../engine/charms';
 import { buildLoadoutForDesiredSkills } from '../engine/loadouts';
 import { computeHunterStats, targetDps } from '../engine/stats';
@@ -13,8 +17,12 @@ interface SkillBuildPlannerModalProps {
     desiredSkills: Partial<Record<SkillId, number>>,
     options: { keepWeapon: boolean; lockCharmId: string | null }
   ) => void;
+  onCraftDecoration: (decoId: string) => void;
+  onInspectMaterial: (matId: string, neededQty?: number) => void;
   onClose: () => void;
 }
+
+const SLOT_ICON: Record<1 | 2 | 3, string> = { 1: '①', 2: '②', 3: '③' };
 
 const ORDERED_SKILLS: SkillId[] = [
   'attack_boost',
@@ -78,6 +86,8 @@ const SLOT_SHORT: Record<ArmorSlot, string> = {
 export function SkillBuildPlannerModal({
   state,
   onApplyDesiredBuild,
+  onCraftDecoration,
+  onInspectMaterial,
   onClose,
 }: SkillBuildPlannerModalProps) {
   const [desired, setDesired] = useState<Partial<Record<SkillId, number>>>({
@@ -110,6 +120,50 @@ export function SkillBuildPlannerModal({
       weaponDecorations: preview.weaponDecorations,
     });
   }, [state, preview]);
+
+  const previewSocketSummary = useMemo(() => {
+    if (!preview) return [];
+    const counts = new Map<string, number>();
+    for (const arr of Object.values(preview.armorDecorations)) {
+      for (const did of arr) {
+        if (did && DECORATIONS[did]) counts.set(did, (counts.get(did) ?? 0) + 1);
+      }
+    }
+    for (const arr of Object.values(preview.weaponDecorations)) {
+      for (const did of arr) {
+        if (did && DECORATIONS[did]) counts.set(did, (counts.get(did) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).map(([id, qty]) => ({ deco: DECORATIONS[id], qty }));
+  }, [preview]);
+
+  const previewSlotCounts = useMemo(() => {
+    const res: Record<1 | 2 | 3, number> = { 1: 0, 2: 0, 3: 0 };
+    if (!preview) return res;
+    const w = resolveWeapon(state, preview.weaponId);
+    for (const s of w.decoSlots ?? []) res[s] += 1;
+    for (const slot of ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const) {
+      const p = resolveArmor(state, preview.equippedArmor[slot]);
+      for (const s of p?.decoSlots ?? []) res[s] += 1;
+    }
+    return res;
+  }, [state, preview]);
+
+  const recommendedMissingJewels = useMemo(() => {
+    if (!preview || preview.missing.length === 0) return [];
+    return preview.missing
+      .map((m) => {
+        const deco = DECORATION_LIST.find((d) => d.skillId === m.skillId);
+        if (!deco) return null;
+        const shortfall = Math.max(1, m.target - m.current);
+        const compatibleSlots =
+          (deco.slotSize <= 1 ? previewSlotCounts[1] : 0) +
+          (deco.slotSize <= 2 ? previewSlotCounts[2] : 0) +
+          previewSlotCounts[3];
+        return { deco, shortfall, compatibleSlots };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [preview, previewSlotCounts]);
 
   const targetMonster = state.combat
     ? MONSTERS[state.combat.monsterId]
@@ -319,9 +373,128 @@ export function SkillBuildPlannerModal({
                 })}
               </div>
 
-              {!preview.allMet && (
-                <div className="text-[9.5px] text-amber-200/90 leading-snug">
-                  💡 已从你当前拥有的防具、炼金护石与宝珠中配出最接近方案；差值部分可继续锻造防具、炼金护石或制珠补满！
+              {/* Socketed Jewels Breakdown (Shows exact skill on each jewel!) */}
+              {previewSocketSummary.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  <span className="text-[9px] text-sky-300 font-bold self-center">已自动嵌珠：</span>
+                  {previewSocketSummary.map(({ deco, qty }) => (
+                    <span
+                      key={deco.id}
+                      className="px-1.5 py-0.5 rounded bg-sky-500/14 border border-sky-400/35 text-[9px] text-sky-100 font-semibold tabular-nums"
+                    >
+                      {deco.name.replace(/【\d】/, '')}({SKILLS[deco.skillId].name}+{deco.skillLevel})×{qty}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Recommended Jewels to Craft for Missing Target Skills (with 1-Tap Melding!) */}
+              {recommendedMissingJewels.length > 0 && (
+                <div className="mt-1 pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                    <span className="font-black text-amber-200 flex items-center gap-1">
+                      <Gem className="w-3 h-3 text-amber-300" />
+                      推荐炼金补满宝珠（做完即实时重算！）
+                    </span>
+                    <span className="text-[9px] text-[#9b9589] tabular-nums">
+                      孔位 ①×{previewSlotCounts[1]} ②×{previewSlotCounts[2]} ③×{previewSlotCounts[3]}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {recommendedMissingJewels.map(({ deco, shortfall, compatibleSlots }) => {
+                      const ownedQty = state.ownedDecorations?.[deco.id] ?? 0;
+                      const unlocked = state.hr >= deco.unlockHr;
+                      const affordable = canAfford(state, deco.craftCost);
+                      return (
+                        <div
+                          key={deco.id}
+                          className="p-2 rounded-xl bg-white/5 border border-amber-400/30 flex flex-col gap-1"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span
+                                  className="px-1 py-[0.5px] rounded text-[8.5px] font-bold"
+                                  style={{ color: deco.color, backgroundColor: `${deco.color}22` }}
+                                >
+                                  {SLOT_ICON[deco.slotSize]}级孔
+                                </span>
+                                <span className="text-[10.5px] font-extrabold text-[#fff2cf]">
+                                  {deco.name}
+                                </span>
+                                <span className="text-[9.5px] font-bold text-amber-300">
+                                  {SKILLS[deco.skillId].name}+{deco.skillLevel}
+                                </span>
+                              </div>
+                              <div className="text-[9px] text-[#b5ada0] mt-0.5 tabular-nums">
+                                目标还差 {shortfall} 级 · 背包已有 {ownedQty} 颗
+                                {compatibleSlots === 0 && (
+                                  <span className="text-rose-300 ml-1">
+                                    (当前装无{SLOT_ICON[deco.slotSize]}级孔)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!unlocked || !affordable}
+                              onClick={() => onCraftDecoration(deco.id)}
+                              className={`px-2 py-1 rounded-lg text-[9.5px] font-black shrink-0 flex items-center gap-0.5 active:scale-95 transition ${
+                                !unlocked
+                                  ? 'bg-white/6 text-[#857e72]'
+                                  : affordable
+                                    ? 'bg-gradient-to-r from-[#b8822c] to-[#f2c97d] text-[#141008]'
+                                    : 'bg-white/6 border border-white/10 text-[#857e72]'
+                              }`}
+                            >
+                              {!unlocked ? (
+                                <>
+                                  <Lock className="w-2.5 h-2.5" />
+                                  HR{deco.unlockHr}
+                                </>
+                              ) : (
+                                <>
+                                  <Gem className="w-2.5 h-2.5" />
+                                  炼金×1
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          {/* Clickable Material Costs */}
+                          <div className="flex flex-wrap gap-1 text-[9px] tabular-nums">
+                            <span
+                              className={`px-1 py-[0.5px] rounded ${
+                                state.zenny >= deco.craftCost.zenny
+                                  ? 'bg-emerald-500/12 text-emerald-300'
+                                  : 'bg-rose-500/15 text-rose-300'
+                              }`}
+                            >
+                              {deco.craftCost.zenny}z
+                            </span>
+                            {Object.entries(deco.craftCost.materials).map(([matId, need]) => {
+                              const have = state.materials[matId] ?? 0;
+                              const lacking = have < need;
+                              return (
+                                <button
+                                  key={matId}
+                                  type="button"
+                                  onClick={() => onInspectMaterial(matId, need)}
+                                  className={`px-1 py-[0.5px] rounded border active:scale-95 ${
+                                    lacking
+                                      ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted'
+                                      : 'bg-emerald-500/12 border-transparent text-emerald-300'
+                                  }`}
+                                >
+                                  {MATERIALS[matId]?.name ?? matId} {have}/{need}
+                                  {lacking ? ' ⌕' : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>

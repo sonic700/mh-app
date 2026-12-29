@@ -6,13 +6,41 @@ import {
 import type { GameState, WeaponType } from '../types/game';
 
 export const MAX_WEAPON_MASTERY_LV = 15;
-// Starting 2 pts -> Lv.15 MAX = 16 pts exact budget:
-// Root(1) + 1 Full 5-tier Branch(1+2+2+2+3 = 10) + Half of a 2nd Branch(T1+T2+T3 = 5) = 16 pts!
-export const STARTING_TALENT_POINTS = 2;
+// Flexible 3-column cross-branch budget:
+// Lv.1 starts at 3 pts -> Lv.15 MAX = 21 pts (3 + 14 + 4 milestone bonuses),
+// enough to freely mix across all 3 columns or even unlock dual T5 capstones!
+export const STARTING_TALENT_POINTS = 3;
+
+// Cross-branch tier unlock thresholds (total points already spent in this weapon's tree, after Root):
+export const TIER_SPENT_REQUIREMENTS: Record<0 | 1 | 2 | 3 | 4 | 5, number> = {
+  0: 0,
+  1: 1, // Unlock Root(1) -> all 3 T1 nodes open immediately
+  2: 2, // Root(1) + any 1 T1(1) -> all 3 T2 nodes open across columns
+  3: 5, // 5+ spent -> all 3 T3 nodes open across columns
+  4: 9, // 9+ spent -> all 3 T4 nodes open across columns
+  5: 13, // 13+ spent -> all 3 T5 ultimate capstones open across columns
+};
 
 const MASTERY_EXP_THRESHOLDS = [
   0, 100, 240, 440, 720, 1080, 1540, 2120, 2850, 3750, 4850, 6200, 7850, 9800, 12200,
 ];
+
+export function getTotalTalentPointsForLevel(level: number): number {
+  const clamped = Math.max(1, Math.min(MAX_WEAPON_MASTERY_LV, Math.floor(level)));
+  return STARTING_TALENT_POINTS + (clamped - 1) + Math.floor((clamped - 1) / 3);
+}
+
+export function getMasteryLevelForExp(exp: number): number {
+  const safeExp = Math.max(0, Math.floor(exp));
+  let level = 1;
+  for (let i = MASTERY_EXP_THRESHOLDS.length - 1; i >= 0; i--) {
+    if (safeExp >= MASTERY_EXP_THRESHOLDS[i]) {
+      level = i + 1;
+      break;
+    }
+  }
+  return level;
+}
 
 export interface WeaponMasteryProgress {
   level: number;
@@ -56,13 +84,7 @@ export function getWeaponMasteryProgress(
   weaponType: WeaponType
 ): WeaponMasteryProgress {
   const exp = Math.max(0, Math.floor(state.weaponMasteryExp?.[weaponType] ?? 0));
-  let level = 1;
-  for (let i = MASTERY_EXP_THRESHOLDS.length - 1; i >= 0; i--) {
-    if (exp >= MASTERY_EXP_THRESHOLDS[i]) {
-      level = i + 1;
-      break;
-    }
-  }
+  const level = getMasteryLevelForExp(exp);
   const curThreshold = MASTERY_EXP_THRESHOLDS[level - 1] ?? 0;
   const nextThreshold = level < MAX_WEAPON_MASTERY_LV ? MASTERY_EXP_THRESHOLDS[level] : null;
   const progressPct =
@@ -70,7 +92,7 @@ export function getWeaponMasteryProgress(
       ? Math.min(100, Math.round(((exp - curThreshold) / Math.max(1, nextThreshold - curThreshold)) * 100))
       : 100;
 
-  const totalPoints = STARTING_TALENT_POINTS + (level - 1);
+  const totalPoints = getTotalTalentPointsForLevel(level);
   const tree = WEAPON_TALENT_TREES[weaponType];
   const unlockedIds = state.weaponTalents?.[weaponType] ?? [];
   const spentPoints = tree.nodes
@@ -88,19 +110,37 @@ export function getWeaponMasteryProgress(
   };
 }
 
+export function getTalentUnlockBlocker(
+  state: Pick<GameState, 'weaponMasteryExp' | 'weaponTalents'>,
+  weaponType: WeaponType,
+  nodeId: string
+): string | null {
+  const tree = WEAPON_TALENT_TREES[weaponType];
+  const node = tree.nodes.find((n) => n.id === nodeId);
+  if (!node) return '未知天赋节点';
+  const unlocked = state.weaponTalents?.[weaponType] ?? [];
+  if (unlocked.includes(nodeId)) return '已点亮';
+  const progress = getWeaponMasteryProgress(state, weaponType);
+  const rootNode = tree.nodes.find((n) => n.tier === 0);
+  if (node.tier > 0 && rootNode && !unlocked.includes(rootNode.id)) {
+    return `需先点亮【${rootNode.name}】`;
+  }
+  const reqSpent = TIER_SPENT_REQUIREMENTS[node.tier];
+  if (progress.spentPoints < reqSpent) {
+    return `需先在任意分支投入共 ${reqSpent} 点（还差 ${reqSpent - progress.spentPoints} 点）`;
+  }
+  if (progress.availablePoints < node.cost) {
+    return `天赋点不足（需 ${node.cost} 点，当前剩 ${progress.availablePoints} 点）`;
+  }
+  return null;
+}
+
 export function canUnlockWeaponTalent(
   state: Pick<GameState, 'weaponMasteryExp' | 'weaponTalents'>,
   weaponType: WeaponType,
   nodeId: string
 ): boolean {
-  const tree = WEAPON_TALENT_TREES[weaponType];
-  const node = tree.nodes.find((n) => n.id === nodeId);
-  if (!node) return false;
-  const unlocked = state.weaponTalents?.[weaponType] ?? [];
-  if (unlocked.includes(nodeId)) return false;
-  if (node.requires && !unlocked.includes(node.requires)) return false;
-  const progress = getWeaponMasteryProgress(state, weaponType);
-  return progress.availablePoints >= node.cost;
+  return getTalentUnlockBlocker(state, weaponType, nodeId) === null;
 }
 
 export function computeWeaponTalentEffects(
@@ -167,17 +207,24 @@ export function computeWeaponTalentEffects(
 
   let styleName = '基础标准流';
   let styleColor = '#a8a194';
-  const maxBranch = Math.max(aPts, bPts, cPts);
-  if (maxBranch > 0) {
-    if (aPts === maxBranch) {
-      styleName = tree.branchA.name;
-      styleColor = tree.branchA.color;
-    } else if (bPts === maxBranch) {
-      styleName = tree.branchB.name;
-      styleColor = tree.branchB.color;
+  const rankedBranches = [
+    { pts: aPts, name: tree.branchA.name, color: tree.branchA.color },
+    { pts: bPts, name: tree.branchB.name, color: tree.branchB.color },
+    { pts: cPts, name: tree.branchC.name, color: tree.branchC.color },
+  ].sort((x, y) => y.pts - x.pts);
+
+  if (rankedBranches[0].pts > 0) {
+    if (rankedBranches[2].pts >= 3) {
+      styleName = '三流派融汇流';
+      styleColor = '#f2c97d';
+    } else if (rankedBranches[1].pts >= 4 && rankedBranches[0].pts - rankedBranches[1].pts <= 3) {
+      const s1 = rankedBranches[0].name.replace(/流$/, '').slice(0, 2);
+      const s2 = rankedBranches[1].name.replace(/流$/, '').slice(0, 2);
+      styleName = `${s1}×${s2}混搭`;
+      styleColor = rankedBranches[0].color;
     } else {
-      styleName = tree.branchC.name;
-      styleColor = tree.branchC.color;
+      styleName = rankedBranches[0].name;
+      styleColor = rankedBranches[0].color;
     }
   }
 

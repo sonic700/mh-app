@@ -363,7 +363,10 @@ export function CharmMeldingPanel({
                                   : 'bg-black/40 border-white/15 text-[#9b9589]'
                             }`}
                           >
-                            {SLOT_ICON[slotSize]} {sockDeco ? sockDeco.name.replace(/【\d】/, '') : '空孔'}
+                            {SLOT_ICON[slotSize]}{' '}
+                            {sockDeco
+                              ? `${sockDeco.name.replace(/【\d】/, '')}·${SKILLS[sockDeco.skillId].name}+${sockDeco.skillLevel}`
+                              : '空孔'}
                           </button>
                         );
                       })}
@@ -403,7 +406,7 @@ export function CharmMeldingPanel({
                               }}
                               className="px-1.5 py-1 rounded-lg bg-white/8 border border-[#d6a34a]/35 text-[#f6e5bc] font-semibold active:scale-95"
                             >
-                              {d.name} (余{availableDecorationCount(state, d.id)})
+                              {d.name} · {SKILLS[d.skillId].name}+{d.skillLevel} (余{availableDecorationCount(state, d.id)})
                             </button>
                           ))}
                           {DECORATION_LIST.every(
