@@ -409,6 +409,8 @@ export interface HunterDerivedStats {
   divineBlessingReduction: number;
   adaptabilityLevel: number;
   skills: Partial<Record<SkillId, number>>;
+  /** Wasted skill levels exceeding maxLevel (e.g. Weakness Exploit 7/5 -> +2 overflow) */
+  skillOverflows?: Partial<Record<SkillId, number>>;
   activeSetBonuses: Array<{ id: SetBonusId; pieces: number }>;
   archetype: BuildArchetypeInfo;
   estimatedDps: number;

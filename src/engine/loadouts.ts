@@ -1,8 +1,10 @@
+import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
 import { ARMORS } from '../data/equipment';
+import { MONSTERS } from '../data/monsters';
+import { SKILLS } from '../data/skills';
+import type { ArmorSlot, GameState, MonsterDefinition, SkillId } from '../types/game';
 import { getAllOwnedWeaponDefs, resolveWeapon } from './artian';
 import { resolveArmor } from './charms';
-import { MONSTERS } from '../data/monsters';
-import type { ArmorSlot, GameState, MonsterDefinition } from '../types/game';
 import { armorDefenseBonus, computeHunterStats, targetDps } from './stats';
 
 export type SmartLoadoutMode = 'target_dps' | 'survival' | 'gather';
@@ -81,18 +83,53 @@ export const META_BUILD_TEMPLATES: MetaBuildTemplate[] = [
 
 const SLOTS: ArmorSlot[] = ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'];
 
+export function totalOverflowLevels(overflows?: Partial<Record<SkillId, number>>): number {
+  if (!overflows) return 0;
+  return Object.values(overflows).reduce((sum, n) => sum + (n ?? 0), 0);
+}
+
+function slotPotentialValue(
+  state: GameState,
+  weaponId: string,
+  equippedArmor: Record<ArmorSlot, string | null>
+): number {
+  const totalOwnedDecos = Object.values(state.ownedDecorations ?? {}).reduce((a, b) => a + b, 0);
+  if (totalOwnedDecos <= 0) return 0;
+  let pts = 0;
+  const w = resolveWeapon(state, weaponId);
+  for (const s of w.decoSlots ?? []) pts += s;
+  for (const slot of SLOTS) {
+    const a = resolveArmor(state, equippedArmor[slot]);
+    if (!a?.decoSlots) continue;
+    for (const s of a.decoSlots) pts += s;
+  }
+  return Math.min(pts, totalOwnedDecos * 3) * 1.8;
+}
+
 function scoreLoadout(
   state: GameState,
   mode: SmartLoadoutMode,
-  target: MonsterDefinition
+  target: MonsterDefinition,
+  includeSlotPotential = false
 ): number {
   const stats = computeHunterStats(state);
+  const overflowPenalty = totalOverflowLevels(stats.skillOverflows) * 14;
+  const slotBonus = includeSlotPotential
+    ? slotPotentialValue(state, state.equippedWeaponId, state.equippedArmor)
+    : 0;
+
   if (mode === 'target_dps') {
     const dps = targetDps(stats, target);
     const hasRegen = stats.activeSetBonuses.some(
       (s) => s.id === 'arkveld_hunger' || s.id === 'guardian_arkveld' || s.id === 'zoh_shia'
     );
-    return dps * 10 + stats.defense * 0.22 + (hasRegen ? 12 : 0);
+    const condSkillBonus =
+      (stats.skills.agitator ?? 0) * 6.5 +
+      (stats.skills.burst ?? 0) * 5.5 +
+      (stats.skills.flayer ?? 0) * 5.0 +
+      (stats.skills.counterstrike ?? 0) * 4.5 +
+      (stats.skills.partbreaker ?? 0) * 3.0;
+    return dps * 10 + stats.defense * 0.22 + (hasRegen ? 12 : 0) + condSkillBonus + slotBonus - overflowPenalty;
   }
   if (mode === 'survival') {
     const res = stats.elementRes[target.element] ?? 0;
@@ -103,33 +140,178 @@ function scoreLoadout(
       if (s.id === 'gravios' || s.id === 'uth_duna') return sum + (s.pieces >= 4 ? 90 : 35);
       return sum;
     }, 0);
-    return stats.defense * 2.2 + stats.maxHp * 1.6 + db * 28 + res * 3.5 + regenBonus + targetDps(stats, target) * 0.4;
+    return (
+      stats.defense * 2.2 +
+      stats.maxHp * 1.6 +
+      db * 28 +
+      res * 3.5 +
+      regenBonus +
+      targetDps(stats, target) * 0.4 +
+      slotBonus -
+      overflowPenalty
+    );
   }
   // gather mode
   return (
     stats.gatherBonusPct * 12 +
     stats.adaptabilityLevel * 45 +
     stats.defense * 0.35 +
-    stats.maxHp * 0.2
+    stats.maxHp * 0.2 +
+    slotBonus -
+    overflowPenalty
   );
+}
+
+/**
+ * Automatically packs all owned decorations into the equipped armor + charm + weapon slots
+ * without EVER overflowing any skill past its maxLevel!
+ */
+export function optimizeDecorationsForGear(
+  state: GameState,
+  weaponId: string,
+  equippedArmor: Record<ArmorSlot, string | null>,
+  mode: SmartLoadoutMode,
+  target: MonsterDefinition
+): {
+  armorDecorations: Record<string, Array<string | null>>;
+  weaponDecorations: Record<string, Array<string | null>>;
+  socketedCount: number;
+} {
+  // Fresh inventory pool of ALL owned decorations (reclaiming jewels from unequipped gear!)
+  const pool: Record<string, number> = { ...(state.ownedDecorations ?? {}) };
+  const armorDecorations: Record<string, Array<string | null>> = {};
+  const weaponDecorations: Record<string, Array<string | null>> = {};
+
+  interface SlotRef {
+    ownerKind: 'armor' | 'weapon';
+    ownerId: string;
+    slotIndex: number;
+    slotSize: 1 | 2 | 3;
+  }
+
+  const allSlots: SlotRef[] = [];
+  const weapon = resolveWeapon(state, weaponId);
+  if (weapon.decoSlots && weapon.decoSlots.length > 0) {
+    weaponDecorations[weapon.id] = weapon.decoSlots.map(() => null);
+    weapon.decoSlots.forEach((slotSize, idx) => {
+      allSlots.push({ ownerKind: 'weapon', ownerId: weapon.id, slotIndex: idx, slotSize });
+    });
+  }
+
+  for (const slot of SLOTS) {
+    const aid = equippedArmor[slot];
+    if (!aid) continue;
+    const armor = resolveArmor(state, aid);
+    if (!armor?.decoSlots || armor.decoSlots.length === 0) continue;
+    armorDecorations[aid] = armor.decoSlots.map(() => null);
+    armor.decoSlots.forEach((slotSize, idx) => {
+      allSlots.push({ ownerKind: 'armor', ownerId: aid, slotIndex: idx, slotSize });
+    });
+  }
+
+  if (allSlots.length === 0) {
+    return { armorDecorations: {}, weaponDecorations: {}, socketedCount: 0 };
+  }
+
+  // Pack smallest slots first (1 -> 2 -> 3) so Lv1 jewels don't hog Lv3 slots!
+  allSlots.sort((a, b) => a.slotSize - b.slotSize);
+
+  let socketedCount = 0;
+  let workingState: GameState = {
+    ...state,
+    equippedWeaponId: weaponId,
+    equippedArmor,
+    armorDecorations,
+    weaponDecorations,
+  };
+
+  for (const sRef of allSlots) {
+    const curStats = computeHunterStats(workingState);
+    const baseScore = scoreLoadout(workingState, mode, target, false);
+
+    let bestDecoId: string | null = null;
+    let bestScore = baseScore;
+
+    for (const deco of DECORATION_LIST) {
+      if (deco.slotSize > sRef.slotSize) continue;
+      if ((pool[deco.id] ?? 0) <= 0) continue;
+      // Strict anti-overflow guard: skip any jewel whose skill is already capped!
+      const curLv = curStats.skills[deco.skillId] ?? 0;
+      const cap = SKILLS[deco.skillId]?.maxLevel ?? 5;
+      if (curLv >= cap) continue;
+      // Skip element jewels on non-elemental / status weapons in DPS mode
+      if (
+        (deco.skillId === 'element_boost' || deco.skillId === 'crit_element') &&
+        curStats.element === 'none'
+      ) {
+        continue;
+      }
+
+      if (sRef.ownerKind === 'weapon') {
+        weaponDecorations[sRef.ownerId][sRef.slotIndex] = deco.id;
+      } else {
+        armorDecorations[sRef.ownerId][sRef.slotIndex] = deco.id;
+      }
+      const trialScore = scoreLoadout(workingState, mode, target, false);
+      // Slight preference for matching slot size exactly when scores tie
+      const tieBonus = deco.slotSize === sRef.slotSize ? 0.05 : 0;
+      if (trialScore + tieBonus > bestScore) {
+        bestScore = trialScore + tieBonus;
+        bestDecoId = deco.id;
+      }
+    }
+
+    if (sRef.ownerKind === 'weapon') {
+      weaponDecorations[sRef.ownerId][sRef.slotIndex] = bestDecoId;
+    } else {
+      armorDecorations[sRef.ownerId][sRef.slotIndex] = bestDecoId;
+    }
+    if (bestDecoId && DECORATIONS[bestDecoId]) {
+      pool[bestDecoId] -= 1;
+      socketedCount += 1;
+    }
+    workingState = {
+      ...workingState,
+      armorDecorations,
+      weaponDecorations,
+    };
+  }
+
+  // Strip empty slot arrays cleanly
+  for (const [k, arr] of Object.entries(armorDecorations)) {
+    if (!arr.some(Boolean)) delete armorDecorations[k];
+  }
+  for (const [k, arr] of Object.entries(weaponDecorations)) {
+    if (!arr.some(Boolean)) delete weaponDecorations[k];
+  }
+
+  return { armorDecorations, weaponDecorations, socketedCount };
 }
 
 export function buildRecommendedLoadout(
   state: GameState,
-  mode: SmartLoadoutMode
+  mode: SmartLoadoutMode,
+  options: { lockCharmId?: string | null; keepWeapon?: boolean } = {}
 ): {
   weaponId: string;
   equippedArmor: Record<ArmorSlot, string | null>;
+  armorDecorations: Record<string, Array<string | null>>;
+  weaponDecorations: Record<string, Array<string | null>>;
+  socketedCount: number;
+  overflowBefore: number;
+  overflowAfter: number;
   summary: string;
 } {
   const target = state.combat
     ? MONSTERS[state.combat.monsterId]
     : MONSTERS[state.targetMonsterId] ?? MONSTERS.chatacabra;
 
-  // 1. Choose Weapon (for target_dps: best owned weapon including R8 Artian; for survival/gather: keep current weapon)
+  const overflowBefore = totalOverflowLevels(computeHunterStats(state).skillOverflows);
+
+  // 1. Choose Weapon (unless keepWeapon is explicitly requested)
   let bestWeaponId = state.equippedWeaponId;
   const ownedWeapons = getAllOwnedWeaponDefs(state);
-  if (mode === 'target_dps' && ownedWeapons.length > 1) {
+  if (!options.keepWeapon && mode === 'target_dps' && ownedWeapons.length > 1) {
     let bestWeaponScore = -Infinity;
     for (const w of ownedWeapons) {
       const candState: GameState = { ...state, equippedWeaponId: w.id };
@@ -141,7 +323,7 @@ export function buildRecommendedLoadout(
     }
   }
 
-  // 2. Gather owned armors per slot
+  // 2. Gather owned armors + all melded charms per slot
   const bySlot: Record<ArmorSlot, string[]> = {
     helm: [],
     chest: [],
@@ -158,12 +340,38 @@ export function buildRecommendedLoadout(
     bySlot.charm.push(mc.id);
   }
 
-  // Build candidate baselines: current armor + any owned 4-piece set baselines + greedy per-slot
+  const lockedCharm =
+    options.lockCharmId !== undefined && options.lockCharmId !== null
+      ? options.lockCharmId
+      : null;
+  if (lockedCharm) {
+    bySlot.charm = [lockedCharm];
+  }
+
+  // Evaluate armor combinations cleanly with empty decorations + open-slot potential,
+  // then auto-pack optimal non-overflowing decorations onto the best combinations!
+  const blankDecoState: GameState = {
+    ...state,
+    equippedWeaponId: bestWeaponId,
+    armorDecorations: {},
+    weaponDecorations: {},
+  };
+
   const candidates: Array<Record<ArmorSlot, string | null>> = [];
 
+  // Candidate 0: Current equipped armor (with locked charm if requested)
+  candidates.push({
+    ...state.equippedArmor,
+    ...(lockedCharm ? { charm: lockedCharm } : {}),
+  });
+
   // Candidate A: Greedy start from highest base piece per slot
-  const greedy: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
+  const greedy: Record<ArmorSlot, string | null> = {
+    ...state.equippedArmor,
+    ...(lockedCharm ? { charm: lockedCharm } : {}),
+  };
   for (const slot of SLOTS) {
+    if (slot === 'charm' && lockedCharm) continue;
     const list = bySlot[slot];
     if (list.length === 0) continue;
     let bestId = greedy[slot];
@@ -188,7 +396,7 @@ export function buildRecommendedLoadout(
   }
   candidates.push(greedy);
 
-  // Candidate B: Owned full/4-piece set keys (preserves strong set bonuses!)
+  // Candidate B: Owned full/4-piece set keys (preserves strong 4pc set bonuses while letting 1 off-piece prevent overflow!)
   const ownedSetCounts: Record<string, Record<ArmorSlot, string | null>> = {};
   for (const aid of state.ownedArmorIds) {
     const a = ARMORS[aid];
@@ -202,43 +410,523 @@ export function buildRecommendedLoadout(
     candidates.push(map);
   }
 
-  // Refine each candidate with 2 passes of coordinate ascent on exact scoreLoadout
-  let globalBest: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
-  let globalScore = -Infinity;
+  // Refine each candidate with 3 passes of coordinate ascent (aware of overflow penalties & slot potential!)
+  const rankedSeeds: Array<{ armor: Record<ArmorSlot, string | null>; score: number }> = [];
+  const seenKeys = new Set<string>();
 
   for (const seed of candidates) {
     const cur = { ...seed };
-    for (let pass = 0; pass < 2; pass++) {
+    if (lockedCharm) cur.charm = lockedCharm;
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
       for (const slot of SLOTS) {
+        if (slot === 'charm' && lockedCharm) continue;
         const list = bySlot[slot];
         if (list.length === 0) continue;
         let slotBestId = cur[slot];
-        let slotBestScore = scoreLoadout({ ...state, equippedWeaponId: bestWeaponId, equippedArmor: cur }, mode, target);
+        let slotBestScore = scoreLoadout(
+          { ...blankDecoState, equippedArmor: cur },
+          mode,
+          target,
+          true
+        );
         for (const aid of list) {
           const trial = { ...cur, [slot]: aid };
-          const sc = scoreLoadout({ ...state, equippedWeaponId: bestWeaponId, equippedArmor: trial }, mode, target);
+          const sc = scoreLoadout(
+            { ...blankDecoState, equippedArmor: trial },
+            mode,
+            target,
+            true
+          );
           if (sc > slotBestScore) {
             slotBestScore = sc;
             slotBestId = aid;
           }
         }
-        cur[slot] = slotBestId;
+        if (slotBestId !== cur[slot]) {
+          cur[slot] = slotBestId;
+          changed = true;
+        }
       }
+      if (!changed) break;
     }
-    const finalScore = scoreLoadout({ ...state, equippedWeaponId: bestWeaponId, equippedArmor: cur }, mode, target);
-    if (finalScore > globalScore) {
-      globalScore = finalScore;
-      globalBest = cur;
+    const sig = SLOTS.map((s) => cur[s] ?? '').join('|');
+    if (!seenKeys.has(sig)) {
+      seenKeys.add(sig);
+      rankedSeeds.push({
+        armor: cur,
+        score: scoreLoadout({ ...blankDecoState, equippedArmor: cur }, mode, target, true),
+      });
     }
   }
 
-  const finalStats = computeHunterStats({ ...state, equippedWeaponId: bestWeaponId, equippedArmor: globalBest });
-  const summary =
-    mode === 'target_dps'
-      ? `针对【${target.name}】最优：${resolveWeapon(state, bestWeaponId).name} · ${targetDps(finalStats, target)} DPS · 防${finalStats.defense}`
-      : mode === 'survival'
-        ? `防猫车高防配装：防${finalStats.defense} · 体力${finalStats.maxHp} · ${finalStats.archetype.name}`
-        : `区域挂机采集专精：采集+${finalStats.gatherBonusPct}% · 环境适应Lv.${finalStats.adaptabilityLevel}`;
+  // Take top 3 distinct armor+charm finalists and run full anti-overflow decoration optimization on each!
+  rankedSeeds.sort((a, b) => b.score - a.score);
+  const finalists = rankedSeeds.slice(0, 3);
 
-  return { weaponId: bestWeaponId, equippedArmor: globalBest, summary };
+  let bestArmor: Record<ArmorSlot, string | null> = finalists[0]?.armor ?? { ...state.equippedArmor };
+  let bestDecos = optimizeDecorationsForGear(state, bestWeaponId, bestArmor, mode, target);
+  let bestFinalScore = -Infinity;
+
+  for (const cand of finalists) {
+    const decos = optimizeDecorationsForGear(state, bestWeaponId, cand.armor, mode, target);
+    const sc = scoreLoadout(
+      {
+        ...state,
+        equippedWeaponId: bestWeaponId,
+        equippedArmor: cand.armor,
+        armorDecorations: decos.armorDecorations,
+        weaponDecorations: decos.weaponDecorations,
+      },
+      mode,
+      target,
+      false
+    );
+    if (sc > bestFinalScore) {
+      bestFinalScore = sc;
+      bestArmor = cand.armor;
+      bestDecos = decos;
+    }
+  }
+
+  const finalStats = computeHunterStats({
+    ...state,
+    equippedWeaponId: bestWeaponId,
+    equippedArmor: bestArmor,
+    armorDecorations: bestDecos.armorDecorations,
+    weaponDecorations: bestDecos.weaponDecorations,
+  });
+  const overflowAfter = totalOverflowLevels(finalStats.skillOverflows);
+  const charmObj = resolveArmor(state, bestArmor.charm);
+  const decoNote = bestDecos.socketedCount > 0 ? ` · 自动嵌珠${bestDecos.socketedCount}颗` : '';
+  const overflowNote =
+    overflowBefore > overflowAfter
+      ? ` · 消除${overflowBefore - overflowAfter}级溢出`
+      : overflowAfter === 0
+        ? ' · 0溢出'
+        : '';
+
+  const summary = lockedCharm && charmObj
+    ? `围绕【${charmObj.name}】混装重配：${targetDps(finalStats, target)} DPS · 防${finalStats.defense}${decoNote}${overflowNote}`
+    : mode === 'target_dps'
+      ? `针对【${target.name}】最优：${resolveWeapon(state, bestWeaponId).name} · ${targetDps(finalStats, target)} DPS · 防${finalStats.defense}${decoNote}${overflowNote}`
+      : mode === 'survival'
+        ? `防猫车高防配装：防${finalStats.defense} · 体力${finalStats.maxHp}${decoNote}${overflowNote}`
+        : `区域挂机采集专精：采集+${finalStats.gatherBonusPct}% · 环境适应Lv.${finalStats.adaptabilityLevel}${decoNote}`;
+
+  return {
+    weaponId: bestWeaponId,
+    equippedArmor: bestArmor,
+    armorDecorations: bestDecos.armorDecorations,
+    weaponDecorations: bestDecos.weaponDecorations,
+    socketedCount: bestDecos.socketedCount,
+    overflowBefore,
+    overflowAfter,
+    summary,
+  };
+}
+
+export interface DesiredSkillBuildResult {
+  weaponId: string;
+  equippedArmor: Record<ArmorSlot, string | null>;
+  armorDecorations: Record<string, Array<string | null>>;
+  weaponDecorations: Record<string, Array<string | null>>;
+  socketedCount: number;
+  achieved: Partial<Record<SkillId, number>>;
+  missing: Array<{ skillId: SkillId; current: number; target: number }>;
+  allMet: boolean;
+  overflowAfter: number;
+  summary: string;
+}
+
+function scoreDesiredSkills(
+  state: GameState,
+  desired: Partial<Record<SkillId, number>>,
+  targetMonster: MonsterDefinition,
+  includeSlotPotential = false
+): number {
+  const stats = computeHunterStats(state);
+  let score = 0;
+
+  for (const [sid, wantRaw] of Object.entries(desired) as Array<[SkillId, number]>) {
+    const cap = SKILLS[sid]?.maxLevel ?? 5;
+    const want = Math.max(0, Math.min(cap, wantRaw));
+    if (want <= 0) continue;
+    const cur = stats.skills[sid] ?? 0;
+    const matched = Math.min(cur, want);
+    score += matched * 1200;
+    if (matched >= want) score += 350;
+    // Slight bonus for extra useful non-overflowing levels up to cap
+    if (cur > want) score += (cur - want) * 35;
+  }
+
+  // Penalize wasted overflow levels strongly so mixed sets replace redundant pieces cleanly!
+  score -= totalOverflowLevels(stats.skillOverflows) * 180;
+
+  if (includeSlotPotential) {
+    // Value open decoration slots heavily during armor search because decorations can complete desired skills!
+    const owned = state.ownedDecorations ?? {};
+    let usefulDecoCount = 0;
+    for (const d of DECORATION_LIST) {
+      if ((owned[d.id] ?? 0) > 0) usefulDecoCount += owned[d.id];
+    }
+    if (usefulDecoCount > 0) {
+      let slotScore = 0;
+      const w = resolveWeapon(state, state.equippedWeaponId);
+      for (const s of w.decoSlots ?? []) slotScore += s * 140;
+      for (const slot of SLOTS) {
+        const a = resolveArmor(state, state.equippedArmor[slot]);
+        for (const s of a?.decoSlots ?? []) slotScore += s * 140;
+      }
+      score += Math.min(slotScore, usefulDecoCount * 420);
+    }
+  }
+
+  // Tie-breakers: DPS, defense, and active set bonuses
+  score += targetDps(stats, targetMonster) * 2.2 + stats.defense * 0.35 + stats.activeSetBonuses.length * 40;
+  return score;
+}
+
+function optimizeDecorationsForDesiredSkills(
+  state: GameState,
+  weaponId: string,
+  equippedArmor: Record<ArmorSlot, string | null>,
+  desired: Partial<Record<SkillId, number>>,
+  targetMonster: MonsterDefinition
+): {
+  armorDecorations: Record<string, Array<string | null>>;
+  weaponDecorations: Record<string, Array<string | null>>;
+  socketedCount: number;
+} {
+  const pool: Record<string, number> = { ...(state.ownedDecorations ?? {}) };
+  const armorDecorations: Record<string, Array<string | null>> = {};
+  const weaponDecorations: Record<string, Array<string | null>> = {};
+
+  interface SlotRef {
+    ownerKind: 'armor' | 'weapon';
+    ownerId: string;
+    slotIndex: number;
+    slotSize: 1 | 2 | 3;
+  }
+
+  const allSlots: SlotRef[] = [];
+  const weapon = resolveWeapon(state, weaponId);
+  if (weapon.decoSlots && weapon.decoSlots.length > 0) {
+    weaponDecorations[weapon.id] = weapon.decoSlots.map(() => null);
+    weapon.decoSlots.forEach((slotSize, idx) => {
+      allSlots.push({ ownerKind: 'weapon', ownerId: weapon.id, slotIndex: idx, slotSize });
+    });
+  }
+  for (const slot of SLOTS) {
+    const aid = equippedArmor[slot];
+    if (!aid) continue;
+    const armor = resolveArmor(state, aid);
+    if (!armor?.decoSlots || armor.decoSlots.length === 0) continue;
+    armorDecorations[aid] = armor.decoSlots.map(() => null);
+    armor.decoSlots.forEach((slotSize, idx) => {
+      allSlots.push({ ownerKind: 'armor', ownerId: aid, slotIndex: idx, slotSize });
+    });
+  }
+
+  if (allSlots.length === 0) {
+    return { armorDecorations: {}, weaponDecorations: {}, socketedCount: 0 };
+  }
+
+  // Pack smallest slots first (1 -> 2 -> 3) so Lv1 jewels never hog Lv3 slots!
+  allSlots.sort((a, b) => a.slotSize - b.slotSize);
+
+  let socketedCount = 0;
+  let workingState: GameState = {
+    ...state,
+    equippedWeaponId: weaponId,
+    equippedArmor,
+    armorDecorations,
+    weaponDecorations,
+  };
+
+  for (const sRef of allSlots) {
+    const curStats = computeHunterStats(workingState);
+    const baseScore = scoreDesiredSkills(workingState, desired, targetMonster, false);
+
+    let bestDecoId: string | null = null;
+    let bestScore = baseScore;
+
+    for (const deco of DECORATION_LIST) {
+      if (deco.slotSize > sRef.slotSize) continue;
+      if ((pool[deco.id] ?? 0) <= 0) continue;
+      const curLv = curStats.skills[deco.skillId] ?? 0;
+      const cap = SKILLS[deco.skillId]?.maxLevel ?? 5;
+      if (curLv >= cap) continue;
+
+      if (sRef.ownerKind === 'weapon') {
+        weaponDecorations[sRef.ownerId][sRef.slotIndex] = deco.id;
+      } else {
+        armorDecorations[sRef.ownerId][sRef.slotIndex] = deco.id;
+      }
+      const trialScore = scoreDesiredSkills(workingState, desired, targetMonster, false);
+      const exactFitBonus = deco.slotSize === sRef.slotSize ? 0.5 : 0;
+      if (trialScore + exactFitBonus > bestScore) {
+        bestScore = trialScore + exactFitBonus;
+        bestDecoId = deco.id;
+      }
+    }
+
+    if (sRef.ownerKind === 'weapon') {
+      weaponDecorations[sRef.ownerId][sRef.slotIndex] = bestDecoId;
+    } else {
+      armorDecorations[sRef.ownerId][sRef.slotIndex] = bestDecoId;
+    }
+    if (bestDecoId && DECORATIONS[bestDecoId]) {
+      pool[bestDecoId] -= 1;
+      socketedCount += 1;
+    }
+    workingState = {
+      ...workingState,
+      armorDecorations,
+      weaponDecorations,
+    };
+  }
+
+  for (const [k, arr] of Object.entries(armorDecorations)) {
+    if (!arr.some(Boolean)) delete armorDecorations[k];
+  }
+  for (const [k, arr] of Object.entries(weaponDecorations)) {
+    if (!arr.some(Boolean)) delete weaponDecorations[k];
+  }
+
+  return { armorDecorations, weaponDecorations, socketedCount };
+}
+
+/**
+ * Classic Monster Hunter Skill-Target Auto-Builder (指定技能自动配装器):
+ * Given user-specified target skill levels (e.g. 攻击5 + 看破5 + 弱特5 + 属性3),
+ * automatically searches owned 5-slot armors + all fixed & melded charms + owned decorations
+ * to maximize exact target-skill coverage with zero wasted overflow!
+ */
+export function buildLoadoutForDesiredSkills(
+  state: GameState,
+  desiredSkills: Partial<Record<SkillId, number>>,
+  options: { keepWeapon?: boolean; lockCharmId?: string | null } = { keepWeapon: true }
+): DesiredSkillBuildResult {
+  const targetMonster = state.combat
+    ? MONSTERS[state.combat.monsterId]
+    : MONSTERS[state.targetMonsterId] ?? MONSTERS.chatacabra;
+
+  const cleanDesired: Partial<Record<SkillId, number>> = {};
+  for (const [sid, lv] of Object.entries(desiredSkills) as Array<[SkillId, number]>) {
+    if (SKILLS[sid] && lv > 0) {
+      cleanDesired[sid] = Math.min(SKILLS[sid].maxLevel, Math.floor(lv));
+    }
+  }
+
+  // 1. Optional weapon search if keepWeapon === false
+  let bestWeaponId = state.equippedWeaponId;
+  const keepWeapon = options.keepWeapon !== false;
+  if (!keepWeapon) {
+    const ownedWeapons = getAllOwnedWeaponDefs(state);
+    let bestWScore = -Infinity;
+    for (const w of ownedWeapons) {
+      const sc = scoreDesiredSkills(
+        { ...state, equippedWeaponId: w.id, armorDecorations: {}, weaponDecorations: {} },
+        cleanDesired,
+        targetMonster,
+        true
+      );
+      if (sc > bestWScore) {
+        bestWScore = sc;
+        bestWeaponId = w.id;
+      }
+    }
+  }
+
+  // 2. Gather owned pieces per slot (including all melded random charms!)
+  const bySlot: Record<ArmorSlot, string[]> = {
+    helm: [],
+    chest: [],
+    arms: [],
+    waist: [],
+    legs: [],
+    charm: [],
+  };
+  for (const aid of state.ownedArmorIds) {
+    const a = ARMORS[aid];
+    if (a) bySlot[a.slot].push(aid);
+  }
+  for (const mc of state.meldedCharms ?? []) {
+    bySlot.charm.push(mc.id);
+  }
+  const lockedCharm = options.lockCharmId ?? null;
+  if (lockedCharm) bySlot.charm = [lockedCharm];
+
+  const blankDecoState: GameState = {
+    ...state,
+    equippedWeaponId: bestWeaponId,
+    armorDecorations: {},
+    weaponDecorations: {},
+  };
+
+  // Helper: score an individual piece's direct contribution to desiredSkills + slot value
+  const pieceDesiredAffinity = (aid: string): number => {
+    const a = resolveArmor(state, aid);
+    if (!a) return 0;
+    let pts = 0;
+    for (const [sid, lv] of Object.entries(a.skills) as Array<[SkillId, number]>) {
+      if ((cleanDesired[sid] ?? 0) > 0) pts += lv * 100;
+    }
+    for (const s of a.decoSlots ?? []) pts += s * 22;
+    return pts + a.defense * 0.1;
+  };
+
+  // Seed candidates: current armor, skill-greedy start, top-3 charms start, and top owned set baselines
+  const seeds: Array<Record<ArmorSlot, string | null>> = [];
+  seeds.push({ ...state.equippedArmor, ...(lockedCharm ? { charm: lockedCharm } : {}) });
+
+  const skillGreedy: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
+  for (const slot of SLOTS) {
+    if (slot === 'charm' && lockedCharm) {
+      skillGreedy.charm = lockedCharm;
+      continue;
+    }
+    const sorted = [...bySlot[slot]].sort((a, b) => pieceDesiredAffinity(b) - pieceDesiredAffinity(a));
+    if (sorted.length > 0) skillGreedy[slot] = sorted[0];
+  }
+  seeds.push(skillGreedy);
+
+  // Also seed with each of the top 3 matching charms (since a strong melded charm unlocks totally different armor mixes!)
+  if (!lockedCharm && bySlot.charm.length > 1) {
+    const topCharms = [...bySlot.charm]
+      .sort((a, b) => pieceDesiredAffinity(b) - pieceDesiredAffinity(a))
+      .slice(0, 3);
+    for (const cid of topCharms) {
+      seeds.push({ ...skillGreedy, charm: cid });
+    }
+  }
+
+  // Coordinate ascent (4 passes) across all seeds
+  const finalistsMap = new Map<string, { armor: Record<ArmorSlot, string | null>; score: number }>();
+  for (const seed of seeds) {
+    const cur = { ...seed };
+    if (lockedCharm) cur.charm = lockedCharm;
+    for (let pass = 0; pass < 4; pass++) {
+      let changed = false;
+      // Optimize charm first on pass 0 so armor adapts cleanly around the best charm!
+      const slotOrder: ArmorSlot[] =
+        pass === 0 ? ['charm', 'helm', 'chest', 'arms', 'waist', 'legs'] : SLOTS;
+      for (const slot of slotOrder) {
+        if (slot === 'charm' && lockedCharm) continue;
+        const list = bySlot[slot];
+        if (list.length === 0) continue;
+        let bestId = cur[slot];
+        let bestSc = scoreDesiredSkills(
+          { ...blankDecoState, equippedArmor: cur },
+          cleanDesired,
+          targetMonster,
+          true
+        );
+        for (const aid of list) {
+          const trial = { ...cur, [slot]: aid };
+          const sc = scoreDesiredSkills(
+            { ...blankDecoState, equippedArmor: trial },
+            cleanDesired,
+            targetMonster,
+            true
+          );
+          if (sc > bestSc) {
+            bestSc = sc;
+            bestId = aid;
+          }
+        }
+        if (bestId !== cur[slot]) {
+          cur[slot] = bestId;
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    const sig = SLOTS.map((s) => cur[s] ?? '').join('|');
+    const sc = scoreDesiredSkills(
+      { ...blankDecoState, equippedArmor: cur },
+      cleanDesired,
+      targetMonster,
+      true
+    );
+    const prev = finalistsMap.get(sig);
+    if (!prev || sc > prev.score) finalistsMap.set(sig, { armor: cur, score: sc });
+  }
+
+  // Evaluate top 4 finalists with FULL decoration auto-socketing!
+  const finalists = [...finalistsMap.values()].sort((a, b) => b.score - a.score).slice(0, 4);
+  let winnerArmor: Record<ArmorSlot, string | null> = finalists[0]?.armor ?? { ...state.equippedArmor };
+  let winnerDecos = optimizeDecorationsForDesiredSkills(
+    state,
+    bestWeaponId,
+    winnerArmor,
+    cleanDesired,
+    targetMonster
+  );
+  let winnerScore = -Infinity;
+
+  for (const cand of finalists) {
+    const decos = optimizeDecorationsForDesiredSkills(
+      state,
+      bestWeaponId,
+      cand.armor,
+      cleanDesired,
+      targetMonster
+    );
+    const sc = scoreDesiredSkills(
+      {
+        ...state,
+        equippedWeaponId: bestWeaponId,
+        equippedArmor: cand.armor,
+        armorDecorations: decos.armorDecorations,
+        weaponDecorations: decos.weaponDecorations,
+      },
+      cleanDesired,
+      targetMonster,
+      false
+    );
+    if (sc > winnerScore) {
+      winnerScore = sc;
+      winnerArmor = cand.armor;
+      winnerDecos = decos;
+    }
+  }
+
+  const finalStats = computeHunterStats({
+    ...state,
+    equippedWeaponId: bestWeaponId,
+    equippedArmor: winnerArmor,
+    armorDecorations: winnerDecos.armorDecorations,
+    weaponDecorations: winnerDecos.weaponDecorations,
+  });
+
+  const achieved: Partial<Record<SkillId, number>> = {};
+  const missing: Array<{ skillId: SkillId; current: number; target: number }> = [];
+  for (const [sid, want] of Object.entries(cleanDesired) as Array<[SkillId, number]>) {
+    const cur = finalStats.skills[sid] ?? 0;
+    achieved[sid] = cur;
+    if (cur < want) missing.push({ skillId: sid, current: cur, target: want });
+  }
+  const allMet = missing.length === 0;
+  const overflowAfter = totalOverflowLevels(finalStats.skillOverflows);
+  const tagParts = (Object.entries(cleanDesired) as Array<[SkillId, number]>).map(
+    ([sid, want]) => `${SKILLS[sid].name}${achieved[sid] ?? 0}/${want}`
+  );
+  const summary = `🎯 指定技能配装完成（${tagParts.join(' · ')}）· 自动嵌珠${winnerDecos.socketedCount}颗 · ${
+    allMet ? '全部达标!' : `尚缺${missing.length}项`
+  }${overflowAfter === 0 ? ' · 0溢出' : ''}`;
+
+  return {
+    weaponId: bestWeaponId,
+    equippedArmor: winnerArmor,
+    armorDecorations: winnerDecos.armorDecorations,
+    weaponDecorations: winnerDecos.weaponDecorations,
+    socketedCount: winnerDecos.socketedCount,
+    achieved,
+    missing,
+    allMet,
+    overflowAfter,
+    summary,
+  };
 }

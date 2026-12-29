@@ -603,11 +603,13 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
 
   const rawSkills: Partial<Record<SkillId, number>> = {};
+  const uncappedSkills: Partial<Record<SkillId, number>> = {};
   const addSkills = (source?: Partial<Record<SkillId, number>>) => {
     if (!source) return;
     for (const [k, v] of Object.entries(source) as Array<[SkillId, number]>) {
       const cap = SKILLS[k]?.maxLevel ?? 5;
-      rawSkills[k] = Math.min(cap, (rawSkills[k] ?? 0) + v);
+      uncappedSkills[k] = (uncappedSkills[k] ?? 0) + v;
+      rawSkills[k] = Math.min(cap, uncappedSkills[k]!);
     }
   };
 
@@ -845,6 +847,12 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   const statusDps = expectedStatusDps(status, statusValue);
   const estimatedDps = Math.round((avgRaw * cycle * 1000 / attackIntervalMs + avgElem * .95 + venomDps + statusDps) * 10) / 10;
 
+  const skillOverflows: Partial<Record<SkillId, number>> = {};
+  for (const [k, total] of Object.entries(uncappedSkills) as Array<[SkillId, number]>) {
+    const cap = SKILLS[k]?.maxLevel ?? 5;
+    if (total > cap) skillOverflows[k] = total - cap;
+  }
+
   return {
     maxHp,
     trueRaw,
@@ -873,6 +881,7 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     divineBlessingReduction,
     adaptabilityLevel: adaptLv,
     skills: rawSkills,
+    skillOverflows,
     activeSetBonuses,
     archetype,
     estimatedDps,

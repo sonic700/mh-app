@@ -18,6 +18,7 @@ interface CharmMeldingPanelProps {
   state: GameState;
   onMeldCharms: (tier: CharmMeldingTier, count: 1 | 5) => void;
   onEquipCharm: (charmId: string) => void;
+  onAutoBuildAroundCharm: (charmId: string) => void;
   onToggleLock: (charmId: string) => void;
   onDismantleCharm: (charmId: string) => void;
   onDismantleUnlocked: () => void;
@@ -32,6 +33,7 @@ export function CharmMeldingPanel({
   state,
   onMeldCharms,
   onEquipCharm,
+  onAutoBuildAroundCharm,
   onToggleLock,
   onDismantleCharm,
   onDismantleUnlocked,
@@ -275,25 +277,35 @@ export function CharmMeldingPanel({
 
                   {/* Actions */}
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <button
-                      type="button"
-                      disabled={equipped}
-                      onClick={() => onEquipCharm(charm.id)}
-                      className={`px-2.5 py-1 rounded-xl text-[10px] font-extrabold flex items-center gap-1 active:scale-95 ${
-                        equipped
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
-                          : 'bg-[#d6a34a] text-[#141008]'
-                      }`}
-                    >
-                      {equipped ? (
-                        <>
-                          <Check className="w-3 h-3" />
-                          佩戴中
-                        </>
-                      ) : (
-                        '佩戴'
-                      )}
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onAutoBuildAroundCharm(charm.id)}
+                        title="以此护石为核心自动重配防具与宝珠（防溢出）"
+                        className="px-2 py-1 rounded-xl bg-purple-500/22 border border-purple-400/50 text-[9.5px] font-extrabold text-purple-200 active:scale-95"
+                      >
+                        ✨配装
+                      </button>
+                      <button
+                        type="button"
+                        disabled={equipped}
+                        onClick={() => onEquipCharm(charm.id)}
+                        className={`px-2 py-1 rounded-xl text-[10px] font-extrabold flex items-center gap-0.5 active:scale-95 ${
+                          equipped
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
+                            : 'bg-[#d6a34a] text-[#141008]'
+                        }`}
+                      >
+                        {equipped ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            佩戴中
+                          </>
+                        ) : (
+                          '佩戴'
+                        )}
+                      </button>
+                    </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"

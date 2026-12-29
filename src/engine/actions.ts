@@ -49,13 +49,16 @@ import type {
   HuntDifficulty,
   NpcId,
   SavedEquipmentLoadout,
+  SkillId,
   SosHunterProfile,
   WeaponType,
   ZoneId,
 } from '../types/game';
 import {
+  buildLoadoutForDesiredSkills,
   buildRecommendedLoadout,
   META_BUILD_TEMPLATES,
+  optimizeDecorationsForGear,
   type SmartLoadoutMode,
 } from './loadouts';
 import {
@@ -367,9 +370,69 @@ export function deleteEquipmentLoadout(state: GameState, loadoutId: string): Gam
   };
 }
 
-export function applyRecommendedLoadout(state: GameState, mode: SmartLoadoutMode): GameState {
-  const rec = buildRecommendedLoadout(state, mode);
-  return applyGearSnapshot(state, rec.weaponId, rec.equippedArmor, `✨ 智能配装已生效 → ${rec.summary}`);
+export function applyRecommendedLoadout(
+  state: GameState,
+  mode: SmartLoadoutMode,
+  options?: { lockCharmId?: string | null; keepWeapon?: boolean }
+): GameState {
+  const rec = buildRecommendedLoadout(state, mode, options);
+  const snapped = applyGearSnapshot(
+    state,
+    rec.weaponId,
+    rec.equippedArmor,
+    `✨ 智能配装已生效 → ${rec.summary}`
+  );
+  const nextState: GameState = {
+    ...snapped,
+    armorDecorations: rec.armorDecorations,
+    weaponDecorations: rec.weaponDecorations,
+  };
+  nextState.hunterHp = Math.min(nextState.hunterHp, computeHunterStats(nextState).maxHp);
+  return nextState;
+}
+
+export function applyAutoSocketDecorations(
+  state: GameState,
+  mode: SmartLoadoutMode = 'target_dps'
+): GameState {
+  const target = state.combat
+    ? MONSTERS[state.combat.monsterId]
+    : MONSTERS[state.targetMonsterId] ?? MONSTERS.chatacabra;
+  const decos = optimizeDecorationsForGear(
+    state,
+    state.equippedWeaponId,
+    state.equippedArmor,
+    mode,
+    target
+  );
+  const nextState: GameState = {
+    ...state,
+    armorDecorations: decos.armorDecorations,
+    weaponDecorations: decos.weaponDecorations,
+    logs: appendLog(
+      state,
+      'crit',
+      `💎 一键防溢出自动填孔完成！已将 ${decos.socketedCount} 颗宝珠按最优非溢出方案镶嵌至当前配装！`
+    ),
+  };
+  nextState.hunterHp = Math.min(nextState.hunterHp, computeHunterStats(nextState).maxHp);
+  return nextState;
+}
+
+export function applyDesiredSkillsLoadout(
+  state: GameState,
+  desiredSkills: Partial<Record<SkillId, number>>,
+  options?: { keepWeapon?: boolean; lockCharmId?: string | null }
+): GameState {
+  const res = buildLoadoutForDesiredSkills(state, desiredSkills, options);
+  const snapped = applyGearSnapshot(state, res.weaponId, res.equippedArmor, res.summary);
+  const nextState: GameState = {
+    ...snapped,
+    armorDecorations: res.armorDecorations,
+    weaponDecorations: res.weaponDecorations,
+  };
+  nextState.hunterHp = Math.min(nextState.hunterHp, computeHunterStats(nextState).maxHp);
+  return nextState;
 }
 
 export function applyMetaBuildTemplate(state: GameState, templateId: string): GameState {

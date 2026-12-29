@@ -5,6 +5,8 @@ import { WEAPONS } from '../data/equipment';
 import {
   abandonInvestigation,
   acceptInvestigation,
+  applyAutoSocketDecorations,
+  applyDesiredSkillsLoadout,
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
@@ -1135,4 +1137,75 @@ it('神秘护石炼金系统：5连刷随机双技能组+孔位、佩戴生效�
   const batch = dismantleUnlockedCharms(d);
   expect(batch.meldedCharms).toHaveLength(2); // equipped + locked kept!
   expect(batch.guildPoints).toBeGreaterThan(ptsBefore);
+});
+
+it('指定技能自动配装器 + 技能溢出检测与防溢出自动填孔：自选攻击/看破/弱特/属性拉满自动解出混装+神护石+宝珠', () => {
+  const godCharm = {
+    id: 'mcharm_test_god',
+    name: '神威护石·弱特',
+    rarity: 8 as const,
+    skills: { weakness_exploit: 3, element_boost: 3 },
+    decoSlots: [3, 2] as Array<1 | 2 | 3>,
+    locked: true,
+    createdAt: 1000,
+  };
+  const s: GameState = {
+    ...createInitialGameState(1000),
+    hr: 12,
+    ownedWeaponIds: ['hope_longsword', 'rey_dau_hr_longsword'],
+    equippedWeaponId: 'rey_dau_hr_longsword',
+    ownedArmorIds: [
+      'hope_helm', 'hope_chest', 'hope_arms', 'hope_waist', 'hope_legs',
+      'gore_hr_helm', 'gore_hr_chest', 'gore_hr_arms', 'gore_hr_waist', 'gore_hr_legs',
+      'arkveld_hr_helm', 'arkveld_hr_chest', 'arkveld_hr_arms', 'arkveld_hr_waist', 'arkveld_hr_legs',
+      'rathalos_hr_helm', 'rathalos_hr_chest', 'rathalos_hr_arms', 'rathalos_hr_waist', 'rathalos_hr_legs',
+      'rey_dau_hr_helm', 'rey_dau_hr_chest', 'rey_dau_hr_arms', 'rey_dau_hr_waist', 'rey_dau_hr_legs',
+      'charm_attack',
+    ],
+    meldedCharms: [godCharm],
+    ownedDecorations: {
+      deco_attack: 5,
+      deco_crit_eye: 5,
+      deco_wex: 4,
+      deco_crit_boost: 3,
+      deco_element: 3,
+    },
+    equippedArmor: {
+      helm: 'arkveld_hr_helm',
+      chest: 'arkveld_hr_chest',
+      arms: 'arkveld_hr_arms',
+      waist: 'arkveld_hr_waist',
+      legs: 'arkveld_hr_legs',
+      charm: 'mcharm_test_god',
+    },
+    // Intentionally socket overflowing WEX jewels onto already-high WEX gear!
+    armorDecorations: {
+      mcharm_test_god: ['deco_wex', null],
+      arkveld_hr_helm: ['deco_wex', 'deco_wex'],
+    },
+  };
+
+  // 1. Overflow detection catches WEX exceeding Lv.5!
+  const ovStats = computeHunterStats(s);
+  expect((ovStats.skillOverflows?.weakness_exploit ?? 0)).toBeGreaterThan(0);
+
+  // 2. Auto-socket removes overflowing WEX jewels and fills non-overflowing combat jewels!
+  const reSocketed = applyAutoSocketDecorations(s, 'target_dps');
+  const reStats = computeHunterStats(reSocketed);
+  expect(reStats.skillOverflows?.weakness_exploit ?? 0).toBeLessThan(
+    ovStats.skillOverflows?.weakness_exploit ?? 0
+  );
+
+  // 3. Desired-Skill Auto-Builder: request 弱特5 + 属性3 + 攻击5 + 看破3 -> auto-picks God Charm + mixed armor + jewels!
+  const planned = applyDesiredSkillsLoadout(
+    s,
+    { weakness_exploit: 5, element_boost: 3, attack_boost: 5, critical_eye: 3 },
+    { keepWeapon: true }
+  );
+  const pStats = computeHunterStats(planned);
+  expect(planned.equippedArmor.charm).toBe('mcharm_test_god');
+  expect(pStats.skills.weakness_exploit).toBe(5);
+  expect(pStats.skills.element_boost).toBe(3);
+  expect(pStats.skills.attack_boost ?? 0).toBeGreaterThanOrEqual(4);
+  expect(Object.values(pStats.skillOverflows ?? {}).reduce((a, b) => a + (b ?? 0), 0)).toBe(0);
 });

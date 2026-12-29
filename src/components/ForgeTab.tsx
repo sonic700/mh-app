@@ -50,7 +50,12 @@ interface ForgeTabProps {
   onSaveLoadout: (name: string, overwriteId?: string) => void;
   onApplyLoadout: (loadoutId: string) => void;
   onDeleteLoadout: (loadoutId: string) => void;
-  onApplyRecommended: (mode: SmartLoadoutMode) => void;
+  onApplyRecommended: (
+    mode: SmartLoadoutMode,
+    options?: { lockCharmId?: string | null; keepWeapon?: boolean }
+  ) => void;
+  onAutoSocketDecorations: () => void;
+  onOpenSkillPlanner: () => void;
   onApplyMetaTemplate: (templateId: string) => void;
   onCraftArtian: (
     type: WeaponType,
@@ -95,6 +100,8 @@ export function ForgeTab({
   onApplyLoadout,
   onDeleteLoadout,
   onApplyRecommended,
+  onAutoSocketDecorations,
+  onOpenSkillPlanner,
   onApplyMetaTemplate,
   onCraftArtian,
   onReinforceArtian,
@@ -453,11 +460,12 @@ export function ForgeTab({
           </div>
         )}
 
-        {/* Active Skills Pips */}
+        {/* Active Skills Pips (with overflow indicator!) */}
         <div className="mt-2 flex flex-wrap gap-1">
           {activeSkills.map(([sid, lv]) => {
             const def = SKILLS[sid];
             const isSel = selectedSkill === sid;
+            const ov = stats.skillOverflows?.[sid] ?? 0;
             return (
               <button
                 key={sid}
@@ -466,7 +474,9 @@ export function ForgeTab({
                 className={`px-1.5 py-0.5 rounded-lg border text-[10px] flex items-center gap-1 transition ${
                   isSel
                     ? 'bg-[#d6a34a]/25 border-[#f2c97d]/60 text-[#fff0c4]'
-                    : 'bg-black/35 border-[#d6a34a]/20 text-[#e4dbc9]'
+                    : ov > 0
+                      ? 'bg-orange-500/15 border-orange-400/50 text-orange-100'
+                      : 'bg-black/35 border-[#d6a34a]/20 text-[#e4dbc9]'
                 }`}
               >
                 <span className="font-semibold">{def.name}</span>
@@ -480,10 +490,51 @@ export function ForgeTab({
                     />
                   ))}
                 </span>
+                {ov > 0 && (
+                  <span className="text-[8.5px] font-black text-orange-300">+{ov}溢</span>
+                )}
               </button>
             );
           })}
         </div>
+
+        {/* Live Skill Overflow Warning + 1-Tap Anti-Overflow Rebalance */}
+        {(() => {
+          const ovEntries = (Object.entries(stats.skillOverflows ?? {}) as Array<[SkillId, number]>).filter(
+            ([, n]) => n > 0
+          );
+          if (ovEntries.length === 0) return null;
+          return (
+            <div className="mt-2 p-2 rounded-xl bg-orange-950/45 border border-orange-400/45 flex flex-col gap-1.5 text-[10px]">
+              <div className="text-orange-200 font-bold leading-snug">
+                ⚠ 技能溢出（
+                {ovEntries.map(([sid, n]) => `${SKILLS[sid].name}+${n}`).join('、')}
+                ）：可一键围绕当前护石防溢出混装或重填宝珠！
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyRecommended('target_dps', {
+                      lockCharmId: state.equippedArmor.charm,
+                      keepWeapon: true,
+                    })
+                  }
+                  className="py-1 px-2 rounded-lg bg-amber-400/22 border border-amber-400/55 text-amber-200 font-extrabold active:scale-95"
+                >
+                  ✨ 围绕护石防溢出重配
+                </button>
+                <button
+                  type="button"
+                  onClick={onAutoSocketDecorations}
+                  className="py-1 px-2 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-extrabold active:scale-95"
+                >
+                  💎 仅重嵌防溢出珠子
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {selectedSkill && (
           <div className="mt-2 p-2 rounded-xl bg-black/45 border border-[#d6a34a]/30 text-[10px] text-[#dfd5c1]">
@@ -518,14 +569,34 @@ export function ForgeTab({
           </button>
         </div>
 
-        {/* 1-Tap Smart Recommended Builds (always visible!) */}
-        <div className="mt-2 grid grid-cols-3 gap-1.5">
+        {/* Prominent Desired-Skill Auto-Builder CTA */}
+        <button
+          type="button"
+          onClick={onOpenSkillPlanner}
+          className="mt-2 w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#d6a34a]/28 via-purple-500/25 to-[#d6a34a]/28 border border-[#f2c97d]/60 text-[11px] font-black text-[#fff1cb] flex items-center justify-between gap-2 active:scale-[0.98] transition"
+        >
+          <span className="flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            🎯 指定技能自动配装器（自选攻击/看破/弱特/属性拉满）
+          </span>
+          <span className="text-[10px] text-amber-200 shrink-0">打开 ›</span>
+        </button>
+
+        {/* 1-Tap Smart Recommended Builds (auto-packs non-overflowing jewels!) */}
+        <div className="mt-1.5 grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => onApplyRecommended('target_dps')}
             className="py-1.5 px-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[10px] font-bold text-amber-200 active:scale-95 transition"
           >
-            ⚔ 针对目标最优
+            ⚔ 针对目标最优(自动嵌珠)
+          </button>
+          <button
+            type="button"
+            onClick={onAutoSocketDecorations}
+            className="py-1.5 px-1.5 rounded-xl bg-purple-500/16 border border-purple-400/45 text-[10px] font-bold text-purple-200 active:scale-95 transition"
+          >
+            💎 一键防溢出自动填孔
           </button>
           <button
             type="button"
@@ -1434,6 +1505,9 @@ export function ForgeTab({
               state={state}
               onMeldCharms={onMeldCharms}
               onEquipCharm={onCraftOrEquipArmor}
+              onAutoBuildAroundCharm={(cid) =>
+                onApplyRecommended('target_dps', { lockCharmId: cid, keepWeapon: true })
+              }
               onToggleLock={onToggleCharmLock}
               onDismantleCharm={onDismantleCharm}
               onDismantleUnlocked={onDismantleUnlockedCharms}

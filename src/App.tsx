@@ -6,6 +6,7 @@ import { HuntTab } from './components/HuntTab';
 import { MaterialSourceModal } from './components/MaterialSourceModal';
 import { NpcsTab } from './components/NpcsTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
+import { SkillBuildPlannerModal } from './components/SkillBuildPlannerModal';
 import { SurvivorsMiniGame } from './components/SurvivorsMiniGame';
 import { TopHud } from './components/TopHud';
 import { WeaponTalentTreeModal } from './components/WeaponTalentTreeModal';
@@ -14,6 +15,8 @@ import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
   abandonInvestigation,
   acceptInvestigation,
+  applyAutoSocketDecorations,
+  applyDesiredSkillsLoadout,
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
@@ -84,6 +87,7 @@ export function App() {
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [nightParadeOpen, setNightParadeOpen] = useState(false);
   const [talentModalWeapon, setTalentModalWeapon] = useState<WeaponType | null>(null);
+  const [skillPlannerOpen, setSkillPlannerOpen] = useState(false);
   const [inspectMaterial, setInspectMaterial] = useState<{
     materialId: string;
     neededQty?: number;
@@ -380,7 +384,13 @@ export function App() {
               }
               onApplyLoadout={(id) => setState((prev) => applyEquipmentLoadout(prev, id))}
               onDeleteLoadout={(id) => setState((prev) => deleteEquipmentLoadout(prev, id))}
-              onApplyRecommended={(mode) => setState((prev) => applyRecommendedLoadout(prev, mode))}
+              onApplyRecommended={(mode, opts) =>
+                setState((prev) => applyRecommendedLoadout(prev, mode, opts))
+              }
+              onAutoSocketDecorations={() =>
+                setState((prev) => applyAutoSocketDecorations(prev, 'target_dps'))
+              }
+              onOpenSkillPlanner={() => setSkillPlannerOpen(true)}
               onApplyMetaTemplate={(tplId) => setState((prev) => applyMetaBuildTemplate(prev, tplId))}
               onCraftArtian={(type, element, partBonus, customName) =>
                 setState((prev) => craftArtianWeapon(prev, type, element, partBonus, customName))
@@ -520,6 +530,17 @@ export function App() {
             onUnlockTalent={(wt, nodeId) => setState((prev) => unlockWeaponTalent(prev, wt, nodeId))}
             onResetTalents={(wt) => setState((prev) => resetWeaponTalents(prev, wt))}
             onClose={() => setTalentModalWeapon(null)}
+          />
+        )}
+
+        {/* Desired-Skill Auto-Builder Modal (指定技能自动配装器) */}
+        {skillPlannerOpen && (
+          <SkillBuildPlannerModal
+            state={state}
+            onApplyDesiredBuild={(desiredSkills, opts) =>
+              setState((prev) => applyDesiredSkillsLoadout(prev, desiredSkills, opts))
+            }
+            onClose={() => setSkillPlannerOpen(false)}
           />
         )}
 
