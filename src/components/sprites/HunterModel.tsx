@@ -46,8 +46,8 @@ export const HunterModel = memo(function HunterModel({
     </div>
     {previewSet && <div className="hunter-caption">
       {mode === 'weapon'
-        ? `战斗姿态 · ${WEAPON_TYPE_META[weapon.type].name}`
-        : `${previewSet === gear.portraitSet ? '荒野模型' : '参考立绘'} · ${gear.portraitName}`}
+        ? WEAPON_TYPE_META[weapon.type].name
+        : gear.portraitName}
     </div>}
   </div>;
 }, (a,b) => a.previewSet === b.previewSet && a.mode === b.mode && a.loadout.equippedArmor === b.loadout.equippedArmor &&

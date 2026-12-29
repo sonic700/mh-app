@@ -1002,7 +1002,7 @@ export function selectSupportNpc(state: GameState, npcId: NpcId): GameState {
   return {
     ...state,
     activeNpcId: npcId,
-    logs: appendLog(state, 'npc', `🤝 固定荒野态支援猎人【${npc.name}（${npc.weaponLabel}）】已随行出击！`),
+    logs: appendLog(state, 'npc', `🤝 支援猎人【${npc.name}（${npc.weaponLabel}）】已随行出击！`),
   };
 }
 

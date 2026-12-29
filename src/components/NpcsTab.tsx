@@ -16,10 +16,10 @@ export function NpcsTab({ state, onSelectNpc }: NpcsTabProps) {
       <section className="guild-card rounded-2xl p-3">
         <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#f5d896]">
           <HeartHandshake className="w-4 h-4" />
-          封禁之地调查队 · 固定态支援猎人
+          封禁之地调查队 · 支援猎人
         </div>
         <p className="mt-1 text-[11px] leading-relaxed text-[#a8a194]">
-          还原《怪物猎人：荒野》支援猎人：每位 NPC 保持官方固定外观与制式武器（不随玩家换装改变），可针对不同流派与历战难度灵活带队（如高难历战带阿莱萨抗伤、大锤带奥莉维亚双晕控场）。
+          每位支援猎人拥有专属制式武器与战斗风格，可针对不同怪物与历战难度灵活带队（如高难历战带阿莱萨抗伤、大锤带奥莉维亚双晕控场）。
         </p>
       </section>
 
@@ -67,7 +67,7 @@ export function NpcsTab({ state, onSelectNpc }: NpcsTabProps) {
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-sm font-extrabold text-[#f8eed9]">{npc.name}</span>
                       <span className="px-1.5 py-0.5 rounded bg-sky-500/18 border border-sky-400/35 text-[9px] font-bold text-sky-200">
-                        荒野固定态
+                        支援猎人
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-semibold text-[#f2d699] tabular-nums">
                         默契 Lv.{lv}

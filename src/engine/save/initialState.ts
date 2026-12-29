@@ -85,7 +85,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
         id: 'boot_1',
         timestamp: now,
         kind: 'system',
-        text: '🦅 封禁之地终端联机！当前为【下位】天堑沙原挂机采集，同行固定态支援猎人【奥莉维亚】护航中。',
+        text: '🦅 封禁之地终端联机！当前为【下位】天堑沙原挂机采集，支援猎人【奥莉维亚】护航中。',
       },
     ],
     pendingOfflineReport: null,

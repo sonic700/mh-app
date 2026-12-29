@@ -23,7 +23,7 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
     name: '看破',
     maxLevel: 5,
     category: 'offense',
-    shortDesc: '常驻提升武器会心率（解包值每级+4%）',
+    shortDesc: '常驻提升武器会心率（每级 +4%）',
     levelDescriptions: ['会心率 +4%', '会心率 +8%', '会心率 +12%', '会心率 +16%', '会心率 +20%'],
   },
   weakness_exploit: {
@@ -31,7 +31,7 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
     name: '弱点特效',
     maxLevel: 5,
     category: 'meta',
-    shortDesc: '荒野5级解包：命中弱点大幅提升会心，命中伤口追加额外会心',
+    shortDesc: '命中弱点大幅提升会心，命中伤口追加额外会心',
     levelDescriptions: [
       '弱点会心 +5%（伤口额外 +3%）',
       '弱点会心 +10%（伤口额外 +5%）',
@@ -45,7 +45,7 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
     name: '超会心',
     maxLevel: 5,
     category: 'meta',
-    shortDesc: '荒野5级解包：将会心倍率从 1.25x 提升至最高 1.40x',
+    shortDesc: '将会心倍率从 1.25x 提升至最高 1.40x',
     levelDescriptions: [
       '会心倍率 1.28x',
       '会心倍率 1.31x',
@@ -129,7 +129,7 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
     name: '锁刃刺击',
     maxLevel: 5,
     category: 'meta',
-    shortDesc: '解包机制：34%概率加速伤口并积蓄刺击值，满槽引爆无视肉质固伤',
+    shortDesc: '34% 概率加速伤口并积蓄刺击值，满槽引爆无视肉质固伤',
     levelDescriptions: [
       '伤口积蓄×1.05，刺击引爆 140 固伤',
       '伤口积蓄×1.10，刺击引爆 175 固伤',

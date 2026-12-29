@@ -61,7 +61,7 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
       <HunterModel loadout={currentLoadout(next)} previewSet={previewSetKey} mode={armor ? 'armor' : 'weapon'} />
     </div>
     {modelMeta && <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-black/40 border border-[#d6a34a]/25 text-[11px] leading-snug">
-      <span className="font-bold text-[#f4d189]">荒野外观复刻 · {modelMeta.motif}：</span>
+      <span className="font-bold text-[#f4d189]">{modelMeta.motif}：</span>
       <span className="text-stone-300">{modelMeta.modelNotes}</span>
     </div>}
     {weapon?.status && weapon.status !== 'none' && weapon.statusValue && (
@@ -81,7 +81,7 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
       </div>
     )}
     {weaponShowcase && <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-black/40 border border-[#d6a34a]/25 text-[11px] leading-snug">
-      <span className="font-bold" style={{ color: weaponShowcase.accent }}>招牌战斗演出：</span>
+      <span className="font-bold" style={{ color: weaponShowcase.accent }}>武器奥义：</span>
       <span className="text-stone-200">{weaponShowcase.signatureTagline}</span>
     </div>}
     {armor && Object.keys(armor.elementRes).length > 0 && <div className="mt-2 grid grid-cols-5 gap-1 text-center text-[10px] tabular-nums">

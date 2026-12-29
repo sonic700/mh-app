@@ -392,7 +392,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
               className="w-[62px] h-[62px]"
             />
             <span className="mt-0.5 px-1.5 py-[1px] rounded bg-black/75 border border-sky-400/35 text-[8px] font-bold text-sky-200">
-              {npc.name}·固定态
+              {npc.name}
             </span>
           </div>
 

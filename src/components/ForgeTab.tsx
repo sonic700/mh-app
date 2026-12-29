@@ -261,7 +261,7 @@ export function ForgeTab({
                 </span>
               </div>
               <div className="text-[9px] text-[#a8a194] truncate mt-0.5">
-                招牌演出：<span style={{ color: WEAPON_SHOWCASE[equippedWeapon.type].accent }}>{WEAPON_SHOWCASE[equippedWeapon.type].signatureTagline}</span>
+                武器奥义：<span style={{ color: WEAPON_SHOWCASE[equippedWeapon.type].accent }}>{WEAPON_SHOWCASE[equippedWeapon.type].signatureTagline}</span>
               </div>
               <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[8.5px] tabular-nums">
                 <span className="px-1.5 py-[0.5px] rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold">

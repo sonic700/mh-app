@@ -1046,7 +1046,7 @@ export function HuntTab({
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-bold text-[#f2eadb]">{npc.name}</span>
                 <span className="text-[9px] px-1 rounded bg-sky-500/18 text-sky-200">
-                  {npc.weaponLabel}·固定态
+                  {npc.weaponLabel}
                 </span>
                 <span className="text-[9px] text-[#c9c1b2]">Lv.{npcLv}</span>
               </div>

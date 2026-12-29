@@ -164,7 +164,7 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
         materials: lowMaterials,
         zenny: Math.round(s.price * (slot === 'chest' ? 2.6 : 2.0)),
       },
-      description: `下位防具 · ${s.label}荒野模型复刻 · ${parts[i]}`,
+      description: `下位防具 · ${s.label} · ${parts[i]}`,
     };
 
     // 2. High-Rank α armor piece (`*_hr_*`, unlocked upon beating Low-Rank final boss Zoh Shia!)
@@ -209,7 +209,7 @@ export const ARMOR_PIECES: ArmorDefinition[] = SERIES.flatMap((s) =>
         materials: hrMaterials,
         zenny: Math.round(Math.max(2400, s.price * 3.8) * (slot === 'chest' ? 1.2 : 0.95)),
       },
-      description: `上位α防具 · ${s.label}上位素材复刻 · ${parts[i]}`,
+      description: `上位α防具 · ${s.label} · ${parts[i]}`,
     };
     return [lowPiece, hrPiece];
   })
