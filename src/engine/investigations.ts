@@ -155,7 +155,11 @@ export function generateInvestigations(
     [rare2]: 2,
     [sphereId]: 5,
   };
-  if (activeDiff !== 'low') bonus2.hunter_symbol_s = 2;
+  if (activeDiff !== 'low') {
+    bonus2.hunter_symbol_s = 2;
+    bonus2.artian_part_r8 = activeDiff === 'tempered' ? 2 : 1;
+    bonus2.orichalcite = activeDiff === 'tempered' ? 4 : 2;
+  }
   if (activeDiff === 'tempered') bonus2.tempered_badge = 2;
   contracts.push({
     id: makeInvId(),
@@ -184,7 +188,11 @@ export function generateInvestigations(
     [rare3]: 2,
     [sphereId]: 6,
   };
-  if (activeDiff !== 'low') bonus3.monster_hardbone = 3;
+  if (activeDiff !== 'low') {
+    bonus3.monster_hardbone = 3;
+    bonus3.artian_part_r8 = m3Diff === 'tempered' ? 2 : 1;
+    bonus3.orichalcite = m3Diff === 'tempered' ? 5 : 3;
+  }
   if (activeDiff === 'tempered') bonus3.tempered_badge = 3;
   contracts.push({
     id: makeInvId(),
@@ -218,7 +226,11 @@ export function generateInvestigations(
     [sphereId]: 8,
   };
   bonus4[gRare2] = (bonus4[gRare2] ?? 0) + 2;
-  if (activeDiff !== 'low') bonus4.hunter_symbol_s = 3;
+  if (activeDiff !== 'low') {
+    bonus4.hunter_symbol_s = 3;
+    bonus4.artian_part_r8 = activeDiff === 'tempered' ? 3 : 2;
+    bonus4.orichalcite = activeDiff === 'tempered' ? 6 : 4;
+  }
   if (activeDiff === 'tempered') bonus4.tempered_badge = 4;
   contracts.push({
     id: makeInvId(),

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { X, Check } from 'lucide-react';
 import type { GameState, HunterDerivedStats } from '../types/game';
-import { ARMORS, WEAPONS } from '../data/equipment';
+import { ARMORS } from '../data/equipment';
+import { resolveWeapon } from '../engine/artian';
 import { SET_BONUSES, SKILLS } from '../data/skills';
 import { ARMOR_MODEL_META, hasPortrait } from '../data/visuals';
 import { canAfford } from '../engine/actions';
@@ -35,18 +36,21 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
     return () => el.close();
   }, []);
   const armor = ARMORS[id];
-  const item = armor ?? WEAPONS[id];
+  const weapon = !armor ? resolveWeapon(state, id) : null;
+  const item = armor ?? weapon!;
   const next = armor ? { ...state, equippedArmor: { ...state.equippedArmor, [armor.slot]: id } }
     : { ...state, equippedWeaponId: id };
   const after = computeHunterStats(next);
-  const owned = (armor ? state.ownedArmorIds : state.ownedWeaponIds).includes(id);
+  const owned = armor
+    ? state.ownedArmorIds.includes(id)
+    : state.ownedWeaponIds.includes(id) || Boolean(state.artianWeapons?.some((w) => w.id === id));
   const equipped = (armor ? state.equippedArmor[armor.slot] : state.equippedWeaponId) === id;
   const locked = state.hr < item.unlockHr || (item.rank === 'high' && !isHighRankUnlocked(state) && !owned);
   const disabled = locked || (!owned && !canAfford(state, item.craftCost)) || equipped;
   const bonus = armor?.setBonusId && SET_BONUSES[armor.setBonusId];
-  const previewSetKey = armor?.setKey ?? WEAPONS[id].series;
+  const previewSetKey = armor?.setKey ?? weapon!.series;
   const modelMeta = armor && hasPortrait(previewSetKey) ? ARMOR_MODEL_META[previewSetKey] : null;
-  const weaponShowcase = !armor ? WEAPON_SHOWCASE[WEAPONS[id].type] : null;
+  const weaponShowcase = weapon ? WEAPON_SHOWCASE[weapon.type] : null;
   const metrics = [ ['参考 DPS', 'estimatedDps'], ['攻击', 'trueRaw'], ['防御', 'defense'],
     ['体力', 'maxHp'], ['弱点会心 %', 'weaknessAffinity'], ['属性值', 'elementValue'] ] as const;
   return <dialog ref={dialog} onCancel={onClose} aria-label="装备试穿" className="fitting-room">

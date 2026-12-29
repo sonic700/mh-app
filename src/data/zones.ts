@@ -152,6 +152,7 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
       { materialId: 'monster_bone_s', weight: 12, minQty: 2, maxQty: 4, lowRankOnly: true },
       { materialId: 'carbalite_ore', weight: 24, minQty: 1, maxQty: 3, highRankOnly: true },
       { materialId: 'fucium_ore', weight: 28, minQty: 1, maxQty: 2, highRankOnly: true },
+      { materialId: 'orichalcite', weight: 10, minQty: 1, maxQty: 2, highRankOnly: true },
       { materialId: 'armor_sphere_plus', weight: 12, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
@@ -206,6 +207,7 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
       { materialId: 'honey', weight: 10, minQty: 2, maxQty: 4 },
       { materialId: 'fucium_ore', weight: 26, minQty: 1, maxQty: 2, highRankOnly: true },
       { materialId: 'novacrystal', weight: 20, minQty: 1, maxQty: 2, highRankOnly: true },
+      { materialId: 'orichalcite', weight: 14, minQty: 1, maxQty: 2, highRankOnly: true },
       { materialId: 'armor_sphere_plus', weight: 12, minQty: 1, maxQty: 2 },
     ],
     monsterPool: [
@@ -258,6 +260,7 @@ export const ZONES: Record<ZoneId, ZoneDefinition> = {
       { materialId: 'dragonite_ore', weight: 18, minQty: 1, maxQty: 3 },
       { materialId: 'herb', weight: 10, minQty: 2, maxQty: 4 },
       { materialId: 'fucium_ore', weight: 22, minQty: 1, maxQty: 2, highRankOnly: true },
+      { materialId: 'orichalcite', weight: 18, minQty: 1, maxQty: 2, plentyBonus: true, highRankOnly: true },
       { materialId: 'novacrystal', weight: 24, minQty: 1, maxQty: 2, highRankOnly: true },
       { materialId: 'heavy_armor_sphere', weight: 12, minQty: 1, maxQty: 2 },
     ],

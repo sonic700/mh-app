@@ -1,6 +1,7 @@
 import { attackProfile, monsterAttackScale } from '../data/monsters';
 import { ATTACK_SCALE, ELEMENT_MATCH, PHYSICAL_MATCH, TRIP } from '../config/gameplay';
-import { ARMORS, WEAPONS } from '../data/equipment';
+import { ARMORS } from '../data/equipment';
+import { resolveWeapon } from './artian';
 import { DECORATIONS } from '../data/decorations';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { SKILLS } from '../data/skills';
@@ -176,6 +177,11 @@ export function armorEnhanceCost(
 export function usedDecorationCount(state: GameState, decoId: string): number {
   let used = 0;
   for (const slots of Object.values(state.armorDecorations ?? {})) {
+    for (const id of slots) {
+      if (id === decoId) used += 1;
+    }
+  }
+  for (const slots of Object.values(state.weaponDecorations ?? {})) {
     for (const id of slots) {
       if (id === decoId) used += 1;
     }
@@ -523,7 +529,7 @@ function detectBuildArchetype(
 }
 
 export function computeHunterStats(state: GameState): HunterDerivedStats {
-  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   const enhanceLv = state.weaponEnhanceLevels[weapon.id] ?? 0;
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
@@ -538,6 +544,16 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   };
 
   addSkills(weapon.skills);
+  const weaponSocketed = state.weaponDecorations?.[weapon.id];
+  if (weaponSocketed && weapon.decoSlots) {
+    for (let i = 0; i < Math.min(weaponSocketed.length, weapon.decoSlots.length); i++) {
+      const decoId = weaponSocketed[i];
+      const deco = decoId ? DECORATIONS[decoId] : null;
+      if (deco && deco.slotSize <= weapon.decoSlots[i]) {
+        addSkills({ [deco.skillId]: deco.skillLevel });
+      }
+    }
+  }
 
   let defense = 10 + state.hr * 3;
   const elementRes: Record<ElementType, number> = {

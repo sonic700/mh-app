@@ -261,6 +261,18 @@ export interface MonsterDefinition {
   flavor: string;
 }
 
+export type ArtianRollType = 'attack' | 'affinity' | 'element' | 'sharpness';
+
+export interface ArtianWeaponInstance {
+  id: string;
+  name: string;
+  type: WeaponType;
+  element: ElementType;
+  basePartBonus: 'attack' | 'affinity';
+  rolls: ArtianRollType[];
+  createdAt: number;
+}
+
 export interface WeaponDefinition {
   series: string;
   id: string;
@@ -268,7 +280,10 @@ export interface WeaponDefinition {
   rank: GearRank;
   type: WeaponType;
   damageType: DamageType;
-  rarity: 1 | 2 | 3 | 4 | 5 | 6;
+  rarity: 1 | 2 | 3 | 4 | 5 | 6 | 8;
+  /** Authentic MH Wilds decoration slots (R8 Artian weapons have [3, 3, 3]!) */
+  decoSlots?: Array<1 | 2 | 3>;
+  isArtian?: boolean;
   /** Authentic MH Wilds True Raw (e.g. 100..235) */
   trueRaw: number;
   affinity: number;
@@ -405,6 +420,7 @@ export interface Loadout {
   equippedWeaponId: string;
   equippedArmor: Record<ArmorSlot, string | null>;
   enhanceLevel: number;
+  artianWeapon?: ArtianWeaponInstance;
 }
 
 export interface SavedEquipmentLoadout {
@@ -639,6 +655,8 @@ export interface GameState {
   armorEnhanceLevels: Record<string, number>;
   ownedDecorations: Record<string, number>;
   armorDecorations: Record<string, Array<string | null>>;
+  artianWeapons: ArtianWeaponInstance[];
+  weaponDecorations: Record<string, Array<string | null>>;
   savedLoadouts: SavedEquipmentLoadout[];
 
   activeNpcId: NpcId;

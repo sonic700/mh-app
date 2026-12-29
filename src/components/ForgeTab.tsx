@@ -1,14 +1,14 @@
 import { EquipmentPreview } from './EquipmentPreview';
+import { ArtianForgePanel } from './ArtianForgePanel';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { SERIES } from '../data/weaponSeries';
-import { Eye, ArrowUpCircle, BookOpen, Bookmark, Check, Crown, Gem, Hammer, Lock, Save, Shield, Sparkles, Swords, Trash2 } from 'lucide-react';
+import { Eye, ArrowUpCircle, BookOpen, Bookmark, Check, Cog, Crown, Gem, Hammer, Lock, Save, Shield, Sparkles, Swords, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import {
   ARMOR_LIST,
   ARMORS,
   DAMAGE_TYPE_META,
   WEAPON_LIST,
-  WEAPONS,
   WEAPON_TYPE_META,
 } from '../data/equipment';
 import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
@@ -18,6 +18,7 @@ import { SET_BONUSES, SKILLS } from '../data/skills';
 import { SET_ACCENT_COLOR, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
+import { resolveWeapon } from '../engine/artian';
 import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
 import {
   armorDefenseBonus,
@@ -27,7 +28,7 @@ import {
   SHARPNESS_META,
   weaponEnhanceCost,
 } from '../engine/stats';
-import type { ArmorSlot, GameState, GearRank, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
+import type { ArmorSlot, ElementType, GameState, GearRank, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
 import { HunterPortrait } from './sprites/ArtSprites';
 import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
 
@@ -46,6 +47,16 @@ interface ForgeTabProps {
   onDeleteLoadout: (loadoutId: string) => void;
   onApplyRecommended: (mode: SmartLoadoutMode) => void;
   onApplyMetaTemplate: (templateId: string) => void;
+  onCraftArtian: (
+    type: WeaponType,
+    element: ElementType,
+    basePartBonus: 'attack' | 'affinity',
+    customName?: string
+  ) => void;
+  onReinforceArtian: (artianId: string) => void;
+  onResetArtianRolls: (artianId: string) => void;
+  onDismantleArtian: (artianId: string) => void;
+  onSocketWeaponDecoration: (weaponId: string, slotIndex: number, decoId: string | null) => void;
 }
 
 const SLOT_LABELS: Record<ArmorSlot, string> = {
@@ -74,10 +85,15 @@ export function ForgeTab({
   onDeleteLoadout,
   onApplyRecommended,
   onApplyMetaTemplate,
+  onCraftArtian,
+  onReinforceArtian,
+  onResetArtianRolls,
+  onDismantleArtian,
+  onSocketWeaponDecoration,
 }: ForgeTabProps) {
-  const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'decorations'>('armors');
+  const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'artian' | 'decorations'>('armors');
   const [weaponFilter, setWeaponFilter] = useState<WeaponType>(
-    () => (WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword).type
+    () => resolveWeapon(state, state.equippedWeaponId).type
   );
   const [armorFilter, setArmorFilter] = useState<ArmorSlot>('helm');
   const [decoTierFilter, setDecoTierFilter] = useState<0 | 1 | 2 | 3>(0);
@@ -85,7 +101,9 @@ export function ForgeTab({
   const [selectedSkill, setSelectedSkill] = useState<SkillId | null>(null);
   const [showBuildGuides, setShowBuildGuides] = useState(false);
   const [portraitView, setPortraitView] = useState<'auto' | 'weapon' | 'armor'>('auto');
-  const showWeaponPose = portraitView === 'weapon' || (portraitView === 'auto' && subTab === 'weapons');
+  const showWeaponPose =
+    portraitView === 'weapon' ||
+    (portraitView === 'auto' && (subTab === 'weapons' || subTab === 'artian'));
   const [showLoadoutDrawer, setShowLoadoutDrawer] = useState(false);
   const [loadoutTab, setLoadoutTab] = useState<'saved' | 'meta'>('saved');
   const [draftLoadoutName, setDraftLoadoutName] = useState('');
@@ -120,7 +138,7 @@ export function ForgeTab({
     className="flex items-center gap-1 mt-1 px-2 py-1.5 text-xs text-[#f4d38e]">
     <Eye size={14} />试穿
   </button>;
-  const equippedWeapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const equippedWeapon = resolveWeapon(state, state.equippedWeaponId);
   const enhanceLv = state.weaponEnhanceLevels[equippedWeapon.id] ?? 0;
   const target = state.combat ? MONSTERS[state.combat.monsterId] : state.mode === 'hunt' ? MONSTERS[state.targetMonsterId] : null;
   const best = target && WEAPON_LIST.filter(w => w.type === equippedWeapon.type && state.hr >= w.unlockHr &&
@@ -284,9 +302,13 @@ export function ForgeTab({
             <button
               type="button"
               onClick={() => {
-                setSubTab('weapons');
-                setWeaponFilter(equippedWeapon.type);
-                setLimit(15);
+                if (equippedWeapon.isArtian) {
+                  setSubTab('artian');
+                } else {
+                  setSubTab('weapons');
+                  setWeaponFilter(equippedWeapon.type);
+                  setLimit(15);
+                }
               }}
               className="mt-1.5 w-full p-1 rounded-xl bg-black/55 border border-[#d6a34a]/45 flex items-center gap-1.5 text-left active:scale-95 transition"
             >
@@ -298,10 +320,10 @@ export function ForgeTab({
               />
               <div className="min-w-0 flex-1">
                 <div className="text-[9px] font-extrabold text-[#f6d99a] truncate leading-tight">
-                  {equippedWeapon.name}
+                  {equippedWeapon.isArtian ? `⚙ ${equippedWeapon.name}` : equippedWeapon.name}
                 </div>
                 <div className="text-[8px] text-[#a8a194] truncate leading-tight">
-                  {WEAPON_TYPE_META[equippedWeapon.type].name} · {SHARPNESS_META[equippedWeapon.sharpness].label}
+                  {equippedWeapon.isArtian ? 'R8机械' : WEAPON_TYPE_META[equippedWeapon.type].name} · {SHARPNESS_META[equippedWeapon.sharpness].label}
                 </div>
               </div>
             </button>
@@ -518,7 +540,7 @@ export function ForgeTab({
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     {state.savedLoadouts.map((lo) => {
-                      const loWeapon = WEAPONS[lo.weaponId];
+                      const loWeapon = resolveWeapon(state, lo.weaponId);
                       const loStats = computeHunterStats({
                         ...state,
                         equippedWeaponId: lo.weaponId,
@@ -612,46 +634,58 @@ export function ForgeTab({
       </section>
 
       {/* Main Sub-tab Switcher */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#14161b] border border-white/6">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#14161b] border border-white/6">
         <button
           type="button"
           onClick={() => setSubTab('armors')}
-          className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+          className={`py-2 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'armors'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
               : 'text-[#8e877a]'
           }`}
         >
-          <Shield className="w-3.5 h-3.5" />
-          防具 & 嵌石
+          <Shield className="w-3 h-3" />
+          防具
         </button>
         <button
           type="button"
           onClick={() => setSubTab('weapons')}
-          className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+          className={`py-2 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'weapons'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
               : 'text-[#8e877a]'
           }`}
         >
-          <Swords className="w-3.5 h-3.5" />
-          武器工坊
+          <Swords className="w-3 h-3" />
+          武器
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('artian')}
+          className={`py-2 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition ${
+            subTab === 'artian'
+              ? 'bg-purple-500/25 text-amber-200 border border-purple-400/55'
+              : 'text-purple-300/80'
+          }`}
+        >
+          <Cog className="w-3 h-3" />
+          机械R8
         </button>
         <button
           type="button"
           onClick={() => setSubTab('decorations')}
-          className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+          className={`py-2 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'decorations'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
               : 'text-[#8e877a]'
           }`}
         >
-          <Gem className="w-3.5 h-3.5" />
-          装饰品炼金
+          <Gem className="w-3 h-3" />
+          炼金
         </button>
       </div>
 
-      {subTab !== 'decorations' && (
+      {subTab !== 'decorations' && subTab !== 'artian' && (
         <div className="flex flex-col gap-1.5">
           <div className="grid grid-cols-2 gap-1.5">
             {(
@@ -705,6 +739,20 @@ export function ForgeTab({
           else onCraftOrEquipWeapon(preview);
           setPreview(null);
         }} />}
+      {/* R8 ARTIAN FORGE VIEW */}
+      {subTab === 'artian' && (
+        <ArtianForgePanel
+          state={state}
+          defaultWeaponType={equippedWeapon.type}
+          onCraftArtian={onCraftArtian}
+          onReinforceArtian={onReinforceArtian}
+          onResetArtianRolls={onResetArtianRolls}
+          onDismantleArtian={onDismantleArtian}
+          onEquipWeapon={onCraftOrEquipWeapon}
+          onSocketWeaponDecoration={onSocketWeaponDecoration}
+          onPreviewWeapon={(wid) => setPreview(wid)}
+        />
+      )}
       {/* WEAPONS VIEW */}
       {subTab === 'weapons' && (
         <>
@@ -1329,8 +1377,8 @@ export function ForgeTab({
           </div>
         </>
       )}
-      {subTab !== 'decorations' && count === 0 && <div className="p-4 text-center text-xs text-stone-400">暂无符合条件的装备</div>}
-      {subTab !== 'decorations' && count > limit && <button type="button" className="py-3 text-xs text-[#f2c97d]" onClick={() => setLimit(n => n + 15)}>更多装备 · {limit}/{count}</button>}
+      {subTab !== 'decorations' && subTab !== 'artian' && count === 0 && <div className="p-4 text-center text-xs text-stone-400">暂无符合条件的装备</div>}
+      {subTab !== 'decorations' && subTab !== 'artian' && count > limit && <button type="button" className="py-3 text-xs text-[#f2c97d]" onClick={() => setLimit(n => n + 15)}>更多装备 · {limit}/{count}</button>}
     </div>
   );
 }

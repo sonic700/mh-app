@@ -18,7 +18,8 @@ import {
   Tent,
   Zap,
 } from 'lucide-react';
-import { DAMAGE_TYPE_META, WEAPONS } from '../data/equipment';
+import { DAMAGE_TYPE_META } from '../data/equipment';
+import { resolveWeapon } from '../engine/artian';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
@@ -104,7 +105,7 @@ export function HuntTab({
   const wInfo = zone.weatherInfo[weather];
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const npcLv = state.npcLevels[state.activeNpcId] ?? 1;
-  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   const [showTactics, setShowTactics] = useState(false);
   const [showHitzones, setShowHitzones] = useState(false);
   const tactics = currentTactics(state, weapon.type);

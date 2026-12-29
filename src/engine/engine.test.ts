@@ -7,22 +7,28 @@ import {
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
+  craftArtianWeapon,
   craftOrEquipArmor,
   craftOrEquipWeapon,
   deleteEquipmentLoadout,
+  dismantleArtianWeapon,
   dispatchTargetHunt,
   fireSosFlare,
   refreshInvestigations,
+  reinforceArtianWeapon,
+  resetArtianRolls,
   saveEquipmentLoadout,
   setFinishPolicy,
   setHuntDifficulty,
+  socketWeaponDecoration,
 } from './actions';
+import { resolveWeapon } from './artian';
 import { generateInvestigations, INVESTIGATION_REFRESH_COST } from './investigations';
 import {
   computeOfflineProgress,
   stepGameState,
 } from './simulation';
-import { calculateHunterHit, calculateMonsterHit, computeHunterStats, isHighRankUnlocked, isTemperedUnlocked, recommendedDefense } from './stats';
+import { availableDecorationCount, calculateHunterHit, calculateMonsterHit, computeHunterStats, isHighRankUnlocked, isTemperedUnlocked, recommendedDefense } from './stats';
 import { createInitialGameState, exportSaveCode, importSaveCode } from './storage';
 
 describe('MH Wilds Datamined Idle Engine v2', () => {
@@ -655,4 +661,86 @@ it('生态「高危调查任务」：生成4契约、词条机制(1猫/限时/�
   expect(abandoned.activeInvestigation).toBeNull();
   const restored = importSaveCode(exportSaveCode(abandoned))!;
   expect(restored.investigations).toHaveLength(4);
+});
+
+it('R8「机械武器（Artian）」：消耗零件与霸主宝玉组装、5词条复原与洗练、3×③级嵌石、存档持久化与拆解返还', () => {
+  const lowLocked: GameState = {
+    ...createInitialGameState(1000),
+    hr: 8,
+    zenny: 50000,
+    materials: { artian_part_r8: 6, rey_dau_plate: 2, orichalcite: 40 },
+    ownedDecorations: { deco_crit_boost: 1, deco_wex: 1, deco_burst: 1 },
+  };
+  // Blocked before clearing Low Rank Zoh Shia
+  expect(craftArtianWeapon(lowLocked, 'longsword', 'thunder', 'attack').artianWeapons).toHaveLength(0);
+
+  // Unlock High Rank
+  const base: GameState = {
+    ...lowLocked,
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 1, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+
+  // 1. Assemble R8 Thunder Longsword with 3x Attack Parts + Rey Dau Apex Gem
+  let s = craftArtianWeapon(base, 'longsword', 'thunder', 'attack', '苍雷机械太刀');
+  expect(s.artianWeapons).toHaveLength(1);
+  const artId = s.artianWeapons[0].id;
+  expect(s.equippedWeaponId).toBe(artId);
+  expect(s.materials.artian_part_r8).toBe(3);
+  expect(s.materials.rey_dau_plate).toBe(1);
+  expect(s.materials.orichalcite).toBe(36);
+
+  const baseDef = resolveWeapon(s, artId);
+  expect(baseDef.rarity).toBe(8);
+  expect(baseDef.trueRaw).toBe(235);
+  expect(baseDef.elementValue).toBe(340);
+  expect(baseDef.sharpness).toBe('blue');
+  expect(baseDef.decoSlots).toEqual([3, 3, 3]);
+
+  // 2. Reinforce 5 rolls (force attack + sharpness rolls via deterministic rng)
+  s = reinforceArtianWeapon(s, artId, () => 0.05); // attack (+8 raw)
+  s = reinforceArtianWeapon(s, artId, () => 0.95); // sharpness (blue -> white!)
+  s = reinforceArtianWeapon(s, artId, () => 0.05); // attack
+  s = reinforceArtianWeapon(s, artId, () => 0.05); // attack
+  s = reinforceArtianWeapon(s, artId, () => 0.05); // attack
+  expect(s.artianWeapons[0].rolls).toHaveLength(5);
+  const rolledDef = resolveWeapon(s, artId);
+  expect(rolledDef.sharpness).toBe('white');
+  expect(rolledDef.trueRaw).toBe(235 + 4 * 8);
+
+  // 6th roll is ignored
+  const afterCap = reinforceArtianWeapon(s, artId, () => 0.05);
+  expect(afterCap.artianWeapons[0].rolls).toHaveLength(5);
+
+  // 3. Socket 3x Lv3 Decorations into Artian weapon
+  s = socketWeaponDecoration(s, artId, 0, 'deco_crit_boost');
+  s = socketWeaponDecoration(s, artId, 1, 'deco_wex');
+  s = socketWeaponDecoration(s, artId, 2, 'deco_burst');
+  expect(availableDecorationCount(s, 'deco_crit_boost')).toBe(0);
+  const stats = computeHunterStats(s);
+  expect(stats.skills.critical_boost).toBeGreaterThanOrEqual(1);
+  expect(stats.skills.weakness_exploit).toBeGreaterThanOrEqual(1);
+  expect(stats.skills.burst).toBeGreaterThanOrEqual(1);
+
+  // 4. Save export/import preserves Artian weapon, equipped ID, rolls & weaponDecorations
+  const restored = importSaveCode(exportSaveCode(s))!;
+  expect(restored.equippedWeaponId).toBe(artId);
+  expect(restored.artianWeapons).toHaveLength(1);
+  expect(restored.artianWeapons[0].rolls).toHaveLength(5);
+  expect(restored.weaponDecorations[artId]).toEqual(['deco_crit_boost', 'deco_wex', 'deco_burst']);
+
+  // 5. Reset rolls
+  const reset = resetArtianRolls(restored, artId);
+  expect(reset.artianWeapons[0].rolls).toHaveLength(0);
+
+  // 6. Dismantle unequipped Artian refunds part + ore and frees all socketed decorations
+  const swapped = craftOrEquipWeapon(reset, 'hope_longsword');
+  const oreBefore = swapped.materials.orichalcite ?? 0;
+  const partBefore = swapped.materials.artian_part_r8 ?? 0;
+  const dismantled = dismantleArtianWeapon(swapped, artId);
+  expect(dismantled.artianWeapons).toHaveLength(0);
+  expect(dismantled.materials.artian_part_r8).toBe(partBefore + 1);
+  expect(dismantled.materials.orichalcite).toBeGreaterThan(oreBefore);
+  expect(availableDecorationCount(dismantled, 'deco_crit_boost')).toBe(1);
 });

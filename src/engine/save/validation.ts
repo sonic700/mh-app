@@ -7,7 +7,17 @@ import { RANDOM_EVENT_TEMPLATES } from '../../data/events';
 import { MATERIALS } from '../../data/materials';
 import { MONSTERS } from '../../data/monsters';
 import { ZONES } from '../../data/zones';
-import type { ArmorSlot, GameState, LogEntry, SavedEquipmentLoadout, SosHunterProfile } from '../../types/game';
+import type {
+  ArmorSlot,
+  ArtianRollType,
+  ArtianWeaponInstance,
+  ElementType,
+  GameState,
+  LogEntry,
+  SavedEquipmentLoadout,
+  SosHunterProfile,
+} from '../../types/game';
+import { MAX_ARTIAN_ROLLS, MAX_ARTIAN_WEAPONS } from '../artian';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -98,9 +108,43 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
       armor.add(id);
     }
   }
+  const artianWeapons: ArtianWeaponInstance[] = [];
+  const artianIdSet = new Set<string>();
+  const validElements = new Set<ElementType>(['none', 'fire', 'water', 'thunder', 'ice', 'dragon']);
+  const validRolls = new Set<ArtianRollType>(['attack', 'affinity', 'element', 'sharpness']);
+  if (Array.isArray(parsed.artianWeapons)) {
+    for (const rawArt of parsed.artianWeapons.slice(0, MAX_ARTIAN_WEAPONS)) {
+      if (!isRecord(rawArt) || typeof rawArt.id !== 'string' || !rawArt.id.startsWith('artian_')) continue;
+      if (artianIdSet.has(rawArt.id)) continue;
+      if (!isKnownId(WEAPON_TYPE_META, rawArt.type)) continue;
+      const element = validElements.has(rawArt.element as ElementType) ? (rawArt.element as ElementType) : 'none';
+      const basePartBonus = rawArt.basePartBonus === 'affinity' ? 'affinity' : 'attack';
+      const rolls = Array.isArray(rawArt.rolls)
+        ? rawArt.rolls
+            .filter((r): r is ArtianRollType => validRolls.has(r as ArtianRollType) && (element !== 'none' || r !== 'element'))
+            .slice(0, MAX_ARTIAN_ROLLS)
+        : [];
+      const name = typeof rawArt.name === 'string' && rawArt.name.trim()
+        ? rawArt.name.trim().slice(0, 22)
+        : `机械${WEAPON_TYPE_META[rawArt.type].name}【R8】`;
+      artianIdSet.add(rawArt.id);
+      artianWeapons.push({
+        id: rawArt.id.slice(0, 48),
+        name,
+        type: rawArt.type,
+        element,
+        basePartBonus,
+        rolls,
+        createdAt: count(rawArt.createdAt) || Date.now(),
+      });
+    }
+  }
   const id = parsed.equippedWeaponId;
-  const equippedWeaponId = isKnownId(WEAPONS, id) ? id : base.equippedWeaponId;
-  weapons.add(equippedWeaponId);
+  const equippedWeaponId =
+    isKnownId(WEAPONS, id) || (typeof id === 'string' && artianIdSet.has(id))
+      ? id
+      : base.equippedWeaponId;
+  if (isKnownId(WEAPONS, equippedWeaponId)) weapons.add(equippedWeaponId);
   const weaponEnhanceLevels: Record<string, number> = {};
   for (const [key, lv] of Object.entries(parsed.weaponEnhanceLevels ?? {})) {
     if (Object.hasOwn(WEAPONS, key) && Number.isInteger(lv)) weaponEnhanceLevels[key] = Math.max(0, Math.min(5, lv));
@@ -142,11 +186,28 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
       if (clean.some(Boolean)) armorDecorations[armorId] = clean;
     }
   }
+  const weaponDecorations: Record<string, Array<string | null>> = {};
+  if (isRecord(parsed.weaponDecorations)) {
+    for (const [weaponId, rawSlots] of Object.entries(parsed.weaponDecorations)) {
+      if (!artianIdSet.has(weaponId) || !Array.isArray(rawSlots)) continue;
+      const clean = [3, 3, 3].map((slotSize, idx) => {
+        const decoId = rawSlots[idx];
+        if (!isKnownId(DECORATIONS, decoId)) return null;
+        if (DECORATIONS[decoId].slotSize > slotSize) return null;
+        const owned = ownedDecorations[decoId] ?? 0;
+        const used = usedCounts[decoId] ?? 0;
+        if (used >= owned) return null;
+        usedCounts[decoId] = used + 1;
+        return decoId;
+      });
+      if (clean.some(Boolean)) weaponDecorations[weaponId] = clean;
+    }
+  }
   const savedLoadouts: SavedEquipmentLoadout[] = [];
   if (Array.isArray(parsed.savedLoadouts)) {
     for (const entry of parsed.savedLoadouts.slice(0, 8)) {
       if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue;
-      if (!isKnownId(WEAPONS, entry.weaponId)) continue;
+      if (!isKnownId(WEAPONS, entry.weaponId) && !artianIdSet.has(entry.weaponId)) continue;
       const armorMap: Record<ArmorSlot, string | null> = {
         helm: null, chest: null, arms: null, waist: null, legs: null, charm: null,
       };
@@ -166,7 +227,8 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   }
   return {
     equippedArmor, equippedWeaponId, ownedWeaponIds: [...weapons], ownedArmorIds: [...armor],
-    weaponEnhanceLevels, armorEnhanceLevels, ownedDecorations, armorDecorations, savedLoadouts,
+    weaponEnhanceLevels, armorEnhanceLevels, ownedDecorations, armorDecorations,
+    artianWeapons, weaponDecorations, savedLoadouts,
   };
 }
 

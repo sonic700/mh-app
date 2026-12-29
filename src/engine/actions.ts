@@ -7,7 +7,19 @@ import {
 import {
   GATHER_DURATION_MS, SOS_ALLY_DURATION_MS, SOS_COOLDOWN_MS, SOS_FLARE_LIMIT, TRACKING_DURATION_MS,
 } from '../config/gameplay';
-import { ARMORS, WEAPONS } from '../data/equipment';
+import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../data/equipment';
+import {
+  ARTIAN_ELEMENT_CONFIG,
+  ARTIAN_ROLL_META,
+  artianCraftCost,
+  artianReinforceCost,
+  artianResetCost,
+  isKnownWeaponInState,
+  MAX_ARTIAN_ROLLS,
+  MAX_ARTIAN_WEAPONS,
+  resolveWeapon,
+  rollArtianBonus,
+} from './artian';
 import { DECORATIONS } from '../data/decorations';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
@@ -17,6 +29,8 @@ import { ZONES } from '../data/zones';
 import type {
   ActiveSosAlly,
   ArmorSlot,
+  ArtianWeaponInstance,
+  ElementType,
   EncounterPolicy,
   FinishPolicy,
   GameState,
@@ -24,6 +38,7 @@ import type {
   NpcId,
   SavedEquipmentLoadout,
   SosHunterProfile,
+  WeaponType,
   ZoneId,
 } from '../types/game';
 import {
@@ -138,7 +153,7 @@ export function dispatchTargetHunt(state: GameState, monsterId: string): GameSta
     logs: appendLog(
       state,
       'combat',
-      `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）· 限时 ${BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒 · ${matchText(monster, WEAPONS[state.equippedWeaponId].element)}！`
+      `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）· 限时 ${BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒 · ${matchText(monster, resolveWeapon(state, state.equippedWeaponId).element)}！`
     ),
   };
 }
@@ -241,7 +256,10 @@ function applyGearSnapshot(
   logText: string
 ): GameState {
   const nextWeaponId =
-    WEAPONS[weaponId] && state.ownedWeaponIds.includes(weaponId) ? weaponId : state.equippedWeaponId;
+    (WEAPONS[weaponId] && state.ownedWeaponIds.includes(weaponId)) ||
+    state.artianWeapons?.some((w) => w.id === weaponId)
+      ? weaponId
+      : state.equippedWeaponId;
   const nextArmor: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
   for (const slot of ['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const) {
     const aid = equippedArmor[slot];
@@ -252,7 +270,7 @@ function applyGearSnapshot(
     }
   }
   const weaponChanged = nextWeaponId !== state.equippedWeaponId;
-  const weapon = WEAPONS[nextWeaponId];
+  const weapon = resolveWeapon(state, nextWeaponId);
   const combat =
     weaponChanged && state.combat
       ? {
@@ -359,12 +377,31 @@ export function applyMetaBuildTemplate(state: GameState, templateId: string): Ga
 }
 
 export function setHunterTactics(state: GameState, tactics: HunterTactics): GameState {
-  const weapon = WEAPONS[state.equippedWeaponId];
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   return { ...state, tactics: { ...state.tactics, [weapon.type]: tactics },
     logs: appendLog(state, 'system', weapon.name + ' · 战术已更新为「' + PRESET_NAMES[tactics.preset] + '」') };
 }
 
 export function craftOrEquipWeapon(state: GameState, weaponId: string): GameState {
+  const artian = state.artianWeapons?.find((w) => w.id === weaponId);
+  if (artian) {
+    if (state.equippedWeaponId === weaponId) return state;
+    const weapon = resolveWeapon(state, weaponId);
+    const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
+      weaponSpecialBuffMs: 0, weaponCooldownMs: 0, hitComboCount: 0, burstRemainingMs: 0,
+      hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
+    const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element) : '';
+    const nextState: GameState = {
+      ...state,
+      equippedWeaponId: weaponId,
+      combat,
+      logs: appendLog(state, 'crit', `⚙ 已换装 R8 机械武器【${weapon.name}】${matchup}`),
+    };
+    const nextStats = computeHunterStats(nextState);
+    nextState.hunterHp = Math.min(nextState.hunterHp, nextStats.maxHp);
+    return nextState;
+  }
+
   const weapon = WEAPONS[weaponId];
   if (!weapon || state.hr < weapon.unlockHr) return state;
   if (weapon.rank === 'high' && !isHighRankUnlocked(state) && !state.ownedWeaponIds.includes(weaponId)) return state;
@@ -375,22 +412,209 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
     hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
   const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element) : '';
   if (state.ownedWeaponIds.includes(weaponId)) {
-    return {
+    const nextState: GameState = {
       ...state,
       equippedWeaponId: weaponId, combat,
       logs: appendLog(state, 'system', `⚔ 已换装武器【${weapon.name}】${matchup}`),
     };
+    const nextStats = computeHunterStats(nextState);
+    nextState.hunterHp = Math.min(nextState.hunterHp, nextStats.maxHp);
+    return nextState;
   }
 
   if (!canAfford(state, weapon.craftCost)) return state;
   const paid = deductCost(state, weapon.craftCost);
-  return {
+  const nextState: GameState = {
     ...state,
     ...paid,
     ownedWeaponIds: [...state.ownedWeaponIds, weaponId],
     equippedWeaponId: weaponId, combat,
     logs: appendLog(state, 'loot', `🔨 工坊锻造完成！已装备新武器【${weapon.name}】${matchup}`),
   };
+  const nextStats = computeHunterStats(nextState);
+  nextState.hunterHp = Math.min(nextState.hunterHp, nextStats.maxHp);
+  return nextState;
+}
+
+export function craftArtianWeapon(
+  state: GameState,
+  type: WeaponType,
+  element: ElementType,
+  basePartBonus: 'attack' | 'affinity',
+  customName?: string
+): GameState {
+  if (!isHighRankUnlocked(state)) return state;
+  const list = state.artianWeapons ?? [];
+  if (list.length >= MAX_ARTIAN_WEAPONS) return state;
+  const cost = artianCraftCost(element);
+  if (!canAfford(state, cost)) return state;
+
+  const paid = deductCost(state, cost);
+  const cfg = ARTIAN_ELEMENT_CONFIG[element];
+  const typeMeta = WEAPON_TYPE_META[type];
+  const cleanName =
+    customName?.trim().slice(0, 20) ||
+    `机械${typeMeta.name}·${cfg.prefix}`;
+  const inst: ArtianWeaponInstance = {
+    id: `artian_${type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    name: cleanName,
+    type,
+    element,
+    basePartBonus,
+    rolls: [],
+    createdAt: Date.now(),
+  };
+  const nextArtianList = [inst, ...list];
+  const weapon = resolveWeapon({ artianWeapons: nextArtianList }, inst.id);
+  const combat = state.combat && {
+    ...state.combat,
+    weaponGauge: 0,
+    weaponStage: 0,
+    weaponSpecialBuffMs: 0,
+    weaponCooldownMs: 0,
+    hitComboCount: 0,
+    burstRemainingMs: 0,
+    hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs),
+  };
+  return {
+    ...state,
+    ...paid,
+    artianWeapons: nextArtianList,
+    equippedWeaponId: inst.id,
+    combat,
+    logs: appendLog(
+      state,
+      'crit',
+      `⚙ 【R8 机械武器组装完成！】获得【${inst.name}】（3×③级孔 · ${cfg.label} · ${
+        basePartBonus === 'attack' ? '3×攻击零件' : '3×会心零件'
+      }）并已装备！`
+    ),
+  };
+}
+
+export function reinforceArtianWeapon(
+  state: GameState,
+  artianId: string,
+  rng: () => number = Math.random
+): GameState {
+  const list = state.artianWeapons ?? [];
+  const idx = list.findIndex((w) => w.id === artianId);
+  if (idx < 0) return state;
+  const target = list[idx];
+  if (target.rolls.length >= MAX_ARTIAN_ROLLS) return state;
+  const cost = artianReinforceCost(target.rolls.length);
+  if (!canAfford(state, cost)) return state;
+
+  const paid = deductCost(state, cost);
+  const rolled = rollArtianBonus(target.element, target.rolls, rng);
+  const updated: ArtianWeaponInstance = {
+    ...target,
+    rolls: [...target.rolls, rolled],
+  };
+  const nextList = list.map((w, i) => (i === idx ? updated : w));
+  const rollMeta = ARTIAN_ROLL_META[rolled];
+  return {
+    ...state,
+    ...paid,
+    artianWeapons: nextList,
+    logs: appendLog(
+      state,
+      rolled === 'sharpness' || rolled === 'attack' ? 'crit' : 'loot',
+      `✨ 【机械复原强化 ${updated.rolls.length}/${MAX_ARTIAN_ROLLS}】${updated.name} 觉醒词条【${rollMeta.label} (${rollMeta.short})】！`
+    ),
+  };
+}
+
+export function resetArtianRolls(state: GameState, artianId: string): GameState {
+  const list = state.artianWeapons ?? [];
+  const idx = list.findIndex((w) => w.id === artianId);
+  if (idx < 0) return state;
+  const target = list[idx];
+  if (target.rolls.length === 0) return state;
+  const cost = artianResetCost();
+  if (!canAfford(state, cost)) return state;
+
+  const paid = deductCost(state, cost);
+  const nextList = list.map((w, i) => (i === idx ? { ...w, rolls: [] } : w));
+  return {
+    ...state,
+    ...paid,
+    artianWeapons: nextList,
+    logs: appendLog(state, 'system', `🔄 已洗练重置【${target.name}】的全部复原词条，可重新抽取 5 条毕业词条！`),
+  };
+}
+
+export function dismantleArtianWeapon(state: GameState, artianId: string): GameState {
+  const list = state.artianWeapons ?? [];
+  const target = list.find((w) => w.id === artianId);
+  if (!target || state.equippedWeaponId === artianId) return state;
+  let investedOre = 4;
+  for (let i = 0; i < target.rolls.length; i++) {
+    investedOre += artianReinforceCost(i).materials.orichalcite ?? 0;
+  }
+  const refundOre = Math.max(2, Math.round(investedOre * 0.7));
+  const nextWeaponDecos = { ...(state.weaponDecorations ?? {}) };
+  delete nextWeaponDecos[artianId];
+  const nextLoadouts = (state.savedLoadouts ?? []).map((lo) =>
+    lo.weaponId === artianId ? { ...lo, weaponId: state.equippedWeaponId } : lo
+  );
+  return {
+    ...state,
+    artianWeapons: list.filter((w) => w.id !== artianId),
+    weaponDecorations: nextWeaponDecos,
+    savedLoadouts: nextLoadouts,
+    materials: {
+      ...state.materials,
+      artian_part_r8: (state.materials.artian_part_r8 ?? 0) + 1,
+      orichalcite: (state.materials.orichalcite ?? 0) + refundOre,
+    },
+    logs: appendLog(
+      state,
+      'loot',
+      `♻ 已拆解【${target.name}】，返还 古代机械零件(R8)×1、七彩矿石×${refundOre}，镶嵌宝珠已退回行囊。`
+    ),
+  };
+}
+
+export function socketWeaponDecoration(
+  state: GameState,
+  weaponId: string,
+  slotIndex: number,
+  decoId: string | null
+): GameState {
+  if (!isKnownWeaponInState(state, weaponId)) return state;
+  const weapon = resolveWeapon(state, weaponId);
+  const slotDefs = weapon.decoSlots ?? [];
+  if (slotIndex < 0 || slotIndex >= slotDefs.length) return state;
+
+  const currentSlots = slotDefs.map((_, idx) => state.weaponDecorations?.[weaponId]?.[idx] ?? null);
+  const existing = currentSlots[slotIndex];
+  if (existing === decoId) return state;
+
+  if (decoId !== null) {
+    const deco = DECORATIONS[decoId];
+    if (!deco || deco.slotSize > slotDefs[slotIndex]) return state;
+    if (availableDecorationCount(state, decoId) <= 0) return state;
+  }
+
+  const nextSlots = [...currentSlots];
+  nextSlots[slotIndex] = decoId;
+  const nextMap = { ...(state.weaponDecorations ?? {}) };
+  if (nextSlots.some(Boolean)) nextMap[weaponId] = nextSlots;
+  else delete nextMap[weaponId];
+
+  const msg = decoId
+    ? `💎 已将【${DECORATIONS[decoId].name}】镶嵌至【${weapon.name}】第 ${slotIndex + 1} 孔`
+    : `💎 已从【${weapon.name}】第 ${slotIndex + 1} 孔卸下【${existing ? DECORATIONS[existing]?.name : '装饰品'}】`;
+
+  const nextState: GameState = {
+    ...state,
+    weaponDecorations: nextMap,
+    logs: appendLog(state, 'system', msg),
+  };
+  const stats = computeHunterStats(nextState);
+  nextState.hunterHp = Math.min(nextState.hunterHp, stats.maxHp);
+  return nextState;
 }
 
 export function enhanceEquippedWeapon(state: GameState, weaponId: string): GameState {

@@ -58,6 +58,8 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     armorEnhanceLevels: {},
     ownedDecorations: { deco_health: 1, deco_defense: 1 },
     armorDecorations: {},
+    artianWeapons: [],
+    weaponDecorations: {},
     savedLoadouts: [],
 
     activeNpcId: 'olivia',

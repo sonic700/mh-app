@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { DAMAGE_TYPE_META, WEAPONS } from '../data/equipment';
+import { DAMAGE_TYPE_META } from '../data/equipment';
+import { resolveWeapon } from '../engine/artian';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
@@ -84,7 +85,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
   const zone = ZONES[state.activeZoneId];
   const weather = state.weatherByZone[state.activeZoneId];
   const pal = ZONE_PALETTE[state.activeZoneId];
-  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   const enhanceLv = state.weaponEnhanceLevels[weapon.id] ?? 0;
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const combat = state.combat;

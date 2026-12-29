@@ -15,12 +15,14 @@ import {
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
   buyPotionPack,
+  craftArtianWeapon,
   craftDecoration,
   craftOrEquipArmor,
   unequipArmorSlot,
   craftOrEquipWeapon,
   craftPotionsFromHerbs,
   deleteEquipmentLoadout,
+  dismantleArtianWeapon,
   dispatchGatherZone,
   dispatchTargetHunt,
   enhanceArmor,
@@ -29,6 +31,8 @@ import {
   fireSosFlare,
   manualUsePotion,
   refreshInvestigations,
+  reinforceArtianWeapon,
+  resetArtianRolls,
   saveEquipmentLoadout,
   selectSupportNpc,
   sellMaterial,
@@ -37,6 +41,7 @@ import {
   setHunterTactics,
   setHuntDifficulty,
   socketDecoration,
+  socketWeaponDecoration,
 } from './engine/actions';
 import {
   computeOfflineProgress,
@@ -331,6 +336,15 @@ export function App() {
               onDeleteLoadout={(id) => setState((prev) => deleteEquipmentLoadout(prev, id))}
               onApplyRecommended={(mode) => setState((prev) => applyRecommendedLoadout(prev, mode))}
               onApplyMetaTemplate={(tplId) => setState((prev) => applyMetaBuildTemplate(prev, tplId))}
+              onCraftArtian={(type, element, partBonus, customName) =>
+                setState((prev) => craftArtianWeapon(prev, type, element, partBonus, customName))
+              }
+              onReinforceArtian={(aid) => setState((prev) => reinforceArtianWeapon(prev, aid))}
+              onResetArtianRolls={(aid) => setState((prev) => resetArtianRolls(prev, aid))}
+              onDismantleArtian={(aid) => setState((prev) => dismantleArtianWeapon(prev, aid))}
+              onSocketWeaponDecoration={(wid, slotIdx, did) =>
+                setState((prev) => socketWeaponDecoration(prev, wid, slotIdx, did))
+              }
             />
           )}
 

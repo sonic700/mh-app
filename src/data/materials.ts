@@ -704,6 +704,26 @@ export const MATERIALS: Record<string, MaterialItem> = {
     highRankOnly: true,
     description: '公会授予完成上位高阶狩猎任务猎人的正式凭证，锻造上位α核心装备必备。',
   },
+  // ===== 终局 R8 机械武器（Artian）专属素材 =====
+  artian_part_r8: {
+    id: 'artian_part_r8',
+    name: '古代机械零件(R8)',
+    category: 'rare',
+    rarity: 6,
+    sellPrice: 780,
+    highRankOnly: true,
+    description: '讨伐上位/历战生态霸主与高危调查任务掉落的远古 R8 武器零件，集齐 3 个与霸主宝玉即可在工坊组装 3×③级孔【机械武器】！',
+  },
+  orichalcite: {
+    id: 'orichalcite',
+    name: '七彩矿石',
+    category: 'ore',
+    rarity: 6,
+    sellPrice: 520,
+    zoneId: 'ruins_of_wyveria',
+    highRankOnly: true,
+    description: '龙都遗迹、冰雾断崖与涌油谷上位矿脉产出的高能炼金矿，用于 R8 机械武器的 5 词条复原强化与词条洗练！',
+  },
 };
 
 /** Authentic MH Wilds High-Rank exclusive main monster materials (`*_hr`, Kiranico ZH aligned), dropped ONLY in High Rank & Tempered hunts! */

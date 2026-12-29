@@ -15,10 +15,10 @@ import {
 import { useState } from 'react';
 import { MATERIALS } from '../data/materials';
 import { BATTLE_LIMIT_MS } from '../config/gameplay';
-import { WEAPONS } from '../data/equipment';
 import { immuneElements, MONSTER_LIST, MONSTERS } from '../data/monsters';
 import { monsterPartHitzones } from '../data/monsterParts';
 import { ZONE_ORDER, ZONES } from '../data/zones';
+import { resolveWeapon } from '../engine/artian';
 import { INVESTIGATION_MODIFIER_META, INVESTIGATION_REFRESH_COST } from '../engine/investigations';
 import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, matchText, recommendedDefense } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
@@ -49,7 +49,7 @@ export function ZonesTab({
   const zoneUnlocked = state.hr >= zone.unlockHr;
   const isGatheringHere = state.mode === 'gather' && state.activeZoneId === selectedZone;
   const diffMeta = DIFFICULTY_META[state.difficulty];
-  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   const stats = computeHunterStats(state);
 
   const zoneMonsters = MONSTER_LIST.filter((m) => m.zoneId === selectedZone);

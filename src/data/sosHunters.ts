@@ -1,6 +1,6 @@
 import { currentLoadout } from '../engine/hunterAppearance';
 import type { GameState, SosHunterProfile } from '../types/game';
-import { WEAPONS } from './equipment';
+import { resolveWeapon } from '../engine/artian';
 import { computeHunterStats, getDominantHunterVisualSet } from '../engine/stats';
 
 /**
@@ -105,7 +105,7 @@ export const DEFAULT_SOS_HUNTERS: SosHunterProfile[] = [
  */
 export function buildMySosCard(state: GameState): SosHunterProfile {
   const stats = computeHunterStats(state);
-  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   const enh = state.weaponEnhanceLevels[weapon.id] ?? 0;
   return {
     id: `player_${state.hunterName}_${state.hr}`,

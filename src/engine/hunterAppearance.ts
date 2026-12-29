@@ -2,16 +2,25 @@ import type { ArmorSlot, GameState, Loadout } from '../types/game';
 import { ARMORS, WEAPONS } from '../data/equipment';
 import { FINISHES } from '../data/equipmentVisuals';
 import { hasPortrait, HUNTER_SET_IMAGES, type PortraitSet } from '../data/visuals';
+import { resolveWeapon } from './artian';
 import { getDominantHunterVisualSet } from './stats';
 
 export function currentLoadout(state: GameState): Loadout {
-  return { equippedArmor: state.equippedArmor, equippedWeaponId: state.equippedWeaponId,
-    enhanceLevel: state.weaponEnhanceLevels[state.equippedWeaponId] ?? 0 };
+  return {
+    equippedArmor: state.equippedArmor,
+    equippedWeaponId: state.equippedWeaponId,
+    enhanceLevel: state.weaponEnhanceLevels[state.equippedWeaponId] ?? 0,
+    artianWeapon: state.artianWeapons?.find((w) => w.id === state.equippedWeaponId),
+  };
 }
 
 export function resolveAppearance(loadout: Loadout, previewSet?: string) {
   const id = loadout.equippedWeaponId;
-  const weapon = Object.hasOwn(WEAPONS, id) ? WEAPONS[id] : WEAPONS.hope_longsword;
+  const weapon = loadout.artianWeapon
+    ? resolveWeapon({ artianWeapons: [loadout.artianWeapon] }, id)
+    : Object.hasOwn(WEAPONS, id)
+      ? WEAPONS[id]
+      : WEAPONS.hope_longsword;
   const piece = (slot: ArmorSlot) => {
     const key = loadout.equippedArmor?.[slot];
     const item = key ? ARMORS[key] : null;

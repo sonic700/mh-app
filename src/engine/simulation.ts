@@ -11,12 +11,12 @@ import {
 import { advanceCycle, interruptWeapon, songMultiplier } from './weaponMechanics';
 import { RANDOM_EVENT_TEMPLATES } from '../data/events';
 import { DECORATIONS, DECORATION_POOL_BY_TIER } from '../data/decorations';
-import { WEAPONS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { attackProfile, MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
 import { fireSosFlare, potionDelay } from './actions';
+import { resolveWeapon } from './artian';
 import { generateInvestigations } from './investigations';
 import type {
   ActiveCombatState,
@@ -509,11 +509,34 @@ function finalizeVictory(
     }
   }
 
-  // Tempered guaranteed badge drop!
+  // Tempered guaranteed badge drop & R8 Artian Parts + Oricalcite drops from High/Tempered Apexes!
+  const isEndgameTarget =
+    Boolean(monster.isApex) ||
+    monster.id === 'gore_magala' ||
+    monster.id === 'arkveld' ||
+    monster.id === 'zoh_shia';
   if (combat.difficulty === 'tempered') {
     const badges = monster.isApex ? 2 : 1;
     state.materials = addMaterial(state.materials, 'tempered_badge', badges);
     gainedNames.push(`历战狩猎之证×${badges}`);
+
+    const artParts = isEndgameTarget ? randInt(2, 3, rng) : 1;
+    state.materials = addMaterial(state.materials, 'artian_part_r8', artParts);
+    gainedNames.push(`⚙古代机械零件(R8)×${artParts}`);
+
+    const oriQty = isEndgameTarget ? randInt(3, 5, rng) : randInt(2, 3, rng);
+    state.materials = addMaterial(state.materials, 'orichalcite', oriQty);
+    gainedNames.push(`七彩矿石×${oriQty}`);
+  } else if (combat.difficulty === 'high') {
+    if (isEndgameTarget && rng() < 0.5) {
+      state.materials = addMaterial(state.materials, 'artian_part_r8', 1);
+      gainedNames.push(`⚙古代机械零件(R8)×1`);
+    }
+    if (rng() < (isEndgameTarget ? 0.65 : 0.35)) {
+      const oriQty = isEndgameTarget ? randInt(2, 3, rng) : randInt(1, 2, rng);
+      state.materials = addMaterial(state.materials, 'orichalcite', oriQty);
+      gainedNames.push(`七彩矿石×${oriQty}`);
+    }
   }
 
   // Armor Sphere reward (铠玉 / 上铠玉 / 重铠玉)
@@ -992,7 +1015,7 @@ export function stepGameState(
     const zone = ZONES[monster.zoneId];
     const weather = state.weatherByZone[monster.zoneId];
     const wInfo = zone.weatherInfo[weather];
-    const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+    const weapon = resolveWeapon(state, state.equippedWeaponId);
     const diff = DIFFICULTY_META[state.combat.difficulty];
     const invMods = state.activeInvestigation?.contract.modifiers ?? [];
     const hasIronShell = invMods.includes('iron_shell');
@@ -2175,7 +2198,7 @@ export function computeOfflineProgress(
   const diff = DIFFICULTY_META[state.difficulty];
   const npc = SUPPORT_NPCS[state.activeNpcId];
   const npcDps = (npc.baseAttack + state.hr * 5) / (npc.attackIntervalMs / 1000);
-  const weapon = WEAPONS[state.equippedWeaponId] ?? WEAPONS.hope_longsword;
+  const weapon = resolveWeapon(state, state.equippedWeaponId);
   const tactics = currentTactics(state, weapon.type);
   const estimateHunt = (monster: MonsterDefinition, seconds: number, source: ActiveCombatState['source']) => {
     const estimate = offlineTactics(tactics, monster, weapon);

@@ -1,4 +1,5 @@
-import { ARMORS, WEAPONS } from '../data/equipment';
+import { ARMORS } from '../data/equipment';
+import { getAllOwnedWeaponDefs, resolveWeapon } from './artian';
 import { MONSTERS } from '../data/monsters';
 import type { ArmorSlot, GameState, MonsterDefinition } from '../types/game';
 import { armorDefenseBonus, computeHunterStats, targetDps } from './stats';
@@ -124,17 +125,17 @@ export function buildRecommendedLoadout(
     ? MONSTERS[state.combat.monsterId]
     : MONSTERS[state.targetMonsterId] ?? MONSTERS.chatacabra;
 
-  // 1. Choose Weapon (for target_dps: best owned weapon; for survival/gather: keep current weapon so user keeps weapon feel)
+  // 1. Choose Weapon (for target_dps: best owned weapon including R8 Artian; for survival/gather: keep current weapon)
   let bestWeaponId = state.equippedWeaponId;
-  if (mode === 'target_dps' && state.ownedWeaponIds.length > 1) {
+  const ownedWeapons = getAllOwnedWeaponDefs(state);
+  if (mode === 'target_dps' && ownedWeapons.length > 1) {
     let bestWeaponScore = -Infinity;
-    for (const wid of state.ownedWeaponIds) {
-      if (!WEAPONS[wid]) continue;
-      const candState: GameState = { ...state, equippedWeaponId: wid };
+    for (const w of ownedWeapons) {
+      const candState: GameState = { ...state, equippedWeaponId: w.id };
       const sc = targetDps(computeHunterStats(candState), target);
       if (sc > bestWeaponScore) {
         bestWeaponScore = sc;
-        bestWeaponId = wid;
+        bestWeaponId = w.id;
       }
     }
   }
@@ -229,7 +230,7 @@ export function buildRecommendedLoadout(
   const finalStats = computeHunterStats({ ...state, equippedWeaponId: bestWeaponId, equippedArmor: globalBest });
   const summary =
     mode === 'target_dps'
-      ? `针对【${target.name}】最优：${WEAPONS[bestWeaponId]?.name ?? ''} · ${targetDps(finalStats, target)} DPS · 防${finalStats.defense}`
+      ? `针对【${target.name}】最优：${resolveWeapon(state, bestWeaponId).name} · ${targetDps(finalStats, target)} DPS · 防${finalStats.defense}`
       : mode === 'survival'
         ? `防猫车高防配装：防${finalStats.defense} · 体力${finalStats.maxHp} · ${finalStats.archetype.name}`
         : `区域挂机采集专精：采集+${finalStats.gatherBonusPct}% · 环境适应Lv.${finalStats.adaptabilityLevel}`;
