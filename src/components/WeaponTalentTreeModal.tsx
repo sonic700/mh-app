@@ -3,6 +3,7 @@ import { Fragment, useState } from 'react';
 import { WEAPON_TYPE_META } from '../data/equipment';
 import { WEAPON_TALENT_TREES, type WeaponTalentNode } from '../data/weaponTalents';
 import { WEAPON_HUNTER_IMAGES } from '../data/visuals';
+import { computeReactionRates } from '../engine/tactics';
 import {
   canUnlockWeaponTalent,
   computeWeaponTalentEffects,
@@ -40,6 +41,7 @@ export function WeaponTalentTreeModal({
   const tree = WEAPON_TALENT_TREES[selectedType];
   const progress = getWeaponMasteryProgress(state, selectedType);
   const computed = computeWeaponTalentEffects(state, selectedType);
+  const rx = computeReactionRates(state, selectedType);
   const unlockedSet = new Set(computed.unlockedIds);
 
   const rootNode = tree.nodes.find((n) => n.branch === 'root')!;
@@ -147,6 +149,9 @@ export function WeaponTalentTreeModal({
                   </span>
                   <span className="text-[#b4aca0]">
                     熟练 Lv.{progress.level}/{MAX_WEAPON_MASTERY_LV}
+                  </span>
+                  <span className="px-1.5 py-[0.5px] rounded bg-amber-500/18 border border-amber-400/40 text-amber-200 font-bold">
+                    ⚡{rx.nativeLabel} {rx.totalNativePct}%{rx.counterDmgMultPct > 100 ? ` · 反伤${rx.counterDmgMultPct}%` : ''}
                   </span>
                 </div>
               </div>

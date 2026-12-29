@@ -19,6 +19,7 @@ import { SET_ACCENT_COLOR, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
 import { resolveWeapon } from '../engine/artian';
+import { computeReactionRates } from '../engine/tactics';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from '../engine/weaponTalents';
 import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
 import {
@@ -152,6 +153,8 @@ export function ForgeTab({
   const weaponGuides = WEAPON_BUILD_GUIDES[equippedWeapon.type];
   const weaponMastery = getWeaponMasteryProgress(state, equippedWeapon.type);
   const weaponTalentInfo = computeWeaponTalentEffects(state, equippedWeapon.type);
+  const hasWindSet = stats.activeSetBonuses.some((s) => s.id === 'hirabami' && s.pieces >= 4);
+  const reactionRates = computeReactionRates(state, equippedWeapon.type, hasWindSet);
 
   const renderSlotChip = (slot: ArmorSlot) => {
     const id = state.equippedArmor[slot];
@@ -238,6 +241,15 @@ export function ForgeTab({
               </div>
               <div className="text-[9px] text-[#a8a194] truncate mt-0.5">
                 招牌演出：<span style={{ color: WEAPON_SHOWCASE[equippedWeapon.type].accent }}>{WEAPON_SHOWCASE[equippedWeapon.type].signatureTagline}</span>
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[8.5px] tabular-nums">
+                <span className="px-1.5 py-[0.5px] rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold">
+                  ⚡{reactionRates.nativeLabel} {reactionRates.totalNativePct}%
+                </span>
+                <span className="text-[#9b9589]">翻滚 {reactionRates.dodgePct}%</span>
+                {reactionRates.counterDmgMultPct > 100 && (
+                  <span className="text-rose-300 font-bold">反伤 {reactionRates.counterDmgMultPct}%</span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">

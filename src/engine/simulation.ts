@@ -2365,6 +2365,67 @@ export function stepGameState(
               `⚔ 大剑【相杀斩】硬撼成功！减伤55%并触发逆袭/红血，反击 ${offsetHit.damage} 伤害！`,
               now
             );
+          } else if (weapon.type === 'hammer' && native) {
+            // 大锤【水上打】精准弹反重击反砸!
+            const reduced = Math.max(2, Math.round(incoming.damage * 0.35));
+            state.hunterHp = Math.max(0, state.hunterHp - reduced);
+            const counterHit = calculateHunterHit(
+              stats,
+              monster,
+              combat,
+              { weaponMotionMult: 1.38 * counterMult, extraTag: '🌊水上打反砸!', researchDamageBonusPct: research.damageBonusPct },
+              rng
+            );
+            combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
+            combat.koProgress += Math.round(28 * (1 + talents.koPct / 100));
+            floatingDamages.push({
+              id: makeId('ws'),
+              value: counterHit.damage,
+              weaponType: 'hammer',
+              signatureMove: '🌊水上打反砸!',
+              isCrit: true,
+              isFocusStrike: true,
+              label: '🌊水上打反砸!',
+              xPct: 62,
+              createdAt: now,
+            });
+            state.logs = pushLog(
+              state.logs,
+              'crit',
+              `🌊 大锤【水上打】精准弹开猛攻！减伤65%并反砸 ${counterHit.damage} 伤害！`,
+              now
+            );
+          } else if (weapon.type === 'switch_axe' && native) {
+            // 斩斧【属性充填反击】瞬满高出力+强力反斩!
+            const reduced = Math.max(2, Math.round(incoming.damage * 0.3));
+            state.hunterHp = Math.max(0, state.hunterHp - reduced);
+            combat.weaponGauge = 100;
+            combat.weaponStage = Math.max(combat.weaponStage, 1);
+            const counterHit = calculateHunterHit(
+              stats,
+              monster,
+              combat,
+              { weaponMotionMult: 1.42 * counterMult, weaponElemMult: 1.3, extraTag: '⚡属性充填反击!', researchDamageBonusPct: research.damageBonusPct },
+              rng
+            );
+            combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
+            floatingDamages.push({
+              id: makeId('sac'),
+              value: counterHit.damage,
+              weaponType: 'switch_axe',
+              signatureMove: '⚡属性充填反击!',
+              isCrit: true,
+              isFocusStrike: true,
+              label: '⚡属性充填反击!',
+              xPct: 62,
+              createdAt: now,
+            });
+            state.logs = pushLog(
+              state.logs,
+              'crit',
+              `⚡ 斩斧【属性充填反击】硬顶成功！瞬间满高出力并爆出 ${counterHit.damage} 反斩！`,
+              now
+            );
           } else if (weapon.type === 'insect_glaive' && native) {
             const isGroundOffset = talents.signatures.has('ig_ground_offset');
             if (isGroundOffset) {

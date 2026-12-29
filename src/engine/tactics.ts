@@ -3,6 +3,7 @@ import { monsterParts } from '../data/monsterParts';
 import { presetFor, TARGETS } from '../data/tactics';
 import type { ActiveCombatState, GameState, HunterTactics, MonsterDefinition, TargetPart, WeaponDefinition, WeaponType } from '../types/game';
 import { REACTIONS } from './weaponMechanics';
+import { computeWeaponTalentEffects } from './weaponTalents';
 import { rollCost, spend } from './stamina';
 
 export function currentTactics(state: GameState, type: WeaponType) {
@@ -104,4 +105,64 @@ export function offlineTactics(t: HunterTactics, m: MonsterDefinition, weapon: W
   const immediate = t.plan.timing === 'ready';
   const cycle = t.plan.timing === 'hold' ? .90 : immediate ? 1.05 : t.plan.timing === 'down' ? .96 : 1;
   return { output: output * cycle, incoming: incoming * (immediate ? 1.1 : 1), tail: Math.min(1, w.tail * 2.25), part: Math.min(1, .2 + w.break) };
+}
+
+export interface LiveReactionRates {
+  nativeLabel: string;
+  baseNativePct: number;
+  talentBonusPct: number;
+  totalNativePct: number;
+  dodgePct: number;
+  counterDmgMultPct: number;
+  hasNativeReaction: boolean;
+}
+
+export function computeReactionRates(
+  state: GameState,
+  weaponType: WeaponType,
+  hasWindSet = false
+): LiveReactionRates {
+  const t = currentTactics(state, weaponType);
+  const ability = REACTIONS[weaponType];
+  const talents = computeWeaponTalentEffects(state, weaponType);
+  const aggression = 1 - (t.greed - 50) * 0.008;
+  const proficiency = ability.evade ? t.dodge / 35 : t.counter / 50;
+  const baseNative = Math.max(0, Math.min(0.65, ability.rate * proficiency * aggression));
+  const dodgeRate = Math.max(
+    0,
+    Math.min(0.86, t.dodge * 0.006 * aggression + (hasWindSet ? 0.12 : 0))
+  );
+  // Effective combined probability matching the two-step combat check:
+  // 1) decideDefense native roll (`baseNative`)
+  // 2) if `hit` (prob `(1 - baseNative) * (1 - dodgeRate)`), talent bonus roll (`talentChance`) promotes to `native`!
+  const talentChance = Math.max(0, Math.min(0.85, talents.counterChanceBonus / 100));
+  const hitProbBeforeTalent = (1 - baseNative) * (1 - dodgeRate);
+  const effectiveNative = Math.min(0.92, baseNative + hitProbBeforeTalent * talentChance);
+
+  const labels: Record<WeaponType, string> = {
+    greatsword: '相杀斩',
+    longsword: talents.signatures.has('ls_iai_suigetsu') ? '水月居合' : '居合见切',
+    sns: talents.signatures.has('sns_shoryugeki_ko') ? '灭·升龙盾反' : '精准盾反',
+    dual_blades: '胧翔蓝鬼回避',
+    hammer: '水上打弹反',
+    hunting_horn: '演奏闪避',
+    lance: talents.signatures.has('ln_anchor_rage') ? '锚泊精防' : '精准防御',
+    gunlance: '防锋格挡',
+    switch_axe: '属性充填反击',
+    charge_blade: 'GP精准格挡',
+    insect_glaive: talents.signatures.has('ig_ground_offset') ? '急袭相杀' : '跃空闪避',
+    light_bowgun: '扇旋滑步',
+    heavy_bowgun: '重盾格挡',
+    bow: '身躲滑步',
+  };
+
+  return {
+    nativeLabel: labels[weaponType],
+    baseNativePct: Math.round(baseNative * 100),
+    talentBonusPct: Math.round(talents.counterChanceBonus),
+    totalNativePct: Math.round(effectiveNative * 100),
+    dodgePct: Math.round((1 - baseNative) * dodgeRate * 100),
+    counterDmgMultPct: 100 + Math.round(talents.counterDmgPct),
+    hasNativeReaction: ability.rate > 0 || talents.counterChanceBonus > 0,
+  };
 }

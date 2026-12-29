@@ -27,6 +27,7 @@ import {
 } from './actions';
 import { resolveWeapon } from './artian';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from './weaponTalents';
+import { computeReactionRates } from './tactics';
 import { computeCrownSummary, getMonsterResearchInfo, rollMonsterSizeEncounter } from './crowns';
 import { generateInvestigations, INVESTIGATION_REFRESH_COST } from './investigations';
 import {
@@ -889,4 +890,15 @@ it('14类武器《崛起×荒野》深度16节点三流派天赋树：满级16�
   // Free 1-tap respec returns all 16 points!
   const respecced = resetWeaponTalents(restored, 'insect_glaive');
   expect(getWeaponMasteryProgress(respecced, 'insect_glaive').availablePoints).toBe(16);
+
+  // Live probability readout reflects tactics + talent bonuses accurately!
+  const rxBaseLs = computeReactionRates(base, 'longsword');
+  let lsState: GameState = { ...base, weaponMasteryExp: { longsword: 15000 } };
+  lsState = unlockWeaponTalent(lsState, 'longsword', 'longsword_root');
+  lsState = unlockWeaponTalent(lsState, 'longsword', 'longsword_a1');
+  lsState = unlockWeaponTalent(lsState, 'longsword', 'longsword_a2');
+  const rxTalentedLs = computeReactionRates(lsState, 'longsword');
+  expect(rxTalentedLs.nativeLabel).toBe('水月居合');
+  expect(rxTalentedLs.totalNativePct).toBeGreaterThan(rxBaseLs.totalNativePct);
+  expect(rxTalentedLs.counterDmgMultPct).toBe(170);
 });

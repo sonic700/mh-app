@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { currentTactics, tripThreshold } from '../engine/tactics';
+import { computeReactionRates, currentTactics, tripThreshold } from '../engine/tactics';
 import { PART_NAMES, PRESET_NAMES } from '../data/tactics';
 import { monsterPartHitzones, monsterParts } from '../data/monsterParts';
 import {
@@ -476,6 +476,30 @@ export function HuntTab({
                   <div className="h-1 bg-white/10 mt-1"><div className="h-full bg-[#ecb45f]" style={{ width: (combat.downMs ? 100 : combat.tripProgress / tripLimit * 100) + '%' }}/></div>
                 </div>}
               </div>
+              {(() => {
+                const hasWind = stats.activeSetBonuses.some((s) => s.id === 'hirabami' && s.pieces >= 4);
+                const rx = computeReactionRates(state, weapon.type, hasWind);
+                return (
+                  <div className="mt-1.5 flex items-center justify-between gap-1.5 flex-wrap text-[9px] tabular-nums">
+                    <span className="px-1.5 py-[1px] rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold">
+                      ⚡ {rx.nativeLabel} {rx.totalNativePct}%
+                      {rx.talentBonusPct > 0 && (
+                        <span className="text-emerald-300 font-normal ml-0.5">
+                          (含天赋+{rx.talentBonusPct}%)
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-[#b8b0a2]">
+                      翻滚 {rx.dodgePct}%
+                      {rx.counterDmgMultPct > 100 && (
+                        <span className="text-rose-300 font-bold ml-1.5">
+                          反伤 {rx.counterDmgMultPct}%
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
             {/* Monster Header + Hitzones + Carts */}
             {(() => {
