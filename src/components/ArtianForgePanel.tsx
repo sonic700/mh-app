@@ -45,6 +45,7 @@ interface ArtianForgePanelProps {
   onEquipWeapon: (weaponId: string) => void;
   onSocketWeaponDecoration: (weaponId: string, slotIndex: number, decoId: string | null) => void;
   onPreviewWeapon: (weaponId: string) => void;
+  onInspectMaterial: (materialId: string, neededQty?: number) => void;
 }
 
 const TRAIT_ORDER: ArtianAffinityTrait[] = [
@@ -71,6 +72,7 @@ export function ArtianForgePanel({
   onEquipWeapon,
   onSocketWeaponDecoration,
   onPreviewWeapon,
+  onInspectMaterial,
 }: ArtianForgePanelProps) {
   const [selectedType, setSelectedType] = useState<WeaponType>(defaultWeaponType);
   const [selectedTrait, setSelectedTrait] = useState<ArtianAffinityTrait>('thunder');
@@ -119,18 +121,26 @@ export function ArtianForgePanel({
         </p>
 
         <div className="grid grid-cols-2 gap-1.5 text-[10px] mb-1.5">
-          <div className="px-2 py-1 rounded-xl bg-black/45 border border-purple-400/25 flex items-center justify-between">
-            <span className="text-purple-200">⚙ 古代机械零件(R8)</span>
+          <button
+            type="button"
+            onClick={() => onInspectMaterial('artian_part_r8')}
+            className="px-2 py-1 rounded-xl bg-black/45 border border-purple-400/25 flex items-center justify-between active:scale-95 transition"
+          >
+            <span className="text-purple-200">⚙ 古代机械零件(R8) ⌕</span>
             <strong className="text-amber-200 tabular-nums">
               {state.materials.artian_part_r8 ?? 0}
             </strong>
-          </div>
-          <div className="px-2 py-1 rounded-xl bg-black/45 border border-cyan-400/25 flex items-center justify-between">
-            <span className="text-cyan-200">🌈 七彩矿石</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onInspectMaterial('orichalcite')}
+            className="px-2 py-1 rounded-xl bg-black/45 border border-cyan-400/25 flex items-center justify-between active:scale-95 transition"
+          >
+            <span className="text-cyan-200">🌈 七彩矿石 ⌕</span>
             <strong className="text-amber-200 tabular-nums">
               {state.materials.orichalcite ?? 0}
             </strong>
-          </div>
+          </button>
         </div>
 
         <div className="grid grid-cols-3 gap-1 text-[9px]">
@@ -138,9 +148,11 @@ export function ArtianForgePanel({
             const cfg = ARTIAN_TRAIT_CONFIG[el];
             const qty = state.materials[cfg.gemId] ?? 0;
             return (
-              <div
+              <button
                 key={el}
-                className="px-1.5 py-1 rounded-lg bg-black/35 border border-white/6 flex items-center justify-between gap-1"
+                type="button"
+                onClick={() => onInspectMaterial(cfg.gemId)}
+                className="px-1.5 py-1 rounded-lg bg-black/35 border border-white/6 flex items-center justify-between gap-1 active:scale-95 transition"
               >
                 <span className="truncate" style={{ color: cfg.color }}>
                   {MATERIALS[cfg.gemId]?.name.replace(/的.+/, '玉') ?? cfg.prefix}
@@ -150,7 +162,7 @@ export function ArtianForgePanel({
                 >
                   ×{qty}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -295,15 +307,21 @@ export function ArtianForgePanel({
             </span>
             {Object.entries(craftCost.materials).map(([mid, qty]) => {
               const have = state.materials[mid] ?? 0;
+              const lacking = have < qty;
               return (
-                <span
+                <button
                   key={mid}
-                  className={`px-1.5 py-0.5 rounded bg-black/45 ${
-                    have >= qty ? 'text-emerald-300' : 'text-rose-400'
+                  type="button"
+                  onClick={() => onInspectMaterial(mid, qty)}
+                  className={`px-1.5 py-0.5 rounded bg-black/45 border transition active:scale-95 ${
+                    lacking
+                      ? 'border-rose-400/45 text-rose-300 underline decoration-dotted'
+                      : 'border-transparent text-emerald-300'
                   }`}
                 >
                   {MATERIALS[mid]?.name ?? mid} {have}/{qty}
-                </span>
+                  {lacking ? ' ⌕' : ''}
+                </button>
               );
             })}
           </div>

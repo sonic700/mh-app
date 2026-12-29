@@ -61,6 +61,7 @@ interface ForgeTabProps {
   onDismantleArtian: (artianId: string) => void;
   onSocketWeaponDecoration: (weaponId: string, slotIndex: number, decoId: string | null) => void;
   onOpenTalentTree: (weaponType: WeaponType) => void;
+  onInspectMaterial: (materialId: string, neededQty?: number) => void;
 }
 
 const SLOT_LABELS: Record<ArmorSlot, string> = {
@@ -95,6 +96,7 @@ export function ForgeTab({
   onDismantleArtian,
   onSocketWeaponDecoration,
   onOpenTalentTree,
+  onInspectMaterial,
 }: ForgeTabProps) {
   const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'artian' | 'decorations'>('armors');
   const [weaponFilter, setWeaponFilter] = useState<WeaponType>(
@@ -800,6 +802,7 @@ export function ForgeTab({
           onEquipWeapon={onCraftOrEquipWeapon}
           onSocketWeaponDecoration={onSocketWeaponDecoration}
           onPreviewWeapon={(wid) => setPreview(wid)}
+          onInspectMaterial={onInspectMaterial}
         />
       )}
       {/* WEAPONS VIEW */}
@@ -974,18 +977,23 @@ export function ForgeTab({
                       {Object.entries(w.craftCost.materials).map(([matId, need]) => {
                         const have = state.materials[matId] ?? 0;
                         const mat = MATERIALS[matId];
+                        const lacking = have < need;
                         return (
-                          <span
+                          <button
                             key={matId}
-                            className={`px-1.5 py-0.5 rounded tabular-nums ${
-                              have >= need
-                                ? 'bg-emerald-500/12 text-emerald-300'
-                                : 'bg-rose-500/12 text-rose-300'
+                            type="button"
+                            onClick={() => onInspectMaterial(matId, need)}
+                            title="点击查看采集/讨伐获取途径"
+                            className={`px-1.5 py-0.5 rounded tabular-nums border transition active:scale-95 ${
+                              lacking
+                                ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted underline-offset-2'
+                                : 'bg-emerald-500/12 border-transparent text-emerald-300'
                             }`}
                           >
                             {mat?.highRankOnly ? '[上]' : ''}
                             {mat?.name ?? matId} {have}/{need}
-                          </span>
+                            {lacking ? ' ⌕' : ''}
+                          </button>
                         );
                       })}
                     </div>
@@ -995,10 +1003,21 @@ export function ForgeTab({
                         <span className="text-[#f2c97d] font-semibold">★ 已强化至满级 (+5)</span>
                       ) : (
                         <>
-                          <span className="text-[#9b9589] tabular-nums">
-                            强化 +{enhLv + 1}：{enhCost.zenny}z · {MATERIALS[enhCost.oreId]?.name}{' '}
-                            {state.materials[enhCost.oreId] ?? 0}/{enhCost.oreQty}
-                          </span>
+                          <div className="flex items-center gap-1 flex-wrap text-[#9b9589] tabular-nums">
+                            <span>强化 +{enhLv + 1}：{enhCost.zenny}z ·</span>
+                            <button
+                              type="button"
+                              onClick={() => onInspectMaterial(enhCost.oreId, enhCost.oreQty)}
+                              className={`px-1 py-[1px] rounded border transition active:scale-95 ${
+                                (state.materials[enhCost.oreId] ?? 0) < enhCost.oreQty
+                                  ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted'
+                                  : 'bg-emerald-500/12 border-transparent text-emerald-300'
+                              }`}
+                            >
+                              {MATERIALS[enhCost.oreId]?.name} {state.materials[enhCost.oreId] ?? 0}/{enhCost.oreQty}
+                              {(state.materials[enhCost.oreId] ?? 0) < enhCost.oreQty ? ' ⌕' : ''}
+                            </button>
+                          </div>
                           <button
                             type="button"
                             disabled={!canEnh}
@@ -1277,10 +1296,21 @@ export function ForgeTab({
                         <span className="text-[#f2c97d] font-semibold">★ 铠玉已强化至满级 (+5)</span>
                       ) : (
                         <>
-                          <span className="text-[#9b9589] tabular-nums">
-                            铠玉强化 +{armEnhLv + 1}：{armEnhCost.zenny}z · {MATERIALS[armEnhCost.sphereId]?.name}{' '}
-                            {state.materials[armEnhCost.sphereId] ?? 0}/{armEnhCost.sphereQty}
-                          </span>
+                          <div className="flex items-center gap-1 flex-wrap text-[#9b9589] tabular-nums">
+                            <span>铠玉强化 +{armEnhLv + 1}：{armEnhCost.zenny}z ·</span>
+                            <button
+                              type="button"
+                              onClick={() => onInspectMaterial(armEnhCost.sphereId, armEnhCost.sphereQty)}
+                              className={`px-1 py-[1px] rounded border transition active:scale-95 ${
+                                (state.materials[armEnhCost.sphereId] ?? 0) < armEnhCost.sphereQty
+                                  ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted'
+                                  : 'bg-emerald-500/12 border-transparent text-emerald-300'
+                              }`}
+                            >
+                              {MATERIALS[armEnhCost.sphereId]?.name} {state.materials[armEnhCost.sphereId] ?? 0}/{armEnhCost.sphereQty}
+                              {(state.materials[armEnhCost.sphereId] ?? 0) < armEnhCost.sphereQty ? ' ⌕' : ''}
+                            </button>
+                          </div>
                           <button
                             type="button"
                             disabled={!canEnhArmor}
@@ -1309,18 +1339,23 @@ export function ForgeTab({
                       {Object.entries(a.craftCost.materials).map(([matId, need]) => {
                         const have = state.materials[matId] ?? 0;
                         const mat = MATERIALS[matId];
+                        const lacking = have < need;
                         return (
-                          <span
+                          <button
                             key={matId}
-                            className={`px-1.5 py-0.5 rounded tabular-nums ${
-                              have >= need
-                                ? 'bg-emerald-500/12 text-emerald-300'
-                                : 'bg-rose-500/12 text-rose-300'
+                            type="button"
+                            onClick={() => onInspectMaterial(matId, need)}
+                            title="点击查看采集/讨伐获取途径"
+                            className={`px-1.5 py-0.5 rounded tabular-nums border transition active:scale-95 ${
+                              lacking
+                                ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted underline-offset-2'
+                                : 'bg-emerald-500/12 border-transparent text-emerald-300'
                             }`}
                           >
                             {mat?.highRankOnly ? '[上]' : ''}
                             {mat?.name ?? matId} {have}/{need}
-                          </span>
+                            {lacking ? ' ⌕' : ''}
+                          </button>
                         );
                       })}
                     </div>
@@ -1425,17 +1460,22 @@ export function ForgeTab({
                     </span>
                     {Object.entries(d.craftCost.materials).map(([matId, need]) => {
                       const have = state.materials[matId] ?? 0;
+                      const lacking = have < need;
                       return (
-                        <span
+                        <button
                           key={matId}
-                          className={`px-1.5 py-0.5 rounded tabular-nums ${
-                            have >= need
-                              ? 'bg-emerald-500/12 text-emerald-300'
-                              : 'bg-rose-500/12 text-rose-300'
+                          type="button"
+                          onClick={() => onInspectMaterial(matId, need)}
+                          title="点击查看采集/讨伐获取途径"
+                          className={`px-1.5 py-0.5 rounded tabular-nums border transition active:scale-95 ${
+                            lacking
+                              ? 'bg-rose-500/15 border-rose-400/45 text-rose-200 underline decoration-dotted underline-offset-2'
+                              : 'bg-emerald-500/12 border-transparent text-emerald-300'
                           }`}
                         >
                           {MATERIALS[matId]?.name ?? matId} {have}/{need}
-                        </span>
+                          {lacking ? ' ⌕' : ''}
+                        </button>
                       );
                     })}
                   </div>

@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { MONSTER_ICON_SPRITES, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { resolveWeapon } from '../engine/artian';
 import { playBountyClaim, playCrownChime, playLootFanfare } from '../engine/soundFx';
+import { STATUS_META } from '../engine/stats';
 import type { SurvivorsRewardBundle, SurvivorsRunSummary } from '../engine/survivorsRewards';
-import type { GameState, HunterDerivedStats } from '../types/game';
+import type { GameState, HunterDerivedStats, StatusType, WeaponType } from '../types/game';
 
 interface SurvivorsMiniGameProps {
   state: GameState;
@@ -25,6 +26,7 @@ interface SkillMeta {
   id: SkillKey;
   icon: string;
   name: string;
+  evoName: string;
   color: string;
   maxLv: number;
   desc: (nextLv: number) => string;
@@ -34,71 +36,113 @@ const SURVIVOR_SKILLS: Record<SkillKey, SkillMeta> = {
   bowgun: {
     id: 'bowgun',
     icon: '🔫',
-    name: '贯通重弩连射',
+    name: '主武连射·贯通弹幕',
+    evoName: '🔥 龙热机关龙弹·加特林',
     color: '#fbbf24',
-    maxLv: 5,
+    maxLv: 6,
     desc: (lv) =>
       lv === 2
-        ? '双联发贯通弹 + 攻速提升'
+        ? '双联发弹幕 + 攻速提升'
         : lv === 3
           ? '三联扇形弹幕 + 穿透+1'
           : lv === 4
-            ? '四联高速重弩 + 伤害+30%'
-            : '龙热五联贯通风暴，清屏割草！',
+            ? '四联高速齐射 + 伤害+30%'
+            : lv === 5
+              ? '五联贯通风暴，割草提速！'
+              : '★超武觉醒：龙热加特林六联狂扫，极速穿透清屏！',
   },
   kinsect: {
     id: 'kinsect',
     icon: '🦟',
     name: '三灯环绕猎虫',
+    evoName: '🦋 苍空爆破粉尘风暴',
     color: '#34d399',
-    maxLv: 5,
+    maxLv: 6,
     desc: (lv) =>
       lv === 1
         ? '召唤 2 只三灯猎虫绕身高速切割击退怪群'
-        : `猎虫增至 ${lv + 1} 只，旋转提速且伤害大涨`,
+        : lv < 6
+          ? `猎虫增至 ${lv + 1} 只，旋转提速且伤害大涨`
+          : '★超武觉醒：7只疾风猎虫高速环绕，命中引爆爆破粉尘范围轰炸！',
   },
   lightning: {
     id: 'lightning',
     icon: '⚡',
     name: '煌雷苍雷天罚',
+    evoName: '🌩 煌雷灭世天罚雷狱',
     color: '#fde047',
-    maxLv: 5,
+    maxLv: 6,
     desc: (lv) =>
       lv === 1
         ? '周期降下苍雷劈杀随机怪群（范围爆炸）'
-        : `同时劈下 ${lv + 1} 道苍雷，雷暴范围扩大`,
+        : lv < 6
+          ? `同时劈下 ${lv + 1} 道苍雷，雷暴范围扩大`
+          : '★超武觉醒：0.7s高频降下7道巨型苍雷雷狱，全屏雷暴！',
   },
   fire_nova: {
     id: 'fire_nova',
     icon: '🔥',
     name: '狱焰爆破火环',
+    evoName: '🌋 狱焰灭尽炼狱火海',
     color: '#f97316',
-    maxLv: 5,
+    maxLv: 6,
     desc: (lv) =>
       lv === 1
         ? '周期向四周引爆深渊火环，强力击退并灼烧怪群'
-        : `火环冷却缩短、爆破半径与灼伤大幅提升 (Lv.${lv})`,
+        : lv < 6
+          ? `火环冷却缩短、爆破半径与灼伤大幅提升 (Lv.${lv})`
+          : '★超武觉醒：超巨型205px炼狱火环高速爆发，强力击退清场！',
   },
   chainblade: {
     id: 'chainblade',
     icon: '🗡',
     name: '锁刃回旋链刃',
+    evoName: '⛓ 锁刃灭绝全屏风暴',
     color: '#c084fc',
-    maxLv: 5,
+    maxLv: 6,
     desc: (lv) =>
       lv === 1
         ? '投掷穿透回旋锁刃，往返收割整条直线兽潮'
-        : `同时投出 ${Math.min(4, lv)} 道高速巨型锁刃回旋切割`,
+        : lv < 6
+          ? `同时投出 ${Math.min(4, lv)} 道高速巨型锁刃回旋切割`
+          : '★超武觉醒：6道巨型紫金锁刃全屏旋转往返，无死角绞杀！',
   },
   magnet_vitality: {
     id: 'magnet_vitality',
     icon: '🧲',
     name: '艾露磁铁·疾走',
+    evoName: '👑 艾露皇冠·永恒磁盾',
     color: '#38bdf8',
-    maxLv: 5,
+    maxLv: 6,
     desc: (lv) =>
-      `经验吸附范围 +45%、移速 +12%、立刻回血 35% (Lv.${lv})`,
+      lv < 6
+        ? `经验吸附范围 +45%、移速 +12%、立刻回血 35% (Lv.${lv})`
+        : '★超武觉醒：超大磁吸光环 + 每2.5s自动回复生命 + 极速疾走！',
   },
+};
+
+interface WeaponSynergySpec {
+  badge: string;
+  startBonus?: Partial<Record<SkillKey, number>>;
+  primaryStyle: 'bolt' | 'slash_arc' | 'heavy_wave';
+  primaryColor?: string;
+}
+
+const WEAPON_NIGHT_SYNERGY: Record<WeaponType, WeaponSynergySpec> = {
+  insect_glaive: { badge: '🦟虫棍·开局2猎虫', startBonus: { kinsect: 1 }, primaryStyle: 'bolt' },
+  longsword: { badge: '⚔太刀·居合月牙斩', primaryStyle: 'slash_arc', primaryColor: '#fb7185' },
+  greatsword: { badge: '🗡大剑·真蓄裂地剑气', primaryStyle: 'heavy_wave', primaryColor: '#f59e0b' },
+  hammer: { badge: '🔨大锤·震地冲击波', primaryStyle: 'heavy_wave', primaryColor: '#fb923c' },
+  dual_blades: { badge: '⚡双剑·开局鬼人链刃', startBonus: { chainblade: 1 }, primaryStyle: 'slash_arc', primaryColor: '#38bdf8' },
+  sns: { badge: '🛡片手·开局回旋刃', startBonus: { chainblade: 1 }, primaryStyle: 'slash_arc', primaryColor: '#34d399' },
+  switch_axe: { badge: '🔥斩斧·开局属性火环', startBonus: { fire_nova: 1 }, primaryStyle: 'slash_arc', primaryColor: '#f97316' },
+  charge_blade: { badge: '⚡盾斧·开局超解火环', startBonus: { fire_nova: 1 }, primaryStyle: 'heavy_wave', primaryColor: '#fbbf24' },
+  gunlance: { badge: '💥铳枪·开局龙击火环', startBonus: { fire_nova: 1 }, primaryStyle: 'heavy_wave', primaryColor: '#f97316' },
+  lance: { badge: '⚡长枪·开局雷鸣突刺', startBonus: { lightning: 1 }, primaryStyle: 'bolt', primaryColor: '#fde047' },
+  hunting_horn: { badge: '🎵狩猎笛·开局响玉雷击', startBonus: { lightning: 1 }, primaryStyle: 'heavy_wave', primaryColor: '#a78bfa' },
+  heavy_bowgun: { badge: '🔫重弩·开局双联贯通', startBonus: { bowgun: 2 }, primaryStyle: 'bolt', primaryColor: '#fbbf24' },
+  light_bowgun: { badge: '🔫轻弩·开局双联速射', startBonus: { bowgun: 2 }, primaryStyle: 'bolt', primaryColor: '#38bdf8' },
+  bow: { badge: '🏹弓·开局双发龙之箭', startBonus: { bowgun: 2 }, primaryStyle: 'bolt', primaryColor: '#34d399' },
 };
 
 const SKILL_KEYS = Object.keys(SURVIVOR_SKILLS) as SkillKey[];
@@ -121,6 +165,11 @@ interface Enemy {
   shootCd: number;
   xpValue: number;
   phase: number;
+  paraTimer: number;
+  poisonTimer: number;
+  poisonTick: number;
+  sleepTimer: number;
+  blastBuild: number;
 }
 
 interface Bullet {
@@ -133,9 +182,18 @@ interface Bullet {
   radius: number;
   color: string;
   life: number;
-  kind: 'bolt' | 'chainblade';
+  kind: 'bolt' | 'slash_arc' | 'heavy_wave' | 'chainblade';
   age: number;
   hitSet: Set<number>;
+  evolved?: boolean;
+}
+
+interface ArenaPickup {
+  id: number;
+  kind: 'vigorwasp' | 'barrel_bomb' | 'gold_magnet';
+  x: number;
+  y: number;
+  life: number;
 }
 
 interface EnemyOrb {
@@ -241,6 +299,8 @@ export function SurvivorsMiniGame({
   const critChance = Math.min(0.65, 0.1 + stats.weaknessAffinity / 180);
   const playerMaxHpBase = Math.round(110 + Math.min(140, stats.defense * 0.28));
   const weaponType = resolveWeapon(state, state.equippedWeaponId).type;
+  const weaponStatus: StatusType = stats.status;
+  const synergySpec = WEAPON_NIGHT_SYNERGY[weaponType];
 
   const latestPropsRef = useRef({
     onFinishRun,
@@ -249,6 +309,7 @@ export function SurvivorsMiniGame({
     critChance,
     playerMaxHpBase,
     weaponType,
+    weaponStatus,
   });
   useEffect(() => {
     latestPropsRef.current = {
@@ -258,6 +319,7 @@ export function SurvivorsMiniGame({
       critChance,
       playerMaxHpBase,
       weaponType,
+      weaponStatus,
     };
   });
 
@@ -271,6 +333,8 @@ export function SurvivorsMiniGame({
     const runCritChance = latestPropsRef.current.critChance;
     const runMaxHpBase = latestPropsRef.current.playerMaxHpBase;
     const runWeaponType = latestPropsRef.current.weaponType;
+    const runStatus = latestPropsRef.current.weaponStatus;
+    const runSynergy = WEAPON_NIGHT_SYNERGY[runWeaponType];
 
     // Preload real MH Wilds Hunter Weapon Portrait & Monster 2x2 Emblem Sheets (0 extra APK bytes!)
     const imgCache: Record<string, HTMLImageElement> = {};
@@ -359,10 +423,14 @@ export function SurvivorsMiniGame({
     let bossKilled = false;
     let level = 1;
     let xp = 0;
-    let xpNeed = 16;
+    let xpNeed = 14;
     let shake = 0;
-    let alertText: string | null = '🌙 百兽夜行开启！单手滑动走位，自动射击割草爆好货！';
-    let alertTimer = 2.6;
+    const statusHint =
+      runStatus !== 'none'
+        ? ` + ${STATUS_META[runStatus].icon}${STATUS_META[runStatus].label}特效弹`
+        : '';
+    let alertText: string | null = `🌙 ${runSynergy.badge}${statusHint}已激活！捡蜜虫/爆桶/磁铁，满级解锁超武！`;
+    let alertTimer = 3.2;
 
     const skills: Record<SkillKey, number> = {
       bowgun: 1,
@@ -371,6 +439,7 @@ export function SurvivorsMiniGame({
       fire_nova: 0,
       chainblade: 0,
       magnet_vitality: 0,
+      ...(runSynergy.startBonus ?? {}),
     };
 
     const player = {
@@ -396,10 +465,13 @@ export function SurvivorsMiniGame({
     const bullets: Bullet[] = [];
     const enemyOrbs: EnemyOrb[] = [];
     const gems: XpGem[] = [];
+    const pickups: ArenaPickup[] = [];
     const fxRings: FxRing[] = [];
     const floatNums: FloatNum[] = [];
 
     let spawnTimer = 0.2;
+    let pickupTimer = 7.5;
+    let magnetHealCd = 2.5;
     let bowgunCd = 0.1;
     let lightningCd = 1.6;
     let novaCd = 2.2;
@@ -502,11 +574,18 @@ export function SurvivorsMiniGame({
         if (skills[key] < SURVIVOR_SKILLS[key].maxLv) {
           skills[key] += 1;
         }
+        if (skills[key] === 6) {
+          alertText = `🌟 【超武进化觉醒！】${SURVIVOR_SKILLS[key].evoName} 已降临战场！`;
+          alertTimer = 3.2;
+          shake = Math.max(shake, 6);
+          playCrownChime(latestPropsRef.current.soundEnabled);
+        } else {
+          playBountyClaim(latestPropsRef.current.soundEnabled);
+        }
         if (key === 'magnet_vitality') {
           player.maxHp += 18;
           player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.35));
         }
-        playBountyClaim(latestPropsRef.current.soundEnabled);
         setLevelUpChoices(null);
         api.paused = false;
       },
@@ -520,6 +599,14 @@ export function SurvivorsMiniGame({
       if (side === 1) return { x: W + pad, y: Math.random() * H };
       if (side === 2) return { x: Math.random() * W, y: H + pad };
       return { x: -pad, y: Math.random() * H };
+    };
+
+    const baseEnemyStatus = {
+      paraTimer: 0,
+      poisonTimer: 0,
+      poisonTick: 0.65,
+      sleepTimer: 0,
+      blastBuild: 0,
     };
 
     const spawnEnemy = (kind: Enemy['kind']) => {
@@ -544,6 +631,7 @@ export function SurvivorsMiniGame({
           shootCd: 99,
           xpValue: 26,
           phase,
+          ...baseEnemyStatus,
         });
         alertText = '⚠ 30s 精英【辟兽】冲锋来袭！击破掉落全屏磁铁！';
         alertTimer = 3.0;
@@ -567,6 +655,7 @@ export function SurvivorsMiniGame({
           shootCd: 1.8,
           xpValue: 40,
           phase,
+          ...baseEnemyStatus,
         });
         alertText = '⚡ 60s 霸主【煌雷龙】降临！注意躲避苍雷弹幕！';
         alertTimer = 3.2;
@@ -590,6 +679,7 @@ export function SurvivorsMiniGame({
           shootCd: 1.7,
           xpValue: 80,
           phase,
+          ...baseEnemyStatus,
         });
         alertText = '👑 终局 BOSS【锁刃龙】降临！击破或撑满 90s 拿 S 级宝玉大奖！';
         alertTimer = 3.8;
@@ -614,6 +704,7 @@ export function SurvivorsMiniGame({
           shootCd: 2.2 + Math.random(),
           xpValue: 6,
           phase,
+          ...baseEnemyStatus,
         });
         return;
       }
@@ -635,29 +726,113 @@ export function SurvivorsMiniGame({
         shootCd: 99,
         xpValue: 4,
         phase,
+        ...baseEnemyStatus,
       });
     };
 
-    const damageEnemy = (e: Enemy, baseDmg: number, knockX = 0, knockY = 0) => {
-      const isCrit = Math.random() < runCritChance;
-      const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 1.55 : 1)));
+    const damageEnemy = (
+      e: Enemy,
+      baseDmg: number,
+      knockX = 0,
+      knockY = 0,
+      opts?: { applyStatus?: boolean; isChainBlast?: boolean; labelColor?: string }
+    ) => {
+      if (e.hp <= 0) return;
+      const isWakeUp = e.sleepTimer > 0 && !opts?.isChainBlast;
+      const paraBonus = e.paraTimer > 0 ? 1.2 : 1;
+      const isCrit = isWakeUp || Math.random() < runCritChance;
+      const dmg = Math.max(
+        1,
+        Math.round(baseDmg * paraBonus * (isWakeUp ? 2.0 : isCrit ? 1.55 : 1))
+      );
+      if (isWakeUp) e.sleepTimer = 0;
       e.hp -= dmg;
       e.hitFlash = 0.12;
       if (e.kind === 'swarm' || e.kind === 'shooter') {
         e.x += knockX;
         e.y += knockY;
       }
-      if (floatNums.length < 28) {
+      if (floatNums.length < 34) {
         floatNums.push({
           x: e.x + (Math.random() - 0.5) * 14,
           y: e.y - e.radius,
-          text: isCrit ? `${dmg}!` : `${dmg}`,
-          color: isCrit ? '#fde047' : '#f8fafc',
-          life: 0.45,
+          text: isWakeUp ? `💤2×${dmg}!` : isCrit ? `${dmg}!` : `${dmg}`,
+          color: opts?.labelColor ?? (isWakeUp ? '#93c5fd' : isCrit ? '#fde047' : '#f8fafc'),
+          life: isWakeUp ? 0.65 : 0.45,
         });
       }
+
+      // Inherit Equipped Main-Weapon Status Ailment (麻痹定身 / 毒传染 / 爆破连锁 / 睡眠2×眠斩!)
+      if (opts?.applyStatus && runStatus !== 'none' && e.hp > 0) {
+        const isBossOrElite = e.kind !== 'swarm' && e.kind !== 'shooter';
+        if (runStatus === 'paralysis' && e.paraTimer <= 0) {
+          if (Math.random() < (isBossOrElite ? 0.1 : 0.28)) {
+            e.paraTimer = isBossOrElite ? 1.1 : 1.85;
+            if (floatNums.length < 34) {
+              floatNums.push({ x: e.x, y: e.y - e.radius - 10, text: '⚡麻痹!', color: '#facc15', life: 0.55 });
+            }
+          }
+        } else if (runStatus === 'poison') {
+          if (Math.random() < 0.46) {
+            e.poisonTimer = 5.0;
+          }
+        } else if (runStatus === 'sleep' && e.sleepTimer <= 0 && !isWakeUp) {
+          if (Math.random() < (isBossOrElite ? 0.08 : 0.22)) {
+            e.sleepTimer = isBossOrElite ? 1.4 : 2.5;
+            if (floatNums.length < 34) {
+              floatNums.push({ x: e.x, y: e.y - e.radius - 10, text: '💤昏睡', color: '#60a5fa', life: 0.55 });
+            }
+          }
+        } else if (runStatus === 'blast' && !opts?.isChainBlast) {
+          e.blastBuild += isBossOrElite ? 22 : 42;
+          if (e.blastBuild >= 100) {
+            e.blastBuild = 0;
+            const blastR = 64;
+            const blastDmg = Math.round(baseDmg * 0.95);
+            fxRings.push({
+              x: e.x,
+              y: e.y,
+              r: 10,
+              maxR: blastR,
+              color: '#fb923c',
+              life: 0.26,
+              maxLife: 0.26,
+              kind: 'nova',
+            });
+            shake = Math.max(shake, 2.8);
+            if (floatNums.length < 34) {
+              floatNums.push({ x: e.x, y: e.y - e.radius - 12, text: `💥${blastDmg}!`, color: '#fb923c', life: 0.6 });
+            }
+            for (const other of enemies) {
+              if (other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= blastR + other.radius) {
+                damageEnemy(other, blastDmg, 0, 0, { isChainBlast: true, labelColor: '#fb923c' });
+              }
+            }
+          }
+        }
+      }
+
       if (e.hp <= 0) {
         kills += 1;
+        // Poison Death Contagion (☠剧毒传染扩散!)
+        if (e.poisonTimer > 0) {
+          const spreadR = 72;
+          fxRings.push({
+            x: e.x,
+            y: e.y,
+            r: 8,
+            maxR: spreadR,
+            color: '#c084fc',
+            life: 0.3,
+            maxLife: 0.3,
+            kind: 'nova',
+          });
+          for (const other of enemies) {
+            if (other.id !== e.id && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= spreadR) {
+              other.poisonTimer = Math.max(other.poisonTimer, 4.5);
+            }
+          }
+        }
         const isElite = e.kind === 'elite_dosha' || e.kind === 'elite_rey';
         const isBoss = e.kind === 'boss_arkveld';
         if (isElite) {
@@ -757,12 +932,45 @@ export function SurvivorsMiniGame({
           spawnEnemy('boss_arkveld');
         }
 
-        // 3. Auto-Fire Weapon Skills
-        // 3A. Bowgun Piercing Bolts
+        // 2-B. Arena Random Pickups Spawner (💚回复蜜虫 / 💣大爆弹桶G / 🧲黄金磁铁)
+        pickupTimer -= dt;
+        if (pickupTimer <= 0 && pickups.length < 3) {
+          pickupTimer = 10.5;
+          const roll = Math.random();
+          const kind: ArenaPickup['kind'] =
+            player.hp < player.maxHp * 0.65 && roll < 0.5
+              ? 'vigorwasp'
+              : roll < 0.36
+                ? 'vigorwasp'
+                : roll < 0.72
+                  ? 'barrel_bomb'
+                  : 'gold_magnet';
+          pickups.push({
+            id: nextId++,
+            kind,
+            x: 42 + Math.random() * Math.max(40, W - 84),
+            y: 86 + Math.random() * Math.max(80, H - 172),
+            life: 24,
+          });
+        }
+
+        // Lv.6 Evolved Magnet Vitality: Eternal Shield Auto-Heal!
+        if (skills.magnet_vitality >= 6) {
+          magnetHealCd -= dt;
+          if (magnetHealCd <= 0) {
+            magnetHealCd = 2.5;
+            const healAmt = Math.max(6, Math.round(player.maxHp * 0.05));
+            player.hp = Math.min(player.maxHp, player.hp + healAmt);
+          }
+        }
+
+        // 3. Auto-Fire Weapon Skills (with Lv.6 Super-Weapon Evolutions & Main-Weapon Style!)
+        // 3A. Primary Attack (Bowgun Gatling / Longsword Iai Crescent / Greatsword-Hammer Cleave Wave)
         bowgunCd -= dt;
         if (bowgunCd <= 0 && enemies.length > 0) {
           const lv = skills.bowgun;
-          bowgunCd = Math.max(0.22, 0.56 - (lv - 1) * 0.08);
+          const isEvo = lv >= 6;
+          bowgunCd = isEvo ? 0.13 : Math.max(0.22, 0.54 - (lv - 1) * 0.075);
           let nearest = enemies[0];
           let minD = Infinity;
           for (const e of enemies) {
@@ -774,59 +982,83 @@ export function SurvivorsMiniGame({
           }
           const baseAng = Math.atan2(nearest.y - player.y, nearest.x - player.x);
           player.aimAngle = baseAng;
-          const count = lv;
-          const spread = count === 1 ? 0 : 0.14;
+          const count = isEvo ? 6 : lv;
+          const spread = count === 1 ? 0 : isEvo ? 0.11 : 0.14;
+          const pStyle = runSynergy.primaryStyle;
+          const baseColor =
+            runStatus !== 'none'
+              ? STATUS_META[runStatus].color
+              : isEvo
+                ? '#fb923c'
+                : (runSynergy.primaryColor ?? (lv >= 5 ? '#f97316' : '#fbbf24'));
           for (let i = 0; i < count; i++) {
-            const ang = baseAng + (i - (count - 1) / 2) * spread;
+            const ang = baseAng + (i - (count - 1) / 2) * spread + (isEvo ? (Math.random() - 0.5) * 0.05 : 0);
+            const speed = pStyle === 'heavy_wave' ? 350 : pStyle === 'slash_arc' ? 390 : isEvo ? 480 : 420;
             bullets.push({
               x: player.x,
               y: player.y,
-              vx: Math.cos(ang) * 420,
-              vy: Math.sin(ang) * 420,
-              damage: Math.round((24 + lv * 7) * runPowerBonus),
-              pierce: lv >= 3 ? 2 : 1,
-              radius: 5,
-              color: lv >= 5 ? '#f97316' : '#fbbf24',
+              vx: Math.cos(ang) * speed,
+              vy: Math.sin(ang) * speed,
+              damage: Math.round((24 + lv * 7.5 + (isEvo ? 10 : 0)) * runPowerBonus),
+              pierce: isEvo ? 4 : pStyle !== 'bolt' ? Math.max(2, lv >= 3 ? 3 : 2) : lv >= 3 ? 2 : 1,
+              radius: pStyle === 'heavy_wave' ? 11 : pStyle === 'slash_arc' ? 9 : isEvo ? 6.5 : 5,
+              color: baseColor,
               life: 1.5,
-              kind: 'bolt',
+              kind: pStyle,
               age: 0,
               hitSet: new Set(),
+              evolved: isEvo,
             });
           }
         }
 
-        // 3B. Orbiting Kinsect Blades
+        // 3B. Orbiting Kinsect Blades (Lv.6 Evolved: 7 Blazing Kinsects + Powder Explosions!)
         if (skills.kinsect > 0) {
           const kLv = skills.kinsect;
-          const kCount = kLv + 1;
-          const orbitR = 54 + kLv * 5;
-          player.orbitAngle += dt * (3.1 + kLv * 0.35);
+          const isEvo = kLv >= 6;
+          const kCount = isEvo ? 7 : kLv + 1;
+          const orbitR = isEvo ? 82 : 54 + kLv * 5;
+          player.orbitAngle += dt * (isEvo ? 5.6 : 3.1 + kLv * 0.35);
           for (let i = 0; i < kCount; i++) {
             const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
             const kx = player.x + Math.cos(ang) * orbitR;
             const ky = player.y + Math.sin(ang) * orbitR;
             for (const e of enemies) {
-              if (e.hp > 0 && e.hitFlash <= 0 && Math.hypot(e.x - kx, e.y - ky) < e.radius + 11) {
+              if (e.hp > 0 && e.hitFlash <= 0 && Math.hypot(e.x - kx, e.y - ky) < e.radius + (isEvo ? 14 : 11)) {
                 const pushAng = Math.atan2(e.y - player.y, e.x - player.x);
-                damageEnemy(
-                  e,
-                  Math.round((18 + kLv * 8) * runPowerBonus),
-                  Math.cos(pushAng) * 14,
-                  Math.sin(pushAng) * 14
-                );
+                const kDmg = Math.round((18 + kLv * 8.5 + (isEvo ? 12 : 0)) * runPowerBonus);
+                damageEnemy(e, kDmg, Math.cos(pushAng) * 16, Math.sin(pushAng) * 16, { applyStatus: true });
+                if (isEvo) {
+                  fxRings.push({
+                    x: kx,
+                    y: ky,
+                    r: 6,
+                    maxR: 48,
+                    color: '#34d399',
+                    life: 0.22,
+                    maxLife: 0.22,
+                    kind: 'nova',
+                  });
+                  for (const splash of enemies) {
+                    if (splash.id !== e.id && splash.hp > 0 && Math.hypot(splash.x - kx, splash.y - ky) <= 48) {
+                      damageEnemy(splash, Math.round(kDmg * 0.65), 0, 0, { isChainBlast: true, labelColor: '#34d399' });
+                    }
+                  }
+                }
               }
             }
           }
         }
 
-        // 3C. Rey Dau Thunder Strikes
+        // 3C. Rey Dau Thunder Strikes (Lv.6 Evolved: 7 Massive Sky-Bolts every 0.7s!)
         if (skills.lightning > 0) {
           lightningCd -= dt;
           if (lightningCd <= 0 && enemies.length > 0) {
             const lLv = skills.lightning;
-            lightningCd = Math.max(0.85, 2.0 - lLv * 0.22);
-            const strikes = lLv + 1;
-            const aoeR = 46 + lLv * 7;
+            const isEvo = lLv >= 6;
+            lightningCd = isEvo ? 0.68 : Math.max(0.85, 2.0 - lLv * 0.22);
+            const strikes = isEvo ? 7 : lLv + 1;
+            const aoeR = isEvo ? 92 : 46 + lLv * 7;
             for (let s = 0; s < strikes; s++) {
               const target = enemies[Math.floor(Math.random() * enemies.length)];
               if (!target) break;
@@ -835,75 +1067,78 @@ export function SurvivorsMiniGame({
                 y: target.y,
                 r: 8,
                 maxR: aoeR,
-                color: '#fde047',
-                life: 0.28,
-                maxLife: 0.28,
+                color: isEvo ? '#67e8f9' : '#fde047',
+                life: 0.3,
+                maxLife: 0.3,
                 kind: 'lightning',
               });
               for (const e of enemies) {
                 if (e.hp > 0 && Math.hypot(e.x - target.x, e.y - target.y) <= aoeR + e.radius) {
-                  damageEnemy(e, Math.round((34 + lLv * 12) * runPowerBonus));
+                  damageEnemy(e, Math.round((34 + lLv * 12 + (isEvo ? 18 : 0)) * runPowerBonus));
                 }
               }
             }
           }
         }
 
-        // 3D. Nu Udra Fire Nova
+        // 3D. Nu Udra Fire Nova (Lv.6 Evolved: 205px Hellfire Ring!)
         if (skills.fire_nova > 0) {
           novaCd -= dt;
           if (novaCd <= 0) {
             const fLv = skills.fire_nova;
-            novaCd = Math.max(1.3, 3.0 - fLv * 0.34);
-            const maxR = 88 + fLv * 18;
+            const isEvo = fLv >= 6;
+            novaCd = isEvo ? 1.05 : Math.max(1.3, 3.0 - fLv * 0.34);
+            const maxR = isEvo ? 205 : 88 + fLv * 18;
             fxRings.push({
               x: player.x,
               y: player.y,
-              r: 14,
+              r: 16,
               maxR,
-              color: '#f97316',
-              life: 0.36,
-              maxLife: 0.36,
+              color: isEvo ? '#ef4444' : '#f97316',
+              life: 0.38,
+              maxLife: 0.38,
               kind: 'nova',
             });
-            shake = Math.max(shake, 3.5);
+            shake = Math.max(shake, isEvo ? 5.5 : 3.5);
             for (const e of enemies) {
               const dist = Math.hypot(e.x - player.x, e.y - player.y);
               if (e.hp > 0 && dist <= maxR + e.radius) {
                 const ang = Math.atan2(e.y - player.y, e.x - player.x);
                 damageEnemy(
                   e,
-                  Math.round((28 + fLv * 11) * runPowerBonus),
-                  Math.cos(ang) * 26,
-                  Math.sin(ang) * 26
+                  Math.round((28 + fLv * 11 + (isEvo ? 18 : 0)) * runPowerBonus),
+                  Math.cos(ang) * (isEvo ? 36 : 26),
+                  Math.sin(ang) * (isEvo ? 36 : 26)
                 );
               }
             }
           }
         }
 
-        // 3E. Arkveld Boomerang Chainblades
+        // 3E. Arkveld Boomerang Chainblades (Lv.6 Evolved: 6 Giant Full-Screen Scythes!)
         if (skills.chainblade > 0) {
           chainCd -= dt;
           if (chainCd <= 0) {
             const cLv = skills.chainblade;
-            chainCd = Math.max(0.8, 1.85 - cLv * 0.2);
-            const count = Math.min(4, cLv);
+            const isEvo = cLv >= 6;
+            chainCd = isEvo ? 0.65 : Math.max(0.8, 1.85 - cLv * 0.2);
+            const count = isEvo ? 6 : Math.min(4, cLv);
             for (let i = 0; i < count; i++) {
               const ang = (Math.PI * 2 * i) / count + elapsed * 1.4;
               bullets.push({
                 x: player.x,
                 y: player.y,
-                vx: Math.cos(ang) * 320,
-                vy: Math.sin(ang) * 320,
-                damage: Math.round((30 + cLv * 10) * runPowerBonus),
+                vx: Math.cos(ang) * (isEvo ? 390 : 320),
+                vy: Math.sin(ang) * (isEvo ? 390 : 320),
+                damage: Math.round((30 + cLv * 10 + (isEvo ? 18 : 0)) * runPowerBonus),
                 pierce: 99,
-                radius: 10,
-                color: '#c084fc',
-                life: 1.5,
+                radius: isEvo ? 15 : 10,
+                color: isEvo ? '#f0abfc' : '#c084fc',
+                life: isEvo ? 1.85 : 1.5,
                 kind: 'chainblade',
                 age: 0,
                 hitSet: new Set(),
+                evolved: isEvo,
               });
             }
           }
@@ -927,7 +1162,7 @@ export function SurvivorsMiniGame({
               if (e.hp <= 0 || b.hitSet.has(e.id)) continue;
               if (Math.hypot(e.x - b.x, e.y - b.y) < e.radius + b.radius) {
                 b.hitSet.add(e.id);
-                damageEnemy(e, b.damage, b.vx * 0.015, b.vy * 0.015);
+                damageEnemy(e, b.damage, b.vx * 0.015, b.vy * 0.015, { applyStatus: true });
                 b.pierce -= 1;
                 if (b.pierce <= 0) {
                   remove = true;
@@ -947,12 +1182,30 @@ export function SurvivorsMiniGame({
             continue;
           }
           if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+          if (e.paraTimer > 0) e.paraTimer = Math.max(0, e.paraTimer - dt);
+          if (e.sleepTimer > 0) e.sleepTimer = Math.max(0, e.sleepTimer - dt);
+          if (e.poisonTimer > 0) {
+            e.poisonTimer = Math.max(0, e.poisonTimer - dt);
+            e.poisonTick -= dt;
+            if (e.poisonTick <= 0 && e.hp > 0) {
+              e.poisonTick = 0.65;
+              const pDmg = Math.max(8, Math.round(14 * runPowerBonus));
+              damageEnemy(e, pDmg, 0, 0, { isChainBlast: true, labelColor: '#c084fc' });
+              if (e.hp <= 0) {
+                enemies.splice(i, 1);
+                continue;
+              }
+            }
+          }
+          const immobilized = e.paraTimer > 0 || e.sleepTimer > 0;
           const ang = Math.atan2(player.y - e.y, player.x - e.x);
-          e.x += Math.cos(ang) * e.speed * dt;
-          e.y += Math.sin(ang) * e.speed * dt;
+          if (!immobilized) {
+            e.x += Math.cos(ang) * e.speed * dt;
+            e.y += Math.sin(ang) * e.speed * dt;
+          }
 
-          // Ranged enemies / Bosses fire dodgeable orbs
-          if (e.shootCd < 50) {
+          // Ranged enemies / Bosses fire dodgeable orbs (paused while Paralyzed or Sleeping!)
+          if (!immobilized && e.shootCd < 50) {
             e.shootCd -= dt;
             if (e.shootCd <= 0) {
               if (e.kind === 'boss_arkveld') {
@@ -1036,6 +1289,49 @@ export function SurvivorsMiniGame({
           }
         }
 
+        // 6-B. Arena Random Pickups Interaction (💚回复蜜虫 / 💣大爆弹桶G / 🧲黄金磁铁)
+        for (let i = pickups.length - 1; i >= 0; i--) {
+          const p = pickups[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            pickups.splice(i, 1);
+            continue;
+          }
+          if (Math.hypot(player.x - p.x, player.y - p.y) < 28) {
+            pickups.splice(i, 1);
+            if (p.kind === 'vigorwasp') {
+              const heal = Math.round(player.maxHp * 0.35);
+              player.hp = Math.min(player.maxHp, player.hp + heal);
+              player.invuln = Math.max(player.invuln, 0.8);
+              fxRings.push({ x: p.x, y: p.y, r: 8, maxR: 52, color: '#34d399', life: 0.3, maxLife: 0.3, kind: 'nova' });
+              floatNums.push({ x: player.x, y: player.y - 22, text: `💚+${heal}`, color: '#34d399', life: 0.8 });
+              alertText = `💚 采破【回复蜜虫】！瞬间回复 ${heal} 体力！`;
+              alertTimer = 2.0;
+              playBountyClaim(latestPropsRef.current.soundEnabled);
+            } else if (p.kind === 'barrel_bomb') {
+              const bombR = 155;
+              const bombDmg = Math.round(145 * runPowerBonus);
+              fxRings.push({ x: p.x, y: p.y, r: 16, maxR: bombR, color: '#fb923c', life: 0.45, maxLife: 0.45, kind: 'nova' });
+              shake = 9;
+              for (const e of enemies) {
+                if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= bombR + e.radius) {
+                  const ang = Math.atan2(e.y - p.y, e.x - p.x);
+                  damageEnemy(e, bombDmg, Math.cos(ang) * 32, Math.sin(ang) * 32, { isChainBlast: true, labelColor: '#fb923c' });
+                }
+              }
+              alertText = '💣 引爆【大爆弹桶G】！巨型爆风横扫全场兽潮！';
+              alertTimer = 2.2;
+              playCrownChime(latestPropsRef.current.soundEnabled);
+            } else {
+              magnetVacuumTimer = 3.8;
+              fxRings.push({ x: p.x, y: p.y, r: 10, maxR: 78, color: '#fde047', life: 0.35, maxLife: 0.35, kind: 'nova' });
+              alertText = '🧲 拾取【艾露黄金磁铁】！全屏龙脉结晶疯狂吸入！';
+              alertTimer = 2.2;
+              playBountyClaim(latestPropsRef.current.soundEnabled);
+            }
+          }
+        }
+
         // 6. XP Gems & Magnet Vacuum
         const pickupR = magnetVacuumTimer > 0 ? 600 : 62 * (1 + skills.magnet_vitality * 0.45);
         for (let i = gems.length - 1; i >= 0; i--) {
@@ -1048,12 +1344,12 @@ export function SurvivorsMiniGame({
           }
           if (Math.hypot(player.x - g.x, player.y - g.y) < 16) {
             xp += g.value;
-            if (g.magnetAll) magnetVacuumTimer = 2.0;
+            if (g.magnetAll) magnetVacuumTimer = 2.2;
             gems.splice(i, 1);
             if (xp >= xpNeed) {
               xp -= xpNeed;
               level += 1;
-              xpNeed = Math.round(xpNeed * 1.38 + 6);
+              xpNeed = Math.round(xpNeed * 1.26 + 5);
               openLevelUp();
               break;
             }
@@ -1218,6 +1514,76 @@ export function SurvivorsMiniGame({
         ctx.restore();
       }
 
+      // Arena Random Pickups (💚回复蜜虫 / 💣大爆弹桶G / 🧲黄金磁铁)
+      for (const p of pickups) {
+        const pulse = 1 + Math.sin(elapsed * 7 + p.id) * 0.12;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(pulse, pulse);
+        // Glowing diamond beacon underneath
+        const pCol =
+          p.kind === 'vigorwasp' ? '#34d399' : p.kind === 'barrel_bomb' ? '#fb923c' : '#fde047';
+        drawPolygonPath(0, 0, 17, 4, Math.PI / 4);
+        ctx.fillStyle = `${pCol}26`;
+        ctx.fill();
+        ctx.strokeStyle = pCol;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        if (p.kind === 'vigorwasp') {
+          // Winged Emerald Vigorwasp Honey-Sac Silhouette
+          ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.beginPath();
+          ctx.ellipse(-7, -5, 6, 2.8, -0.5, 0, Math.PI * 2);
+          ctx.ellipse(7, -5, 6, 2.8, 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.moveTo(0, -8);
+          ctx.lineTo(6.5, 1);
+          ctx.lineTo(0, 9);
+          ctx.lineTo(-6.5, 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ecfdf5';
+          ctx.fillRect(-1.2, -3, 2.4, 6);
+          ctx.fillRect(-3.5, -0.8, 7, 2.2);
+        } else if (p.kind === 'barrel_bomb') {
+          // Classic MH Mega Barrel Bomb G with yellow/red bands & spark fuse
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(-8, -8, 16, 16);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(-8, -3, 16, 6);
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(-8, -8, 16, 16);
+          // Sparking fuse
+          ctx.strokeStyle = '#fffbeb';
+          ctx.beginPath();
+          ctx.moveTo(0, -8);
+          ctx.quadraticCurveTo(5, -13, 8, -11);
+          ctx.stroke();
+          drawStarPath(8, -11, 4, 1.8, 5, elapsed * 14);
+          ctx.fillStyle = '#fde047';
+          ctx.fill();
+        } else {
+          // Golden U-shaped Horseshoe Magnet
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, -1, 7, Math.PI, 0, false);
+          ctx.lineTo(7, 7);
+          ctx.moveTo(-7, -1);
+          ctx.lineTo(-7, 7);
+          ctx.stroke();
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(-9.5, 4, 5, 4);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(4.5, 4, 5, 4);
+        }
+        ctx.restore();
+      }
+
       // Enemies (Real MH Wilds Tribal Monster Emblems inside Custom Crest Silhouettes!)
       for (const e of enemies) {
         ctx.save();
@@ -1294,22 +1660,49 @@ export function SurvivorsMiniGame({
         }
         ctx.restore();
 
-        // Crisp colored border frame
+        // Crisp colored border frame (tint by active status ailment!)
         defineEnemyShape();
         ctx.strokeStyle =
           e.hitFlash > 0
             ? '#ffffff'
-            : e.kind === 'boss_arkveld'
-              ? '#e879f9'
-              : e.kind === 'elite_rey'
-                ? '#fde047'
-                : e.kind === 'elite_dosha'
-                  ? '#f59e0b'
-                  : e.kind === 'shooter'
-                    ? '#fb7185'
-                    : e.color;
+            : e.paraTimer > 0
+              ? '#facc15'
+              : e.sleepTimer > 0
+                ? '#60a5fa'
+                : e.poisonTimer > 0
+                  ? '#c084fc'
+                  : e.kind === 'boss_arkveld'
+                    ? '#e879f9'
+                    : e.kind === 'elite_rey'
+                      ? '#fde047'
+                      : e.kind === 'elite_dosha'
+                        ? '#f59e0b'
+                        : e.kind === 'shooter'
+                          ? '#fb7185'
+                          : e.color;
         ctx.lineWidth = e.kind === 'boss_arkveld' ? 3 : e.kind === 'swarm' ? 1.8 : 2.4;
         ctx.stroke();
+
+        // Active Status Ailment Indicator above enemy (⚡麻痹 / ☠毒 / 💤Zzz)
+        if (e.paraTimer > 0) {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(cx - e.radius, cy - 4);
+          ctx.lineTo(cx - 2, cy - e.radius * 0.6);
+          ctx.lineTo(cx + 3, cy + 2);
+          ctx.lineTo(cx + e.radius, cy - 5);
+          ctx.stroke();
+        } else if (e.sleepTimer > 0) {
+          ctx.font = 'bold 10px system-ui, sans-serif';
+          ctx.fillStyle = '#93c5fd';
+          ctx.textAlign = 'center';
+          ctx.fillText('Zzz', cx + e.radius * 0.6, cy - e.radius - 2);
+        } else if (e.poisonTimer > 0) {
+          ctx.fillStyle = 'rgba(192,132,252,0.85)';
+          ctx.fillRect(cx - 3, cy - e.radius - 5, 3, 3);
+          ctx.fillRect(cx + 2, cy - e.radius - 8, 2.5, 2.5);
+        }
 
         // Elite / Boss crown tag + HP bar
         if (e.kind !== 'swarm') {
@@ -1324,8 +1717,9 @@ export function SurvivorsMiniGame({
 
       // Orbiting Kinsect Blades (Winged MH Beetle/Dragonfly Silhouettes!)
       if (skills.kinsect > 0) {
-        const kCount = skills.kinsect + 1;
-        const orbitR = 54 + skills.kinsect * 5;
+        const isEvoK = skills.kinsect >= 6;
+        const kCount = isEvoK ? 7 : skills.kinsect + 1;
+        const orbitR = isEvoK ? 82 : 54 + skills.kinsect * 5;
         for (let i = 0; i < kCount; i++) {
           const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
           const kx = player.x + Math.cos(ang) * orbitR;
@@ -1420,14 +1814,16 @@ export function SurvivorsMiniGame({
       ctx.stroke();
       ctx.restore();
 
-      // Player Bullets (Piercing Bowgun Tracer Bolts & Spinning Arkveld Crescent Chainblades!)
+      // Player Bullets (Piercing Bolts, Iai Crescent Slash Arcs, Heavy Golden Waves & Spinning Chainblades!)
       for (const b of bullets) {
         ctx.save();
         ctx.translate(b.x, b.y);
         if (b.kind === 'chainblade') {
           // Spinning twin-crescent Arkveld Chainblade shuriken
+          const sc = b.evolved ? 1.45 : 1;
+          ctx.scale(sc, sc);
           ctx.rotate(b.age * 16);
-          ctx.fillStyle = '#c084fc';
+          ctx.fillStyle = b.color;
           ctx.strokeStyle = '#f5d0fe';
           ctx.lineWidth = 1.6;
           for (let side = 0; side < 2; side++) {
@@ -1443,20 +1839,35 @@ export function SurvivorsMiniGame({
           ctx.fillStyle = '#fff';
           drawPolygonPath(0, 0, 3.2, 4, Math.PI / 4);
           ctx.fill();
+        } else if (b.kind === 'slash_arc' || b.kind === 'heavy_wave') {
+          // Wide Crescent Iai Slash Wave / Greatsword Cleave Arc!
+          const ang = Math.atan2(b.vy, b.vx);
+          ctx.rotate(ang);
+          const arcR = b.kind === 'heavy_wave' ? (b.evolved ? 17 : 13) : (b.evolved ? 14 : 11);
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, arcR, -Math.PI * 0.42, Math.PI * 0.42, false);
+          ctx.quadraticCurveTo(arcR * 0.15, 0, Math.cos(-Math.PI * 0.42) * arcR, Math.sin(-Math.PI * 0.42) * arcR);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
         } else {
           // Elongated Piercing Bowgun Bolt with Glowing Tail
           const ang = Math.atan2(b.vy, b.vx);
           ctx.rotate(ang);
-          const grad = ctx.createLinearGradient(-16, 0, 9, 0);
+          const len = b.evolved ? 22 : 16;
+          const grad = ctx.createLinearGradient(-len, 0, 10, 0);
           grad.addColorStop(0, 'rgba(251,191,36,0)');
           grad.addColorStop(0.55, b.color);
           grad.addColorStop(1, '#ffffff');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(10, 0);
-          ctx.lineTo(1, -3.6);
-          ctx.lineTo(-16, 0);
-          ctx.lineTo(1, 3.6);
+          ctx.moveTo(11, 0);
+          ctx.lineTo(1, b.evolved ? -4.4 : -3.6);
+          ctx.lineTo(-len, 0);
+          ctx.lineTo(1, b.evolved ? 4.4 : 3.6);
           ctx.closePath();
           ctx.fill();
         }
@@ -1618,22 +2029,45 @@ export function SurvivorsMiniGame({
             </div>
           </div>
 
-          {/* Active Skills Strip */}
+          {/* Active Skills & Main-Weapon/Status Synergy Strip */}
           <div className="flex items-center gap-1 overflow-x-auto">
-            {SKILL_KEYS.filter((k) => hud.skills[k] > 0).map((k) => (
+            <span className="px-1.5 py-[1px] rounded bg-amber-500/18 border border-amber-400/45 text-[9px] font-extrabold text-amber-200 shrink-0">
+              {synergySpec.badge}
+            </span>
+            {weaponStatus !== 'none' && (
               <span
-                key={k}
-                className="px-1.5 py-[1px] rounded bg-black/50 border text-[9px] font-bold shrink-0 tabular-nums"
+                className="px-1.5 py-[1px] rounded border text-[9px] font-extrabold shrink-0"
                 style={{
-                  color: SURVIVOR_SKILLS[k].color,
-                  borderColor: `${SURVIVOR_SKILLS[k].color}55`,
+                  color: STATUS_META[weaponStatus].color,
+                  borderColor: `${STATUS_META[weaponStatus].color}66`,
+                  backgroundColor: STATUS_META[weaponStatus].bg,
                 }}
               >
-                {SURVIVOR_SKILLS[k].icon}Lv.{hud.skills[k]}
+                {STATUS_META[weaponStatus].icon}
+                {STATUS_META[weaponStatus].label}弹
               </span>
-            ))}
+            )}
+            {SKILL_KEYS.filter((k) => hud.skills[k] > 0).map((k) => {
+              const lv = hud.skills[k];
+              const isEvo = lv >= 6;
+              return (
+                <span
+                  key={k}
+                  className={`px-1.5 py-[1px] rounded border text-[9px] font-bold shrink-0 tabular-nums ${
+                    isEvo ? 'bg-gradient-to-r from-amber-500/35 to-purple-500/35 animate-pulse' : 'bg-black/50'
+                  }`}
+                  style={{
+                    color: isEvo ? '#fde047' : SURVIVOR_SKILLS[k].color,
+                    borderColor: isEvo ? '#fde047' : `${SURVIVOR_SKILLS[k].color}55`,
+                  }}
+                >
+                  {SURVIVOR_SKILLS[k].icon}
+                  {isEvo ? '★超武' : `Lv.${lv}`}
+                </span>
+              );
+            })}
             <span className="ml-auto text-[9px] text-[#9b9589] shrink-0">
-              装备联动×{powerBonus.toFixed(2)}
+              ×{powerBonus.toFixed(2)}
             </span>
           </div>
         </header>
@@ -1684,20 +2118,34 @@ export function SurvivorsMiniGame({
                   {levelUpChoices.map((k) => {
                     const meta = SURVIVOR_SKILLS[k];
                     const nextLv = (hud.skills[k] ?? 0) + 1;
+                    const isEvo = nextLv >= 6;
                     return (
                       <button
                         key={k}
                         type="button"
                         onClick={() => engineRef.current?.pickSkill(k)}
-                        className="w-full p-2.5 rounded-xl bg-black/50 border text-left transition active:scale-95 hover:bg-white/5"
-                        style={{ borderColor: `${meta.color}66` }}
+                        className={`w-full p-2.5 rounded-xl border text-left transition active:scale-95 hover:bg-white/5 ${
+                          isEvo
+                            ? 'bg-gradient-to-r from-amber-950/80 via-purple-950/75 to-amber-950/80 shadow-[0_0_16px_rgba(253,224,71,0.35)]'
+                            : 'bg-black/50'
+                        }`}
+                        style={{ borderColor: isEvo ? '#fde047' : `${meta.color}66` }}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black" style={{ color: meta.color }}>
-                            {meta.icon} {meta.name}
+                          <span
+                            className="text-xs font-black"
+                            style={{ color: isEvo ? '#fde047' : meta.color }}
+                          >
+                            {isEvo ? meta.evoName : `${meta.icon} ${meta.name}`}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-bold text-[#f6ecd7]">
-                            {nextLv === 1 ? 'NEW!' : `Lv.${nextLv}`}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black ${
+                              isEvo
+                                ? 'bg-amber-400 text-[#180f02]'
+                                : 'bg-white/10 text-[#f6ecd7]'
+                            }`}
+                          >
+                            {isEvo ? '★超武进化!' : nextLv === 1 ? 'NEW!' : `Lv.${nextLv}`}
                           </span>
                         </div>
                         <div className="mt-1 text-[10px] text-[#cfc7b8] leading-snug">

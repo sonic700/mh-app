@@ -31,6 +31,7 @@ import { computeWeaponTalentEffects, getWeaponMasteryProgress } from './weaponTa
 import { computeReactionRates } from './tactics';
 import { computeCrownSummary, getMonsterResearchInfo, rollMonsterSizeEncounter } from './crowns';
 import { generateInvestigations, INVESTIGATION_REFRESH_COST } from './investigations';
+import { resolveMaterialSources } from './materialSources';
 import {
   computeOfflineProgress,
   stepGameState,
@@ -1034,4 +1035,39 @@ it('怪猎经典4大异常状态（毒/麻痹/爆破/睡眠）：武器专属异
   const restored = importSaveCode(exportSaveCode(artState))!;
   expect(restored.artianWeapons[0].status).toBe('paralysis');
   expect(computeHunterStats(restored).status).toBe('paralysis');
+});
+
+it('缺啥点啥素材获取来源解析（燕雀石下位采集、上位矿解禁判断、怪物掉落与R8百兽夜行捷径）', () => {
+  const hr2State: GameState = { ...createInitialGameState(1000), hr: 2 };
+  // 1. 燕雀石 (machalite_ore): Scarlet Forest (HR2 unlocked) & Oilwell Basin (HR4 locked), low rank gather
+  const machaliteSources = resolveMaterialSources(hr2State, 'machalite_ore');
+  expect(machaliteSources.length).toBeGreaterThanOrEqual(2);
+  const forestOpt = machaliteSources.find((o) => o.kind === 'gather' && o.zoneId === 'scarlet_forest');
+  expect(forestOpt).toBeDefined();
+  expect(forestOpt!.unlocked).toBe(true);
+  if (forestOpt?.kind === 'gather') {
+    expect(forestOpt.difficulty).toBe('low');
+  }
+  const oilwellOpt = machaliteSources.find((o) => o.kind === 'gather' && o.zoneId === 'oilwell_basin');
+  expect(oilwellOpt?.unlocked).toBe(false);
+
+  // 2. 上位矿石 灵鹤石 (carbalite_ore): locked before clearing LR Zoh Shia, unlocked after!
+  const lockedCarb = resolveMaterialSources(hr2State, 'carbalite_ore');
+  expect(lockedCarb.length).toBeGreaterThan(0);
+  expect(lockedCarb.every((o) => !o.unlocked)).toBe(true);
+
+  const hrUnlockedState: GameState = {
+    ...hr2State,
+    hr: 8,
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+  const unlockedCarb = resolveMaterialSources(hrUnlockedState, 'carbalite_ore');
+  expect(unlockedCarb.some((o) => o.kind === 'gather' && o.unlocked && o.difficulty === 'high')).toBe(true);
+
+  // 3. 古代机械零件(R8) includes both Apex Hunt & Night Parade shortcut!
+  const artianSources = resolveMaterialSources(hrUnlockedState, 'artian_part_r8');
+  expect(artianSources.some((o) => o.kind === 'hunt')).toBe(true);
+  expect(artianSources.some((o) => o.kind === 'night_parade' && o.unlocked)).toBe(true);
 });

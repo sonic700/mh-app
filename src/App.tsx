@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BagTab } from './components/BagTab';
 import { ForgeTab } from './components/ForgeTab';
 import { HuntTab } from './components/HuntTab';
+import { MaterialSourceModal } from './components/MaterialSourceModal';
 import { NpcsTab } from './components/NpcsTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
 import { SurvivorsMiniGame } from './components/SurvivorsMiniGame';
@@ -79,6 +80,10 @@ export function App() {
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [nightParadeOpen, setNightParadeOpen] = useState(false);
   const [talentModalWeapon, setTalentModalWeapon] = useState<WeaponType | null>(null);
+  const [inspectMaterial, setInspectMaterial] = useState<{
+    materialId: string;
+    neededQty?: number;
+  } | null>(null);
   const nightParadeOpenRef = useRef(nightParadeOpen);
   useEffect(() => {
     nightParadeOpenRef.current = nightParadeOpen;
@@ -383,6 +388,9 @@ export function App() {
                 setState((prev) => socketWeaponDecoration(prev, wid, slotIdx, did))
               }
               onOpenTalentTree={(wt) => setTalentModalWeapon(wt)}
+              onInspectMaterial={(materialId, neededQty) =>
+                setInspectMaterial({ materialId, neededQty })
+              }
             />
           )}
 
@@ -504,6 +512,31 @@ export function App() {
             onUnlockTalent={(wt, nodeId) => setState((prev) => unlockWeaponTalent(prev, wt, nodeId))}
             onResetTalents={(wt) => setState((prev) => resetWeaponTalents(prev, wt))}
             onClose={() => setTalentModalWeapon(null)}
+          />
+        )}
+
+        {/* Click-Any-Missing-Material Quick Source Picker Modal */}
+        {inspectMaterial && (
+          <MaterialSourceModal
+            state={state}
+            materialId={inspectMaterial.materialId}
+            neededQty={inspectMaterial.neededQty}
+            onDispatchGather={(zid, diff) => {
+              setState((prev) => {
+                const s = prev.difficulty !== diff ? setHuntDifficulty(prev, diff) : prev;
+                return dispatchGatherZone(s, zid);
+              });
+              setActiveTab('hunt');
+            }}
+            onDispatchHunt={(mid, diff) => {
+              setState((prev) => {
+                const s = prev.difficulty !== diff ? setHuntDifficulty(prev, diff) : prev;
+                return dispatchTargetHunt(s, mid);
+              });
+              setActiveTab('hunt');
+            }}
+            onOpenNightParade={() => setNightParadeOpen(true)}
+            onClose={() => setInspectMaterial(null)}
           />
         )}
 
