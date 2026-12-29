@@ -47,7 +47,11 @@ function playTone(
 }
 
 export function vibratePattern(pattern: number | number[]) {
-  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.vibrate === 'function' &&
+    (!('userActivation' in navigator) || navigator.userActivation?.hasBeenActive)
+  ) {
     try {
       navigator.vibrate(pattern);
     } catch {

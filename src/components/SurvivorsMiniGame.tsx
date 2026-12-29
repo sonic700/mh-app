@@ -1,0 +1,1419 @@
+import { Flame, RotateCcw, Shield, Skull, Sparkles, Swords, Trophy, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { playBountyClaim, playCrownChime, playLootFanfare } from '../engine/soundFx';
+import type { SurvivorsRewardBundle, SurvivorsRunSummary } from '../engine/survivorsRewards';
+import type { GameState, HunterDerivedStats } from '../types/game';
+
+interface SurvivorsMiniGameProps {
+  state: GameState;
+  stats: HunterDerivedStats;
+  onFinishRun: (summary: SurvivorsRunSummary) => SurvivorsRewardBundle;
+  onClose: () => void;
+}
+
+type SkillKey =
+  | 'bowgun'
+  | 'kinsect'
+  | 'lightning'
+  | 'fire_nova'
+  | 'chainblade'
+  | 'magnet_vitality';
+
+interface SkillMeta {
+  id: SkillKey;
+  icon: string;
+  name: string;
+  color: string;
+  maxLv: number;
+  desc: (nextLv: number) => string;
+}
+
+const SURVIVOR_SKILLS: Record<SkillKey, SkillMeta> = {
+  bowgun: {
+    id: 'bowgun',
+    icon: '🔫',
+    name: '贯通重弩连射',
+    color: '#fbbf24',
+    maxLv: 5,
+    desc: (lv) =>
+      lv === 2
+        ? '双联发贯通弹 + 攻速提升'
+        : lv === 3
+          ? '三联扇形弹幕 + 穿透+1'
+          : lv === 4
+            ? '四联高速重弩 + 伤害+30%'
+            : '龙热五联贯通风暴，清屏割草！',
+  },
+  kinsect: {
+    id: 'kinsect',
+    icon: '🦟',
+    name: '三灯环绕猎虫',
+    color: '#34d399',
+    maxLv: 5,
+    desc: (lv) =>
+      lv === 1
+        ? '召唤 2 只三灯猎虫绕身高速切割击退怪群'
+        : `猎虫增至 ${lv + 1} 只，旋转提速且伤害大涨`,
+  },
+  lightning: {
+    id: 'lightning',
+    icon: '⚡',
+    name: '煌雷苍雷天罚',
+    color: '#fde047',
+    maxLv: 5,
+    desc: (lv) =>
+      lv === 1
+        ? '周期降下苍雷劈杀随机怪群（范围爆炸）'
+        : `同时劈下 ${lv + 1} 道苍雷，雷暴范围扩大`,
+  },
+  fire_nova: {
+    id: 'fire_nova',
+    icon: '🔥',
+    name: '狱焰爆破火环',
+    color: '#f97316',
+    maxLv: 5,
+    desc: (lv) =>
+      lv === 1
+        ? '周期向四周引爆深渊火环，强力击退并灼烧怪群'
+        : `火环冷却缩短、爆破半径与灼伤大幅提升 (Lv.${lv})`,
+  },
+  chainblade: {
+    id: 'chainblade',
+    icon: '🗡',
+    name: '锁刃回旋链刃',
+    color: '#c084fc',
+    maxLv: 5,
+    desc: (lv) =>
+      lv === 1
+        ? '投掷穿透回旋锁刃，往返收割整条直线兽潮'
+        : `同时投出 ${Math.min(4, lv)} 道高速巨型锁刃回旋切割`,
+  },
+  magnet_vitality: {
+    id: 'magnet_vitality',
+    icon: '🧲',
+    name: '艾露磁铁·疾走',
+    color: '#38bdf8',
+    maxLv: 5,
+    desc: (lv) =>
+      `经验吸附范围 +45%、移速 +12%、立刻回血 35% (Lv.${lv})`,
+  },
+};
+
+const SKILL_KEYS = Object.keys(SURVIVOR_SKILLS) as SkillKey[];
+const RUN_DURATION_SEC = 90;
+
+interface Enemy {
+  id: number;
+  kind: 'swarm' | 'shooter' | 'elite_dosha' | 'elite_rey' | 'boss_arkveld';
+  name: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  radius: number;
+  damage: number;
+  color: string;
+  hitFlash: number;
+  shootCd: number;
+  xpValue: number;
+}
+
+interface Bullet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  pierce: number;
+  radius: number;
+  color: string;
+  life: number;
+  kind: 'bolt' | 'chainblade';
+  age: number;
+  hitSet: Set<number>;
+}
+
+interface EnemyOrb {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  radius: number;
+  color: string;
+  life: number;
+}
+
+interface XpGem {
+  x: number;
+  y: number;
+  value: number;
+  mega?: boolean;
+  magnetAll?: boolean;
+}
+
+interface FxRing {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  kind: 'nova' | 'lightning' | 'hit';
+}
+
+interface FloatNum {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+interface HudSnapshot {
+  timeLeft: number;
+  hp: number;
+  maxHp: number;
+  kills: number;
+  elitesKilled: number;
+  level: number;
+  xp: number;
+  xpNeed: number;
+  bossName: string | null;
+  bossHpRatio: number;
+  skills: Record<SkillKey, number>;
+  alertText: string | null;
+}
+
+export function SurvivorsMiniGame({
+  state,
+  stats,
+  onFinishRun,
+  onClose,
+}: SurvivorsMiniGameProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [runSeed, setRunSeed] = useState(1);
+  const [levelUpChoices, setLevelUpChoices] = useState<SkillKey[] | null>(null);
+  const [result, setResult] = useState<{
+    summary: SurvivorsRunSummary;
+    bundle: SurvivorsRewardBundle;
+  } | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot>({
+    timeLeft: RUN_DURATION_SEC,
+    hp: 100,
+    maxHp: 100,
+    kills: 0,
+    elitesKilled: 0,
+    level: 1,
+    xp: 0,
+    xpNeed: 18,
+    bossName: null,
+    bossHpRatio: 0,
+    skills: {
+      bowgun: 1,
+      kinsect: 0,
+      lightning: 0,
+      fire_nova: 0,
+      chainblade: 0,
+      magnet_vitality: 0,
+    },
+    alertText: null,
+  });
+
+  // Mutable engine ref so 60fps rAF loop never triggers React re-renders except throttled HUD & modals
+  const engineRef = useRef<{
+    paused: boolean;
+    ended: boolean;
+    finishNow: (victory: boolean) => void;
+    pickSkill: (key: SkillKey) => void;
+  } | null>(null);
+
+  // Gear synergy multiplier from main idle hunter stats (snapshotted cleanly per run via refs!)
+  const powerBonus = 1 + Math.min(1.6, Math.max(0, (stats.trueRaw - 90) / 170));
+  const critChance = Math.min(0.65, 0.1 + stats.weaknessAffinity / 180);
+  const playerMaxHpBase = Math.round(110 + Math.min(140, stats.defense * 0.28));
+
+  const latestPropsRef = useRef({
+    onFinishRun,
+    soundEnabled: state.soundEnabled,
+    powerBonus,
+    critChance,
+    playerMaxHpBase,
+  });
+  useEffect(() => {
+    latestPropsRef.current = {
+      onFinishRun,
+      soundEnabled: state.soundEnabled,
+      powerBonus,
+      critChance,
+      playerMaxHpBase,
+    };
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const runPowerBonus = latestPropsRef.current.powerBonus;
+    const runCritChance = latestPropsRef.current.critChance;
+    const runMaxHpBase = latestPropsRef.current.playerMaxHpBase;
+
+    let W = 390;
+    let H = 640;
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      W = Math.max(300, Math.floor(rect.width));
+      H = Math.max(380, Math.floor(rect.height));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    let nextId = 1;
+    let elapsed = 0;
+    let kills = 0;
+    let elitesKilled = 0;
+    let bossKilled = false;
+    let level = 1;
+    let xp = 0;
+    let xpNeed = 16;
+    let shake = 0;
+    let alertText: string | null = '🌙 百兽夜行开启！单手滑动走位，自动射击割草爆好货！';
+    let alertTimer = 2.6;
+
+    const skills: Record<SkillKey, number> = {
+      bowgun: 1,
+      kinsect: 0,
+      lightning: 0,
+      fire_nova: 0,
+      chainblade: 0,
+      magnet_vitality: 0,
+    };
+
+    const player = {
+      x: W / 2,
+      y: H * 0.56,
+      hp: runMaxHpBase,
+      maxHp: runMaxHpBase,
+      invuln: 0,
+      orbitAngle: 0,
+    };
+
+    const enemies: Enemy[] = [];
+    const bullets: Bullet[] = [];
+    const enemyOrbs: EnemyOrb[] = [];
+    const gems: XpGem[] = [];
+    const fxRings: FxRing[] = [];
+    const floatNums: FloatNum[] = [];
+
+    let spawnTimer = 0.2;
+    let bowgunCd = 0.1;
+    let lightningCd = 1.6;
+    let novaCd = 2.2;
+    let chainCd = 1.4;
+    let elite30Spawned = false;
+    let elite60Spawned = false;
+    let boss75Spawned = false;
+    let hudSyncTimer = 0;
+    let magnetVacuumTimer = 0;
+
+    // Input state (floating touch joystick + keyboard)
+    const keys = new Set<string>();
+    const joy = {
+      active: false,
+      pointerId: -1,
+      originX: 0,
+      originY: 0,
+      curX: 0,
+      curY: 0,
+      dx: 0,
+      dy: 0,
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (joy.active) return;
+      const rect = canvas.getBoundingClientRect();
+      joy.active = true;
+      joy.pointerId = e.pointerId;
+      joy.originX = e.clientX - rect.left;
+      joy.originY = e.clientY - rect.top;
+      joy.curX = joy.originX;
+      joy.curY = joy.originY;
+      joy.dx = 0;
+      joy.dy = 0;
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!joy.active || e.pointerId !== joy.pointerId) return;
+      const rect = canvas.getBoundingClientRect();
+      joy.curX = e.clientX - rect.left;
+      joy.curY = e.clientY - rect.top;
+      const vx = joy.curX - joy.originX;
+      const vy = joy.curY - joy.originY;
+      const len = Math.hypot(vx, vy);
+      if (len > 4) {
+        const clamped = Math.min(1, len / 42);
+        joy.dx = (vx / len) * clamped;
+        joy.dy = (vy / len) * clamped;
+      } else {
+        joy.dx = 0;
+        joy.dy = 0;
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId !== joy.pointerId) return;
+      joy.active = false;
+      joy.dx = 0;
+      joy.dy = 0;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    const api = {
+      paused: false,
+      ended: false,
+      finishNow(victory: boolean) {
+        if (api.ended) return;
+        api.ended = true;
+        api.paused = true;
+        const summary: SurvivorsRunSummary = {
+          survivedSec: Math.min(RUN_DURATION_SEC, elapsed),
+          kills,
+          elitesKilled,
+          bossKilled,
+          victory: victory || bossKilled,
+          maxLevel: level,
+        };
+        const bundle = latestPropsRef.current.onFinishRun(summary);
+        if (bundle.grade === 'S' || bundle.grade === 'A') {
+          playCrownChime(latestPropsRef.current.soundEnabled);
+        } else {
+          playLootFanfare(true, latestPropsRef.current.soundEnabled);
+        }
+        setLevelUpChoices(null);
+        setResult({ summary, bundle });
+      },
+      pickSkill(key: SkillKey) {
+        if (skills[key] < SURVIVOR_SKILLS[key].maxLv) {
+          skills[key] += 1;
+        }
+        if (key === 'magnet_vitality') {
+          player.maxHp += 18;
+          player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.35));
+        }
+        playBountyClaim(latestPropsRef.current.soundEnabled);
+        setLevelUpChoices(null);
+        api.paused = false;
+      },
+    };
+    engineRef.current = api;
+
+    const spawnEdgePos = () => {
+      const side = Math.floor(Math.random() * 4);
+      const pad = 22;
+      if (side === 0) return { x: Math.random() * W, y: -pad };
+      if (side === 1) return { x: W + pad, y: Math.random() * H };
+      if (side === 2) return { x: Math.random() * W, y: H + pad };
+      return { x: -pad, y: Math.random() * H };
+    };
+
+    const spawnEnemy = (kind: Enemy['kind']) => {
+      const pos = spawnEdgePos();
+      const waveMult = 1 + elapsed / 52;
+      if (kind === 'elite_dosha') {
+        enemies.push({
+          id: nextId++,
+          kind,
+          name: '精英·辟兽',
+          x: pos.x,
+          y: pos.y,
+          hp: Math.round(280 * runPowerBonus),
+          maxHp: Math.round(280 * runPowerBonus),
+          speed: 74,
+          radius: 22,
+          damage: 18,
+          color: '#f59e0b',
+          hitFlash: 0,
+          shootCd: 99,
+          xpValue: 26,
+        });
+        alertText = '⚠ 30s 精英【辟兽】冲锋来袭！击破掉落全屏磁铁！';
+        alertTimer = 3.0;
+        return;
+      }
+      if (kind === 'elite_rey') {
+        enemies.push({
+          id: nextId++,
+          kind,
+          name: '精英·煌雷龙',
+          x: pos.x,
+          y: pos.y,
+          hp: Math.round(520 * runPowerBonus),
+          maxHp: Math.round(520 * runPowerBonus),
+          speed: 62,
+          radius: 25,
+          damage: 22,
+          color: '#fde047',
+          hitFlash: 0,
+          shootCd: 1.8,
+          xpValue: 40,
+        });
+        alertText = '⚡ 60s 霸主【煌雷龙】降临！注意躲避苍雷弹幕！';
+        alertTimer = 3.2;
+        return;
+      }
+      if (kind === 'boss_arkveld') {
+        enemies.push({
+          id: nextId++,
+          kind,
+          name: '终局BOSS·锁刃龙',
+          x: W / 2,
+          y: -28,
+          hp: Math.round(1100 * runPowerBonus),
+          maxHp: Math.round(1100 * runPowerBonus),
+          speed: 58,
+          radius: 30,
+          damage: 26,
+          color: '#c084fc',
+          hitFlash: 0,
+          shootCd: 1.7,
+          xpValue: 80,
+        });
+        alertText = '👑 终局 BOSS【锁刃龙】降临！击破或撑满 90s 拿 S 级宝玉大奖！';
+        alertTimer = 3.8;
+        shake = 8;
+        return;
+      }
+      if (kind === 'shooter') {
+        enemies.push({
+          id: nextId++,
+          kind,
+          name: '炎尾龙',
+          x: pos.x,
+          y: pos.y,
+          hp: Math.round(42 * waveMult * runPowerBonus),
+          maxHp: Math.round(42 * waveMult * runPowerBonus),
+          speed: 48,
+          radius: 13,
+          damage: 12,
+          color: '#fb7185',
+          hitFlash: 0,
+          shootCd: 2.2 + Math.random(),
+          xpValue: 6,
+        });
+        return;
+      }
+      enemies.push({
+        id: nextId++,
+        kind: 'swarm',
+        name: elapsed < 35 ? '缠蛙群' : '刺花蛛群',
+        x: pos.x,
+        y: pos.y,
+        hp: Math.round(28 * waveMult * runPowerBonus),
+        maxHp: Math.round(28 * waveMult * runPowerBonus),
+        speed: 58 + Math.random() * 24 + elapsed * 0.25,
+        radius: 11,
+        damage: 10,
+        color: elapsed < 35 ? '#4ade80' : '#f43f5e',
+        hitFlash: 0,
+        shootCd: 99,
+        xpValue: 4,
+      });
+    };
+
+    const damageEnemy = (e: Enemy, baseDmg: number, knockX = 0, knockY = 0) => {
+      const isCrit = Math.random() < runCritChance;
+      const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 1.55 : 1)));
+      e.hp -= dmg;
+      e.hitFlash = 0.12;
+      if (e.kind === 'swarm' || e.kind === 'shooter') {
+        e.x += knockX;
+        e.y += knockY;
+      }
+      if (floatNums.length < 28) {
+        floatNums.push({
+          x: e.x + (Math.random() - 0.5) * 14,
+          y: e.y - e.radius,
+          text: isCrit ? `${dmg}!` : `${dmg}`,
+          color: isCrit ? '#fde047' : '#f8fafc',
+          life: 0.45,
+        });
+      }
+      if (e.hp <= 0) {
+        kills += 1;
+        const isElite = e.kind === 'elite_dosha' || e.kind === 'elite_rey';
+        const isBoss = e.kind === 'boss_arkveld';
+        if (isElite) {
+          elitesKilled += 1;
+          shake = 6;
+          gems.push({ x: e.x, y: e.y, value: e.xpValue, mega: true, magnetAll: true });
+          alertText = `🏆 击破【${e.name}】！已锁定霸主宝玉与稀有材料奖励！`;
+          alertTimer = 2.6;
+        } else if (isBoss) {
+          bossKilled = true;
+          elitesKilled += 1;
+          shake = 10;
+          api.finishNow(true);
+        } else {
+          gems.push({ x: e.x, y: e.y, value: e.xpValue });
+        }
+      }
+    };
+
+    const openLevelUp = () => {
+      const available = SKILL_KEYS.filter((k) => skills[k] < SURVIVOR_SKILLS[k].maxLv);
+      if (available.length === 0) {
+        player.hp = Math.min(player.maxHp, player.hp + 20);
+        return;
+      }
+      const shuffled = [...available].sort(() => Math.random() - 0.5);
+      api.paused = true;
+      setLevelUpChoices(shuffled.slice(0, 3));
+    };
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const frame = (ts: number) => {
+      rafId = window.requestAnimationFrame(frame);
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      if (!api.paused && !api.ended) {
+        elapsed += dt;
+        if (elapsed >= RUN_DURATION_SEC) {
+          api.finishNow(true);
+          return;
+        }
+        if (alertTimer > 0) {
+          alertTimer -= dt;
+          if (alertTimer <= 0) alertText = null;
+        }
+        if (shake > 0) shake = Math.max(0, shake - dt * 22);
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+        if (magnetVacuumTimer > 0) magnetVacuumTimer = Math.max(0, magnetVacuumTimer - dt);
+
+        // 1. Move Player (Touch Joystick or Keyboard)
+        let mx = joy.dx;
+        let my = joy.dy;
+        if (!joy.active) {
+          if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
+          if (keys.has('d') || keys.has('arrowright')) mx += 1;
+          if (keys.has('w') || keys.has('arrowup')) my -= 1;
+          if (keys.has('s') || keys.has('arrowdown')) my += 1;
+          const kLen = Math.hypot(mx, my);
+          if (kLen > 1) {
+            mx /= kLen;
+            my /= kLen;
+          }
+        }
+        const moveSpeed = 165 * (1 + skills.magnet_vitality * 0.12);
+        player.x = Math.max(18, Math.min(W - 18, player.x + mx * moveSpeed * dt));
+        player.y = Math.max(54, Math.min(H - 22, player.y + my * moveSpeed * dt));
+
+        // 2. Wave Spawner
+        spawnTimer -= dt;
+        if (spawnTimer <= 0 && enemies.length < 65) {
+          const interval = Math.max(0.24, 0.72 - elapsed * 0.0055);
+          spawnTimer = interval;
+          const burst = elapsed > 55 ? 3 : elapsed > 25 ? 2 : 1;
+          for (let b = 0; b < burst; b++) {
+            spawnEnemy(elapsed > 25 && Math.random() < 0.22 ? 'shooter' : 'swarm');
+          }
+        }
+        if (!elite30Spawned && elapsed >= 30) {
+          elite30Spawned = true;
+          spawnEnemy('elite_dosha');
+        }
+        if (!elite60Spawned && elapsed >= 60) {
+          elite60Spawned = true;
+          spawnEnemy('elite_rey');
+        }
+        if (!boss75Spawned && elapsed >= 75) {
+          boss75Spawned = true;
+          spawnEnemy('boss_arkveld');
+        }
+
+        // 3. Auto-Fire Weapon Skills
+        // 3A. Bowgun Piercing Bolts
+        bowgunCd -= dt;
+        if (bowgunCd <= 0 && enemies.length > 0) {
+          const lv = skills.bowgun;
+          bowgunCd = Math.max(0.22, 0.56 - (lv - 1) * 0.08);
+          let nearest = enemies[0];
+          let minD = Infinity;
+          for (const e of enemies) {
+            const d = Math.hypot(e.x - player.x, e.y - player.y);
+            if (d < minD) {
+              minD = d;
+              nearest = e;
+            }
+          }
+          const baseAng = Math.atan2(nearest.y - player.y, nearest.x - player.x);
+          const count = lv;
+          const spread = count === 1 ? 0 : 0.14;
+          for (let i = 0; i < count; i++) {
+            const ang = baseAng + (i - (count - 1) / 2) * spread;
+            bullets.push({
+              x: player.x,
+              y: player.y,
+              vx: Math.cos(ang) * 420,
+              vy: Math.sin(ang) * 420,
+              damage: Math.round((24 + lv * 7) * runPowerBonus),
+              pierce: lv >= 3 ? 2 : 1,
+              radius: 5,
+              color: lv >= 5 ? '#f97316' : '#fbbf24',
+              life: 1.5,
+              kind: 'bolt',
+              age: 0,
+              hitSet: new Set(),
+            });
+          }
+        }
+
+        // 3B. Orbiting Kinsect Blades
+        if (skills.kinsect > 0) {
+          const kLv = skills.kinsect;
+          const kCount = kLv + 1;
+          const orbitR = 54 + kLv * 5;
+          player.orbitAngle += dt * (3.1 + kLv * 0.35);
+          for (let i = 0; i < kCount; i++) {
+            const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
+            const kx = player.x + Math.cos(ang) * orbitR;
+            const ky = player.y + Math.sin(ang) * orbitR;
+            for (const e of enemies) {
+              if (e.hp > 0 && e.hitFlash <= 0 && Math.hypot(e.x - kx, e.y - ky) < e.radius + 11) {
+                const pushAng = Math.atan2(e.y - player.y, e.x - player.x);
+                damageEnemy(
+                  e,
+                  Math.round((18 + kLv * 8) * runPowerBonus),
+                  Math.cos(pushAng) * 14,
+                  Math.sin(pushAng) * 14
+                );
+              }
+            }
+          }
+        }
+
+        // 3C. Rey Dau Thunder Strikes
+        if (skills.lightning > 0) {
+          lightningCd -= dt;
+          if (lightningCd <= 0 && enemies.length > 0) {
+            const lLv = skills.lightning;
+            lightningCd = Math.max(0.85, 2.0 - lLv * 0.22);
+            const strikes = lLv + 1;
+            const aoeR = 46 + lLv * 7;
+            for (let s = 0; s < strikes; s++) {
+              const target = enemies[Math.floor(Math.random() * enemies.length)];
+              if (!target) break;
+              fxRings.push({
+                x: target.x,
+                y: target.y,
+                r: 8,
+                maxR: aoeR,
+                color: '#fde047',
+                life: 0.28,
+                maxLife: 0.28,
+                kind: 'lightning',
+              });
+              for (const e of enemies) {
+                if (e.hp > 0 && Math.hypot(e.x - target.x, e.y - target.y) <= aoeR + e.radius) {
+                  damageEnemy(e, Math.round((34 + lLv * 12) * runPowerBonus));
+                }
+              }
+            }
+          }
+        }
+
+        // 3D. Nu Udra Fire Nova
+        if (skills.fire_nova > 0) {
+          novaCd -= dt;
+          if (novaCd <= 0) {
+            const fLv = skills.fire_nova;
+            novaCd = Math.max(1.3, 3.0 - fLv * 0.34);
+            const maxR = 88 + fLv * 18;
+            fxRings.push({
+              x: player.x,
+              y: player.y,
+              r: 14,
+              maxR,
+              color: '#f97316',
+              life: 0.36,
+              maxLife: 0.36,
+              kind: 'nova',
+            });
+            shake = Math.max(shake, 3.5);
+            for (const e of enemies) {
+              const dist = Math.hypot(e.x - player.x, e.y - player.y);
+              if (e.hp > 0 && dist <= maxR + e.radius) {
+                const ang = Math.atan2(e.y - player.y, e.x - player.x);
+                damageEnemy(
+                  e,
+                  Math.round((28 + fLv * 11) * runPowerBonus),
+                  Math.cos(ang) * 26,
+                  Math.sin(ang) * 26
+                );
+              }
+            }
+          }
+        }
+
+        // 3E. Arkveld Boomerang Chainblades
+        if (skills.chainblade > 0) {
+          chainCd -= dt;
+          if (chainCd <= 0) {
+            const cLv = skills.chainblade;
+            chainCd = Math.max(0.8, 1.85 - cLv * 0.2);
+            const count = Math.min(4, cLv);
+            for (let i = 0; i < count; i++) {
+              const ang = (Math.PI * 2 * i) / count + elapsed * 1.4;
+              bullets.push({
+                x: player.x,
+                y: player.y,
+                vx: Math.cos(ang) * 320,
+                vy: Math.sin(ang) * 320,
+                damage: Math.round((30 + cLv * 10) * runPowerBonus),
+                pierce: 99,
+                radius: 10,
+                color: '#c084fc',
+                life: 1.5,
+                kind: 'chainblade',
+                age: 0,
+                hitSet: new Set(),
+              });
+            }
+          }
+        }
+
+        // 4. Update Bullets
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const b = bullets[i];
+          b.life -= dt;
+          b.age += dt;
+          if (b.kind === 'chainblade' && b.age > 0.45) {
+            const ang = Math.atan2(player.y - b.y, player.x - b.x);
+            b.vx += Math.cos(ang) * 980 * dt;
+            b.vy += Math.sin(ang) * 980 * dt;
+          }
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          let remove = b.life <= 0 || b.x < -40 || b.x > W + 40 || b.y < -40 || b.y > H + 40;
+          if (!remove) {
+            for (const e of enemies) {
+              if (e.hp <= 0 || b.hitSet.has(e.id)) continue;
+              if (Math.hypot(e.x - b.x, e.y - b.y) < e.radius + b.radius) {
+                b.hitSet.add(e.id);
+                damageEnemy(e, b.damage, b.vx * 0.015, b.vy * 0.015);
+                b.pierce -= 1;
+                if (b.pierce <= 0) {
+                  remove = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (remove) bullets.splice(i, 1);
+        }
+
+        // 5. Update Enemies & Enemy Projectiles
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (e.hp <= 0) {
+            enemies.splice(i, 1);
+            continue;
+          }
+          if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+          const ang = Math.atan2(player.y - e.y, player.x - e.x);
+          e.x += Math.cos(ang) * e.speed * dt;
+          e.y += Math.sin(ang) * e.speed * dt;
+
+          // Ranged enemies / Bosses fire dodgeable orbs
+          if (e.shootCd < 50) {
+            e.shootCd -= dt;
+            if (e.shootCd <= 0) {
+              if (e.kind === 'boss_arkveld') {
+                e.shootCd = 2.1;
+                for (let k = 0; k < 6; k++) {
+                  const a = ang + (k * Math.PI * 2) / 6;
+                  enemyOrbs.push({
+                    x: e.x,
+                    y: e.y,
+                    vx: Math.cos(a) * 145,
+                    vy: Math.sin(a) * 145,
+                    damage: 16,
+                    radius: 6,
+                    color: '#d8b4fe',
+                    life: 3.2,
+                  });
+                }
+              } else if (e.kind === 'elite_rey') {
+                e.shootCd = 2.2;
+                for (const offset of [-0.28, 0, 0.28]) {
+                  enemyOrbs.push({
+                    x: e.x,
+                    y: e.y,
+                    vx: Math.cos(ang + offset) * 165,
+                    vy: Math.sin(ang + offset) * 165,
+                    damage: 14,
+                    radius: 5,
+                    color: '#fde047',
+                    life: 2.8,
+                  });
+                }
+              } else {
+                e.shootCd = 2.8;
+                enemyOrbs.push({
+                  x: e.x,
+                  y: e.y,
+                  vx: Math.cos(ang) * 135,
+                  vy: Math.sin(ang) * 135,
+                  damage: 11,
+                  radius: 5,
+                  color: '#fb7185',
+                  life: 2.6,
+                });
+              }
+            }
+          }
+
+          // Contact damage
+          if (player.invuln <= 0 && Math.hypot(e.x - player.x, e.y - player.y) < e.radius + 13) {
+            player.hp = Math.max(0, player.hp - e.damage);
+            player.invuln = 0.55;
+            shake = 5;
+            if (player.hp <= 0) {
+              api.finishNow(false);
+              return;
+            }
+          }
+        }
+
+        for (let i = enemyOrbs.length - 1; i >= 0; i--) {
+          const o = enemyOrbs[i];
+          o.life -= dt;
+          o.x += o.vx * dt;
+          o.y += o.vy * dt;
+          if (o.life <= 0 || o.x < -20 || o.x > W + 20 || o.y < -20 || o.y > H + 20) {
+            enemyOrbs.splice(i, 1);
+            continue;
+          }
+          if (player.invuln <= 0 && Math.hypot(o.x - player.x, o.y - player.y) < o.radius + 11) {
+            player.hp = Math.max(0, player.hp - o.damage);
+            player.invuln = 0.5;
+            shake = 4.5;
+            enemyOrbs.splice(i, 1);
+            if (player.hp <= 0) {
+              api.finishNow(false);
+              return;
+            }
+          }
+        }
+
+        // 6. XP Gems & Magnet Vacuum
+        const pickupR = magnetVacuumTimer > 0 ? 600 : 62 * (1 + skills.magnet_vitality * 0.45);
+        for (let i = gems.length - 1; i >= 0; i--) {
+          const g = gems[i];
+          const dist = Math.hypot(player.x - g.x, player.y - g.y);
+          if (dist < pickupR) {
+            const pull = dist < 16 ? 1 : (magnetVacuumTimer > 0 ? 520 : 290) * dt / Math.max(1, dist);
+            g.x += (player.x - g.x) * Math.min(1, pull);
+            g.y += (player.y - g.y) * Math.min(1, pull);
+          }
+          if (Math.hypot(player.x - g.x, player.y - g.y) < 16) {
+            xp += g.value;
+            if (g.magnetAll) magnetVacuumTimer = 2.0;
+            gems.splice(i, 1);
+            if (xp >= xpNeed) {
+              xp -= xpNeed;
+              level += 1;
+              xpNeed = Math.round(xpNeed * 1.38 + 6);
+              openLevelUp();
+              break;
+            }
+          }
+        }
+
+        // 7. FX & Floating Damage Cleanup
+        for (let i = fxRings.length - 1; i >= 0; i--) {
+          const f = fxRings[i];
+          f.life -= dt;
+          f.r = f.maxR * (1 - Math.max(0, f.life) / f.maxLife);
+          if (f.life <= 0) fxRings.splice(i, 1);
+        }
+        for (let i = floatNums.length - 1; i >= 0; i--) {
+          const fn = floatNums[i];
+          fn.life -= dt;
+          fn.y -= 28 * dt;
+          if (fn.life <= 0) floatNums.splice(i, 1);
+        }
+
+        // Sync React HUD at ~10Hz
+        hudSyncTimer += dt;
+        if (hudSyncTimer >= 0.1) {
+          hudSyncTimer = 0;
+          const activeBoss = enemies.find(
+            (e) => e.kind === 'boss_arkveld' || e.kind === 'elite_rey' || e.kind === 'elite_dosha'
+          );
+          setHud({
+            timeLeft: Math.max(0, RUN_DURATION_SEC - elapsed),
+            hp: Math.ceil(player.hp),
+            maxHp: player.maxHp,
+            kills,
+            elitesKilled,
+            level,
+            xp,
+            xpNeed,
+            bossName: activeBoss ? activeBoss.name : null,
+            bossHpRatio: activeBoss ? Math.max(0, activeBoss.hp / activeBoss.maxHp) : 0,
+            skills: { ...skills },
+            alertText,
+          });
+        }
+      }
+
+      // ===== RENDER 60FPS CANVAS =====
+      ctx.save();
+      if (shake > 0) {
+        ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+      }
+
+      // Arena Background
+      const bg = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
+      bg.addColorStop(0, '#1e1b26');
+      bg.addColorStop(1, '#0c0d12');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle tactical terrain grid
+      ctx.strokeStyle = 'rgba(214, 163, 74, 0.06)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 40) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, H);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy < H; gy += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(W, gy);
+        ctx.stroke();
+      }
+
+      // FX Rings (Fire Nova & Lightning Bolts)
+      for (const f of fxRings) {
+        const alpha = Math.max(0, f.life / f.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = f.color;
+        ctx.lineWidth = f.kind === 'nova' ? 4 : 2.5;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.stroke();
+        if (f.kind === 'lightning') {
+          ctx.beginPath();
+          ctx.moveTo(f.x - 10, 0);
+          ctx.lineTo(f.x + 8, f.y * 0.45);
+          ctx.lineTo(f.x - 6, f.y * 0.75);
+          ctx.lineTo(f.x, f.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // XP Gems
+      for (const g of gems) {
+        ctx.fillStyle = g.mega ? '#fde047' : '#38bdf8';
+        ctx.beginPath();
+        const sz = g.mega ? 6.5 : 4;
+        ctx.moveTo(g.x, g.y - sz);
+        ctx.lineTo(g.x + sz, g.y);
+        ctx.lineTo(g.x, g.y + sz);
+        ctx.lineTo(g.x - sz, g.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Enemies
+      for (const e of enemies) {
+        ctx.save();
+        ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.color;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = e.kind === 'boss_arkveld' ? '#f5d0fe' : 'rgba(0,0,0,0.55)';
+        ctx.lineWidth = e.kind === 'boss_arkveld' ? 3 : 1.5;
+        ctx.stroke();
+
+        // Elite / Boss mini HP bar
+        if (e.kind !== 'swarm') {
+          const bw = e.radius * 2;
+          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillRect(e.x - bw / 2, e.y - e.radius - 8, bw, 4);
+          ctx.fillStyle = e.kind === 'boss_arkveld' ? '#c084fc' : '#fbbf24';
+          ctx.fillRect(e.x - bw / 2, e.y - e.radius - 8, bw * Math.max(0, e.hp / e.maxHp), 4);
+        }
+        ctx.restore();
+      }
+
+      // Orbiting Kinsect Blades
+      if (skills.kinsect > 0) {
+        const kCount = skills.kinsect + 1;
+        const orbitR = 54 + skills.kinsect * 5;
+        for (let i = 0; i < kCount; i++) {
+          const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
+          const kx = player.x + Math.cos(ang) * orbitR;
+          const ky = player.y + Math.sin(ang) * orbitR;
+          ctx.fillStyle = i % 3 === 0 ? '#fb7185' : i % 3 === 1 ? '#f8fafc' : '#34d399';
+          ctx.beginPath();
+          ctx.arc(kx, ky, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      // Player Hunter
+      ctx.save();
+      ctx.globalAlpha = player.invuln > 0 ? 0.55 : 1;
+      ctx.fillStyle = '#f2c97d';
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fffbeb';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      // Inner Hunter Crest dot
+      ctx.fillStyle = '#1b1408';
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Player Bullets
+      for (const b of bullets) {
+        ctx.save();
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Enemy Orbs
+      for (const o of enemyOrbs) {
+        ctx.fillStyle = o.color;
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Floating Damage Numbers
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      for (const fn of floatNums) {
+        ctx.fillStyle = fn.color;
+        ctx.fillText(fn.text, fn.x, fn.y);
+      }
+
+      // Floating Touch Joystick Ring
+      if (joy.active) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(242, 201, 125, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(joy.originX, joy.originY, 40, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(242, 201, 125, 0.7)';
+        ctx.beginPath();
+        ctx.arc(joy.originX + joy.dx * 34, joy.originY + joy.dy * 34, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    };
+
+    rafId = window.requestAnimationFrame(frame);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [runSeed]);
+
+  const mins = Math.floor(hud.timeLeft / 60);
+  const secs = Math.floor(hud.timeLeft % 60);
+  const clockStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95">
+      <div className="relative w-full max-w-[420px] h-full max-h-[900px] flex flex-col bg-[#0d0e11] border-x border-[#d6a34a]/30 overflow-hidden select-none">
+        {/* Top Arcade HUD */}
+        <header className="shrink-0 px-3 py-2 bg-[#14161c] border-b border-[#d6a34a]/30 flex flex-col gap-1.5 z-20">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="px-1.5 py-0.5 rounded-lg bg-purple-500/25 border border-purple-400/50 text-[10px] font-black text-purple-200">
+                🌙 百兽夜行
+              </span>
+              <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-xs font-black text-amber-200 tabular-nums">
+                ⏱ {clockStr}
+              </span>
+              <span className="text-[11px] font-bold text-rose-300 flex items-center gap-0.5 tabular-nums">
+                <Skull className="w-3.5 h-3.5" />
+                {hud.kills}
+              </span>
+              <span className="text-[10px] font-bold text-sky-300 tabular-nums">
+                Lv.{hud.level}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => engineRef.current?.finishNow(false)}
+              className="px-2 py-1 rounded-lg bg-white/8 border border-white/15 text-[10px] font-bold text-[#e7decb] flex items-center gap-1 active:scale-95"
+            >
+              <X className="w-3 h-3" />
+              撤离结算
+            </button>
+          </div>
+
+          {/* HP + XP Bars */}
+          <div className="grid grid-cols-2 gap-2 text-[9px] tabular-nums">
+            <div>
+              <div className="flex justify-between text-emerald-300 font-bold mb-0.5">
+                <span className="flex items-center gap-0.5">
+                  <Shield className="w-2.5 h-2.5" />
+                  体力
+                </span>
+                <span>
+                  {hud.hp}/{hud.maxHp}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 transition-all"
+                  style={{ width: `${Math.max(0, (hud.hp / Math.max(1, hud.maxHp)) * 100)}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-sky-300 font-bold mb-0.5">
+                <span className="flex items-center gap-0.5">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  肉鸽升级
+                </span>
+                <span>
+                  {hud.xp}/{hud.xpNeed}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-sky-400 transition-all"
+                  style={{ width: `${Math.min(100, (hud.xp / Math.max(1, hud.xpNeed)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Active Skills Strip */}
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {SKILL_KEYS.filter((k) => hud.skills[k] > 0).map((k) => (
+              <span
+                key={k}
+                className="px-1.5 py-[1px] rounded bg-black/50 border text-[9px] font-bold shrink-0 tabular-nums"
+                style={{
+                  color: SURVIVOR_SKILLS[k].color,
+                  borderColor: `${SURVIVOR_SKILLS[k].color}55`,
+                }}
+              >
+                {SURVIVOR_SKILLS[k].icon}Lv.{hud.skills[k]}
+              </span>
+            ))}
+            <span className="ml-auto text-[9px] text-[#9b9589] shrink-0">
+              装备联动×{powerBonus.toFixed(2)}
+            </span>
+          </div>
+        </header>
+
+        {/* Full Vertical 60fps Canvas Arena */}
+        <div className="relative flex-1 w-full overflow-hidden">
+          <canvas
+            ref={canvasRef}
+            className="w-full h-full block touch-none cursor-crosshair"
+          />
+
+          {/* Boss HP Bar Overlay */}
+          {hud.bossName && (
+            <div className="pointer-events-none absolute top-2 inset-x-4 z-10 px-2.5 py-1.5 rounded-xl bg-black/80 border border-purple-400/60">
+              <div className="flex justify-between text-[10px] font-black text-purple-200 mb-1">
+                <span>👑 {hud.bossName}</span>
+                <span>{Math.ceil(hud.bossHpRatio * 100)}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-purple-400 to-amber-300"
+                  style={{ width: `${hud.bossHpRatio * 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Live Wave Alert Toast */}
+          {hud.alertText && !levelUpChoices && !result && (
+            <div className="pointer-events-none absolute bottom-4 inset-x-4 z-10 px-3 py-1.5 rounded-xl bg-black/80 border border-[#f2c97d]/55 text-center text-[10px] font-bold text-[#f7dca0]">
+              {hud.alertText}
+            </div>
+          )}
+
+          {/* Roguelike 3-Choice Level-Up Modal */}
+          {levelUpChoices && !result && (
+            <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-4">
+              <div className="w-full rounded-2xl p-3.5 bg-[#171922] border border-[#f2c97d]/60 shadow-[0_0_28px_rgba(242,201,125,0.3)]">
+                <div className="text-center mb-3">
+                  <div className="text-[10px] font-black tracking-widest text-amber-300">
+                    LEVEL UP · Lv.{hud.level}
+                  </div>
+                  <div className="text-sm font-black text-[#fff4db]">
+                    三选一进化你的《荒野》弹幕技能！
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {levelUpChoices.map((k) => {
+                    const meta = SURVIVOR_SKILLS[k];
+                    const nextLv = (hud.skills[k] ?? 0) + 1;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => engineRef.current?.pickSkill(k)}
+                        className="w-full p-2.5 rounded-xl bg-black/50 border text-left transition active:scale-95 hover:bg-white/5"
+                        style={{ borderColor: `${meta.color}66` }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black" style={{ color: meta.color }}>
+                            {meta.icon} {meta.name}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-bold text-[#f6ecd7]">
+                            {nextLv === 1 ? 'NEW!' : `Lv.${nextLv}`}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[10px] text-[#cfc7b8] leading-snug">
+                          {meta.desc(nextLv)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Run Summary & Rare Material Reward Modal */}
+          {result && (
+            <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-xs flex flex-col items-center justify-center p-4">
+              <div className="w-full rounded-2xl p-4 bg-gradient-to-b from-[#231d14] via-[#171820] to-[#121318] border border-[#f2c97d]/65 shadow-[0_0_30px_rgba(214,163,74,0.3)]">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div>
+                    <div className="text-[10px] font-black tracking-wider text-amber-300 flex items-center gap-1">
+                      <Trophy className="w-3.5 h-3.5" />
+                      {result.summary.victory ? '百兽夜行 · 完美突围！' : '百兽夜行 · 战利品结算'}
+                    </div>
+                    <div className="text-sm font-black text-[#fff4db] mt-0.5">
+                      存活 {Math.floor(result.summary.survivedSec)}s · 击破 {result.summary.kills} 只
+                    </div>
+                  </div>
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-purple-500 text-[#140e04] font-black text-xl flex items-center justify-center shadow-lg">
+                    {result.bundle.grade}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-black/50 border border-white/10 mb-3">
+                  <div className="text-[10px] font-bold text-[#a8a194] mb-1.5 flex items-center gap-1">
+                    <Flame className="w-3 h-3 text-amber-400" />
+                    以下稀有战利品已自动存入主游戏行囊：
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mb-2 text-[10px] tabular-nums">
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-500/18 text-amber-200 font-bold">
+                      +{result.bundle.zenny.toLocaleString()}z
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-sky-500/18 text-sky-200 font-bold">
+                      +{result.bundle.guildPoints} 调查点
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {result.bundle.displayItems.map((it, idx) => (
+                      <div
+                        key={idx}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-extrabold ${
+                          it.highlight
+                            ? 'bg-gradient-to-r from-amber-500/20 to-purple-500/20 border border-amber-400/45 text-[#fff0c4]'
+                            : 'bg-white/6 text-[#ddd5c5]'
+                        }`}
+                      >
+                        {it.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResult(null);
+                      setLevelUpChoices(null);
+                      setRunSeed((n) => n + 1);
+                    }}
+                    className="py-2.5 rounded-xl bg-gradient-to-r from-[#d6a34a] to-[#c47dff] text-[#141008] text-xs font-black flex items-center justify-center gap-1 active:scale-95"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    再来一局
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="py-2.5 rounded-xl bg-white/10 border border-white/15 text-[#f4ead6] text-xs font-bold flex items-center justify-center gap-1 active:scale-95"
+                  >
+                    <Swords className="w-3.5 h-3.5" />
+                    返回挂机
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

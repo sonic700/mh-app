@@ -7,6 +7,7 @@ import {
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
+  claimSurvivorsReward,
   craftArtianWeapon,
   craftOrEquipArmor,
   craftOrEquipWeapon,
@@ -795,4 +796,38 @@ it('全自动爽点引擎：大小金冠奇遇、29怪金冠永久加成、生�
   expect(restored.bestHuntStreak).toBe(12);
   expect(restored.codex.rey_dau?.hasLargeGold).toBe(true);
   expect(restored.codex.rey_dau?.largestCm).toBe(2420);
+});
+
+it('「百兽夜行」弹幕射击肉鸽奖励结算：按存活/击杀/精英/BOSS与阶位发放霸主宝玉、高阶宝珠、重铠玉与R8机械零件', () => {
+  const lowBase = createInitialGameState(1000);
+  const lowRun = claimSurvivorsReward(
+    lowBase,
+    { survivedSec: 50, kills: 65, elitesKilled: 1, bossKilled: false, victory: false, maxLevel: 4 },
+    () => 0.1
+  );
+  expect(lowRun.bundle.grade).toBe('B');
+  expect(lowRun.bundle.materials.armor_sphere).toBeGreaterThanOrEqual(2);
+  expect(lowRun.bundle.decorations).toHaveLength(1);
+  expect(lowRun.state.zenny).toBeGreaterThan(lowBase.zenny);
+
+  // Tempered endgame S-rank Boss Clear awards Heavy Armor Spheres, Oricalcite, R8 Artian Parts, 2 Apex Gems & 2 High-Tier Decorations!
+  const endgameBase: GameState = {
+    ...lowBase,
+    hr: 10,
+    codex: {
+      zoh_shia: { kills: 2, highRankKills: 1, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+  };
+  const bossRun = claimSurvivorsReward(
+    endgameBase,
+    { survivedSec: 90, kills: 180, elitesKilled: 3, bossKilled: true, victory: true, maxLevel: 9 },
+    () => 0.2
+  );
+  expect(bossRun.bundle.grade).toBe('S');
+  expect(bossRun.bundle.materials.heavy_armor_sphere).toBeGreaterThanOrEqual(5);
+  expect(bossRun.bundle.materials.orichalcite).toBeGreaterThanOrEqual(6);
+  expect(bossRun.bundle.materials.artian_part_r8).toBe(3);
+  expect(bossRun.bundle.decorations).toHaveLength(2);
+  const totalOwnedDecos = Object.values(bossRun.state.ownedDecorations).reduce((a, b) => a + b, 0);
+  expect(totalOwnedDecos).toBeGreaterThanOrEqual(4);
 });

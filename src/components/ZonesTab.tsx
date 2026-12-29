@@ -33,6 +33,7 @@ interface ZonesTabProps {
   onSetDifficulty: (diff: HuntDifficulty) => void;
   onAcceptInvestigation: (contractId: string) => void;
   onRefreshInvestigations: () => void;
+  onOpenNightParade: () => void;
 }
 
 export function ZonesTab({
@@ -42,6 +43,7 @@ export function ZonesTab({
   onSetDifficulty,
   onAcceptInvestigation,
   onRefreshInvestigations,
+  onOpenNightParade,
 }: ZonesTabProps) {
   const [selectedZone, setSelectedZone] = useState<ZoneId>(state.activeZoneId);
   const [showInvestigations, setShowInvestigations] = useState(true);
@@ -186,6 +188,28 @@ export function ZonesTab({
             })}
           </div>
         )}
+      </section>
+
+      {/* 百兽夜行 Roguelike Mini-Game Entry Banner */}
+      <section className="rounded-2xl p-2.5 bg-gradient-to-r from-[#241634] via-[#1c1626] to-[#291f12] border border-purple-400/50 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-black text-amber-200 flex items-center gap-1">
+            🌙 百兽夜行 · 弹幕肉鸽突围
+            <span className="px-1.5 py-[1px] rounded bg-purple-500/30 border border-purple-300/50 text-[8px] text-purple-100">
+              90s割草
+            </span>
+          </div>
+          <div className="mt-0.5 text-[9px] text-[#cfc7b8] leading-snug">
+            单手走位自动射击 + 6系怪猎技能三选一！保底掉霸主宝玉、高阶宝珠、重铠玉与R8机械零件！
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenNightParade}
+          className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#d6a34a] to-[#c47dff] text-[#140e06] text-[11px] font-black shrink-0 active:scale-95 shadow-md"
+        >
+          立即开战
+        </button>
       </section>
 
       {/* Field Investigation Contracts Board (High-Risk Modifiers / 1-Cart Gambles / 2-Monster Gauntlets) */}

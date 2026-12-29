@@ -60,6 +60,7 @@ interface HuntTabProps {
   onResolveEvent: (choiceIndex: 0 | 1) => void;
   onQuickSwitchMode: () => void;
   onAbandonInvestigation: () => void;
+  onOpenNightParade: () => void;
   onOpenZonesTab: () => void;
   onOpenForgeTab: () => void;
 }
@@ -98,6 +99,7 @@ export function HuntTab({
   onResolveEvent,
   onQuickSwitchMode,
   onAbandonInvestigation,
+  onOpenNightParade,
   onOpenZonesTab,
   onOpenForgeTab,
 }: HuntTabProps) {
@@ -173,11 +175,18 @@ export function HuntTab({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenNightParade}
+              className="px-2 py-1.5 rounded-xl bg-gradient-to-r from-purple-600/35 to-amber-500/30 border border-purple-400/60 text-[10px] font-black text-amber-200 active:scale-95 transition shadow-[0_0_12px_rgba(192,132,252,0.28)]"
+            >
+              🌙百兽夜行
+            </button>
             <button
               type="button"
               onClick={onQuickSwitchMode}
-              className="px-2.5 py-1.5 rounded-xl bg-[#d6a34a]/16 border border-[#d6a34a]/40 text-[11px] font-semibold text-[#f4d491] active:scale-95 transition"
+              className="px-2 py-1.5 rounded-xl bg-[#d6a34a]/16 border border-[#d6a34a]/40 text-[10px] font-semibold text-[#f4d491] active:scale-95 transition"
             >
               {state.mode === 'gather' ? '切讨伐' : '切采集'}
             </button>
@@ -187,7 +196,7 @@ export function HuntTab({
               className="p-1.5 rounded-xl bg-white/5 border border-white/10 text-[#b7b0a2] active:scale-95 transition"
               title="切换区域、目标或难度"
             >
-              <Compass className="w-4 h-4" />
+              <Compass className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

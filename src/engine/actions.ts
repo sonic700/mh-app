@@ -52,6 +52,11 @@ import {
   INVESTIGATION_REFRESH_COST,
 } from './investigations';
 import {
+  computeSurvivorsReward,
+  type SurvivorsRewardBundle,
+  type SurvivorsRunSummary,
+} from './survivorsRewards';
+import {
   armorDefenseBonus,
   armorEnhanceCost,
   availableDecorationCount,
@@ -891,4 +896,34 @@ export function exchangeSosFlare(state: GameState): GameState {
     sosFlares: Math.min(SOS_FLARE_LIMIT, state.sosFlares + 1),
     logs: appendLog(state, 'system', `🎆 消耗 ${SOS_FLARE_POINT_COST} 调查点数兑换了 1 发【救难信号烟火】！`),
   };
+}
+
+export function claimSurvivorsReward(
+  state: GameState,
+  summary: SurvivorsRunSummary,
+  rng: () => number = Math.random
+): { state: GameState; bundle: SurvivorsRewardBundle } {
+  const bundle = computeSurvivorsReward(state, summary, rng);
+  const nextMaterials = { ...state.materials };
+  for (const [matId, qty] of Object.entries(bundle.materials)) {
+    nextMaterials[matId] = (nextMaterials[matId] ?? 0) + qty;
+  }
+  const nextDecorations = { ...(state.ownedDecorations ?? {}) };
+  for (const decoId of bundle.decorations) {
+    nextDecorations[decoId] = (nextDecorations[decoId] ?? 0) + 1;
+  }
+  const summaryText = bundle.displayItems.map((d) => d.label).join(' · ');
+  const nextState: GameState = {
+    ...state,
+    zenny: state.zenny + bundle.zenny,
+    guildPoints: state.guildPoints + bundle.guildPoints,
+    materials: nextMaterials,
+    ownedDecorations: nextDecorations,
+    logs: appendLog(
+      state,
+      bundle.grade === 'S' || bundle.grade === 'A' ? 'crit' : 'loot',
+      `🎮 【百兽夜行 ${bundle.grade}级评价】存活 ${Math.floor(summary.survivedSec)}s · 击破 ${summary.kills} 只！获得 +${bundle.zenny}z · +${bundle.guildPoints}点 · ${summaryText}`
+    ),
+  };
+  return { state: nextState, bundle };
 }

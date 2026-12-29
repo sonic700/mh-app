@@ -5,6 +5,7 @@ import { ForgeTab } from './components/ForgeTab';
 import { HuntTab } from './components/HuntTab';
 import { NpcsTab } from './components/NpcsTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
+import { SurvivorsMiniGame } from './components/SurvivorsMiniGame';
 import { TopHud } from './components/TopHud';
 import { ZonesTab } from './components/ZonesTab';
 import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
@@ -15,6 +16,7 @@ import {
   applyMetaBuildTemplate,
   applyRecommendedLoadout,
   buyPotionPack,
+  claimSurvivorsReward,
   craftArtianWeapon,
   craftDecoration,
   craftOrEquipArmor,
@@ -72,6 +74,11 @@ export function App() {
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [renameModalOpen, setRenameModalOpen] = useState(false);
+  const [nightParadeOpen, setNightParadeOpen] = useState(false);
+  const nightParadeOpenRef = useRef(nightParadeOpen);
+  useEffect(() => {
+    nightParadeOpenRef.current = nightParadeOpen;
+  }, [nightParadeOpen]);
   const [draftHunterName, setDraftHunterName] = useState('');
   const [draftPalicoName, setDraftPalicoName] = useState('');
 
@@ -121,7 +128,7 @@ export function App() {
       const rawDelta = now - lastTickRef.current;
       lastTickRef.current = now;
 
-      if (pausedRef.current) return;
+      if (pausedRef.current || nightParadeOpenRef.current) return;
 
       // Long pauses use the offline model instead of a single simulation tick.
       if (rawDelta >= OFFLINE_THRESHOLD_SEC * 1000) {
@@ -315,6 +322,7 @@ export function App() {
                 )
               }
               onAbandonInvestigation={() => setState((prev) => abandonInvestigation(prev))}
+              onOpenNightParade={() => setNightParadeOpen(true)}
               onOpenZonesTab={() => setActiveTab('zones')}
               onOpenForgeTab={() => setActiveTab('forge')}
             />
@@ -329,6 +337,7 @@ export function App() {
                 setActiveTab('hunt');
               }}
               onRefreshInvestigations={() => setState((prev) => refreshInvestigations(prev, false))}
+              onOpenNightParade={() => setNightParadeOpen(true)}
               onDispatchGather={(zid) => {
                 setState((prev) => dispatchGatherZone(prev, zid));
                 setActiveTab('hunt');
@@ -464,6 +473,21 @@ export function App() {
           <OfflineReportModal
             report={state.pendingOfflineReport}
             onDismiss={() => setState((prev) => ({ ...prev, pendingOfflineReport: null }))}
+          />
+        )}
+
+        {/* 百兽夜行 Full-Screen Vertical Roguelike Mini-Game */}
+        {nightParadeOpen && (
+          <SurvivorsMiniGame
+            state={state}
+            stats={stats}
+            onFinishRun={(summary) => {
+              const res = claimSurvivorsReward(stateRef.current, summary);
+              setState(res.state);
+              saveGameState(res.state);
+              return res.bundle;
+            }}
+            onClose={() => setNightParadeOpen(false)}
           />
         )}
 
