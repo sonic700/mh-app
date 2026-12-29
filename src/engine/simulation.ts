@@ -11,6 +11,7 @@ import {
 import { advanceCycle, interruptWeapon, songMultiplier } from './weaponMechanics';
 import { RANDOM_EVENT_TEMPLATES } from '../data/events';
 import { DECORATIONS, DECORATION_POOL_BY_TIER } from '../data/decorations';
+import { WEAPON_TYPE_META } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { attackProfile, MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
@@ -25,6 +26,7 @@ import {
   rollMonsterSizeEncounter,
 } from './crowns';
 import { generateInvestigations } from './investigations';
+import { computeWeaponTalentEffects, getWeaponMasteryProgress } from './weaponTalents';
 import type {
   ActiveCombatState,
   ActiveRandomEvent,
@@ -714,6 +716,26 @@ function finalizeVictory(
   state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult * crownPtsMult);
   state.totalKills += 1;
 
+  // Automatic Weapon Mastery EXP & Talent Points!
+  const victoryWeapon = resolveWeapon(state, state.equippedWeaponId);
+  const masteryBefore = getWeaponMasteryProgress(state, victoryWeapon.type);
+  const masteryGain = Math.max(20, Math.round(monster.rank * 35 * diff.rewardMult));
+  state.weaponMasteryExp = {
+    ...(state.weaponMasteryExp ?? {}),
+    [victoryWeapon.type]: (state.weaponMasteryExp?.[victoryWeapon.type] ?? 0) + masteryGain,
+  };
+  const masteryAfter = getWeaponMasteryProgress(state, victoryWeapon.type);
+  if (masteryAfter.level > masteryBefore.level) {
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      `🌳 【武器熟练度升级！】${WEAPON_TYPE_META[victoryWeapon.type].name} 熟练度升至 Lv.${masteryAfter.level}（获得 +${
+        masteryAfter.level - masteryBefore.level
+      } 天赋点，可在工坊点亮流派天赋树！）`,
+      now
+    );
+  }
+
   // Auto Hunt Streak & FEVER Mode (100% passive!)
   state.huntStreak = (state.huntStreak ?? 0) + 1;
   state.bestHuntStreak = Math.max(state.bestHuntStreak ?? 0, state.huntStreak);
@@ -1171,6 +1193,7 @@ export function stepGameState(
     const hasNoSos = invMods.includes('no_sos');
     const research = getMonsterResearchInfo(state.codex?.[monster.id]);
     const researchPartMult = 1 + research.partBonusPct / 100;
+    const talents = computeWeaponTalentEffects(state, weapon.type);
     const factor = elementMatch(monster, stats.element).multiplier;
     const highResist = stats.element !== 'none' && (monster.elemHitzones[stats.element] ?? 0) === 0;
     if (highResist && !state.combat.elapsedMs) {
@@ -1480,9 +1503,59 @@ export function stepGameState(
     if (attackReady) {
       const lock = MOVES[weapon.type].lock + (weapon.type === 'longsword' && tactics.plan.follow ? HELM.followLock : 0);
       const allowed = shouldBurst(tactics, monster, combat, intent, lock);
+      const prevStage = combat.weaponStage;
+      const prevGauge = combat.weaponGauge;
       const cycle = advanceCycle(weapon.type, combat, tactics.plan, allowed);
-      const { motion: weaponMotionMult, element: weaponElemMult, tag: extraTag, shell,
-        part: bonusPartMult, ko: bonusKoMult, special: isSignatureHeavy } = cycle;
+      if (talents.gaugeGainPct > 0 && combat.weaponGauge > prevGauge) {
+        const extraG = Math.round((combat.weaponGauge - prevGauge) * (talents.gaugeGainPct / 100));
+        combat.weaponGauge = Math.min(100, combat.weaponGauge + extraG);
+      }
+
+      let weaponMotionMult = cycle.motion;
+      const weaponElemMult = cycle.element;
+      let extraTag = cycle.tag;
+      const shell = cycle.shell * (1 + talents.shellPct / 100);
+      const bonusPartMult = cycle.part;
+      const bonusKoMult = cycle.ko * (1 + talents.koPct / 100);
+      const isSignatureHeavy = cycle.special;
+
+      // Universal weapon finisher talent boost
+      if (isSignatureHeavy && talents.finisherPct > 0) {
+        weaponMotionMult *= 1 + talents.finisherPct / 100;
+      }
+
+      // 操虫棍空战升虫流: 每轮滞空叠升虫威能(0..5), 飞天螺旋斩按层数引爆升虫巨伤!
+      if (weapon.type === 'insect_glaive' && talents.signatures.has('ig_aerial_stack')) {
+        if (isSignatureHeavy) {
+          const stacks = combat.aerialStacks ?? 0;
+          if (stacks > 0) {
+            weaponMotionMult *= 1 + stacks * 0.14;
+            extraTag = `空战升虫×${stacks}!`;
+            combat.aerialStacks = 0;
+          }
+        } else {
+          combat.aerialStacks = Math.min(5, (combat.aerialStacks ?? 0) + 1);
+        }
+      }
+
+      // 操虫棍走地相杀流 T2: 释放奥义保留双灯精华极速续航!
+      if (
+        weapon.type === 'insect_glaive' &&
+        isSignatureHeavy &&
+        talents.unlockedIds.includes('insect_glaive_b2')
+      ) {
+        combat.weaponStage = Math.max(combat.weaponStage, 2);
+      }
+
+      // 太刀圆月登龙流: 登龙/兜割标注重现圆月追击!
+      if (
+        weapon.type === 'longsword' &&
+        isSignatureHeavy &&
+        talents.signatures.has('ls_harvest_moon')
+      ) {
+        extraTag = '🌕圆月登龙兜割!';
+      }
+
       let nextInterval = Math.round(stats.attackIntervalMs * cycle.delay);
       if (dotRate > 0) combat.venomMs = 4000;
       const target = choosePart(tactics, monster, weapon, combat, intent, rng);
@@ -1534,6 +1607,71 @@ export function stepGameState(
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
       combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
+      if (talents.lifestealPct > 0) {
+        const heal = Math.max(1, Math.round((hit.damage * talents.lifestealPct) / 100));
+        state.hunterHp = Math.min(stats.maxHp, state.hunterHp + heal);
+      }
+
+      // 操虫棍共斗粉尘流: 每次命中联动猎虫引爆无视肉质【✨爆破粉尘】!
+      if (
+        weapon.type === 'insect_glaive' &&
+        talents.signatures.has('ig_powder_kinsect') &&
+        combat.monsterHp > 0 &&
+        rng() < 0.45
+      ) {
+        const powderDmg = Math.max(12, Math.round(stats.trueRaw * 0.28 * (1 + talents.shellPct / 100)));
+        combat.monsterHp = Math.max(0, combat.monsterHp - powderDmg);
+        floatingDamages.push({
+          id: makeId('powd'),
+          value: powderDmg,
+          weaponType: 'insect_glaive',
+          isFlayerPop: true,
+          label: '✨爆破粉尘!',
+          xPct: 72,
+          createdAt: now,
+        });
+      }
+
+      // 太刀樱花气刃派生流: 升刃自动追加【🌸 樱花气刃斩】撕裂伤口!
+      if (
+        weapon.type === 'longsword' &&
+        talents.signatures.has('ls_sakura_followup') &&
+        combat.weaponStage > prevStage &&
+        combat.monsterHp > 0
+      ) {
+        const sakuraHit = calculateHunterHit(
+          stats,
+          monster,
+          combat,
+          {
+            weaponMotionMult: 1.08,
+            weaponElemMult: 1.25,
+            extraTag: '🌸樱花气刃斩!',
+            researchDamageBonusPct: research.damageBonusPct,
+          },
+          rng
+        );
+        combat.monsterHp = Math.max(0, combat.monsterHp - sakuraHit.damage);
+        combat.woundProgress += 40;
+        combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, sakuraHit.damage);
+        floatingDamages.push({
+          id: makeId('sakura'),
+          value: sakuraHit.damage,
+          weaponType: 'longsword',
+          signatureMove: '🌸樱花气刃斩!',
+          isCrit: sakuraHit.isCrit,
+          isFocusStrike: true,
+          label: '🌸樱花气刃斩!',
+          xPct: 68,
+          createdAt: now,
+        });
+        state.logs = pushLog(
+          state.logs,
+          'crit',
+          `🌸 【樱花气刃派生】太刀升刃顺势派生樱花气刃斩，连斩 ${sakuraHit.damage} 伤害并撕裂伤口！`,
+          now
+        );
+      }
       if (isSignatureHeavy || extraTag?.startsWith('气刃大回旋')) {
         state.logs = pushLog(state.logs, 'crit', weapon.name + ' · ' + extraTag + '，造成 ' + hit.damage + ' 伤害', now);
       }
@@ -2006,6 +2144,7 @@ export function stepGameState(
               npcDamageReductionPct: npc.damageReductionPct ?? 0,
               hasRedHp: combat.hunterRedHp > 0.5,
               frenziedAtk: hasFrenziedAtk,
+              talentDamageReductionPct: talents.dmgReductionPct,
             },
             rng
           );
@@ -2073,15 +2212,20 @@ export function stepGameState(
               npcDamageReductionPct: npc.damageReductionPct ?? 0,
               hasRedHp: combat.hunterRedHp > 0.5,
               frenziedAtk: hasFrenziedAtk,
+              talentDamageReductionPct: talents.dmgReductionPct,
             },
             rng
           );
 
-          // Weapon-specific reactive defensive & counter mechanics!
+          // Weapon-specific reactive defensive & counter mechanics (boosted by Weapon Talent Tree!)
           const wind = stats.activeSetBonuses.some(s => s.id === 'hirabami' && s.pieces >= 4);
-          const defense = decideDefense(tactics, weapon.type, combat, intent, false, rng(), wind);
+          let defense = decideDefense(tactics, weapon.type, combat, intent, false, rng(), wind);
+          if (defense === 'hit' && talents.counterChanceBonus > 0 && rng() * 100 < talents.counterChanceBonus) {
+            defense = 'native';
+          }
           if (defense === 'hit') interruptWeapon(weapon.type, combat);
           const native = defense === 'native';
+          const counterMult = 1 + talents.counterDmgPct / 100;
           const slide = native && (weapon.type === 'bow' || weapon.type === 'light_bowgun');
           combat.lastDefense = native ? '武器反应' : '硬抗';
           if (defense === 'roll' || slide) {
@@ -2090,14 +2234,16 @@ export function stepGameState(
             floatingDamages.push({ id: makeId('evade'), defense: 'roll', value: '回避', label: combat.lastDefense, xPct: 32, createdAt: now });
             state.logs = pushLog(state.logs, 'combat', combat.lastDefense + '避开攻击，耐力 ' + Math.floor(combat.stamina), now);
           } else if (weapon.type === 'longsword' && native) {
-            // 居合/见切无伤弹反 + 直升刃色!
+            // 居合/见切无伤弹反 + 直升刃色! (居合水月流红刃触发【🌊水月居合绝杀!】)
             combat.weaponStage = Math.min(3, combat.weaponStage + 1);
             combat.weaponGauge = 0;
+            const isSuigetsu = talents.signatures.has('ls_iai_suigetsu') && combat.weaponStage >= 3;
+            const tag = isSuigetsu ? '🌊水月居合绝杀!' : '居合见切!';
             const counterHit = calculateHunterHit(
               stats,
               monster,
               combat,
-              { weaponMotionMult: 1.25, extraTag: '居合见切!' },
+              { weaponMotionMult: 1.25 * counterMult * (isSuigetsu ? 1.35 : 1), extraTag: tag, researchDamageBonusPct: research.damageBonusPct },
               rng
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
@@ -2105,29 +2251,29 @@ export function stepGameState(
               id: makeId('iai'),
               value: counterHit.damage,
               weaponType: 'longsword',
-              signatureMove: '居合见切!',
+              signatureMove: tag,
               isCrit: true,
               isFocusStrike: true,
-              label: '居合见切!',
+              label: tag,
               xPct: 62,
               createdAt: now,
             });
             state.logs = pushLog(
               state.logs,
               'crit',
-              `⚡ 太刀【居合见切】完美弹反！无伤闪避并反斩 ${counterHit.damage} 伤害，刃色跃升！`,
+              `⚡ 太刀【${tag.replace('!', '')}】完美弹反！无伤闪避并反斩 ${counterHit.damage} 伤害，刃色跃升！`,
               now
             );
           } else if (weapon.type === 'dual_blades' && native) {
             // 双剑精准回避·蓝鬼人身法!
             combat.weaponStage = 1;
             combat.weaponGauge = 100;
-            combat.weaponSpecialBuffMs = 10_000;
+            combat.weaponSpecialBuffMs = talents.signatures.has('db_blue_demon_ext') ? 14_000 : 10_000;
             const counterHit = calculateHunterHit(
               stats,
               monster,
               combat,
-              { weaponMotionMult: 1.15, weaponElemMult: 1.25, extraTag: '蓝鬼人回避!' },
+              { weaponMotionMult: 1.15 * counterMult, weaponElemMult: 1.25, extraTag: '蓝鬼人回避!', researchDamageBonusPct: research.damageBonusPct },
               rng
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
@@ -2145,22 +2291,23 @@ export function stepGameState(
             state.logs = pushLog(
               state.logs,
               'crit',
-              `💠 双剑【精准回避·蓝鬼人】触发！无伤身法+10s增伤20%，反手追击 ${counterHit.damage}！`,
+              `💠 双剑【精准回避·蓝鬼人】触发！无伤身法增伤，反手追击 ${counterHit.damage}！`,
               now
             );
           } else if (weapon.type === 'sns' && native) {
             // 单手剑精准防御反击!
             const reduced = Math.max(2, Math.round(incoming.damage * 0.35));
             state.hunterHp = Math.max(0, state.hunterHp - reduced);
+            const snsTag = talents.signatures.has('sns_shoryugeki_ko') ? '灭·升龙盾反!' : '反击旋风刈!';
             const counterHit = calculateHunterHit(
               stats,
               monster,
               combat,
-              { weaponMotionMult: 1.35, extraTag: '精准防反!' },
+              { weaponMotionMult: 1.35 * counterMult, extraTag: snsTag, researchDamageBonusPct: research.damageBonusPct },
               rng
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - counterHit.damage);
-            combat.koProgress += 22;
+            combat.koProgress += Math.round(22 * (1 + talents.koPct / 100));
             floatingDamages.push({
               id: makeId('pg'),
               value: `-${reduced}`,
@@ -2173,10 +2320,10 @@ export function stepGameState(
               id: makeId('pgc'),
               value: counterHit.damage,
               weaponType: 'sns',
-              signatureMove: '反击旋风刈!',
+              signatureMove: snsTag,
               isCrit: true,
               isFocusStrike: true,
-              label: '反击旋风刈!',
+              label: snsTag,
               xPct: 64,
               createdAt: now,
             });
@@ -2193,7 +2340,7 @@ export function stepGameState(
               stats,
               monster,
               combat,
-              { weaponMotionMult: 1.4, extraTag: '相杀斩!' },
+              { weaponMotionMult: 1.4 * counterMult, extraTag: '相杀斩!', researchDamageBonusPct: research.damageBonusPct },
               rng
             );
             combat.monsterHp = Math.max(0, combat.monsterHp - offsetHit.damage);
@@ -2215,34 +2362,72 @@ export function stepGameState(
               now
             );
           } else if (weapon.type === 'insect_glaive' && native) {
-            // 操虫棍撑杆跃空闪避地面攻击 + 空中下戳追击!
-            const aerialHit = calculateHunterHit(
-              stats,
-              monster,
-              combat,
-              { weaponMotionMult: 1.25, extraTag: '跃空急袭!' },
-              rng
-            );
-            combat.monsterHp = Math.max(0, combat.monsterHp - aerialHit.damage);
-            combat.weaponStage = Math.min(3, combat.weaponStage + 1);
-            combat.weaponGauge = 0;
-            floatingDamages.push({
-              id: makeId('igv'),
-              value: aerialHit.damage,
-              weaponType: 'insect_glaive',
-              signatureMove: '跃空闪避!',
-              isCrit: true,
-              isFocusStrike: true,
-              label: '跃空闪避!',
-              xPct: 62,
-              createdAt: now,
-            });
-            state.logs = pushLog(
-              state.logs,
-              'crit',
-              `🦅 操虫棍撑杆跃空闪避！无伤躲开攻势并急袭下戳 ${aerialHit.damage} 伤害！`,
-              now
-            );
+            const isGroundOffset = talents.signatures.has('ig_ground_offset');
+            if (isGroundOffset) {
+              // 操虫棍走地急袭相杀流: 硬撼减伤60% + 触发逆袭红血 + 强力急袭相杀反击!
+              const reduced = Math.max(2, Math.round(incoming.damage * 0.4));
+              state.hunterHp = Math.max(0, state.hunterHp - reduced);
+              combat.hunterRedHp = Math.min(stats.maxHp * 0.45, combat.hunterRedHp + reduced * 0.65);
+              if ((stats.skills.counterstrike ?? 0) > 0) combat.counterstrikeRemainingMs = 35_000;
+              const offsetHit = calculateHunterHit(
+                stats,
+                monster,
+                combat,
+                { weaponMotionMult: 1.38 * counterMult, extraTag: '⚔急袭相杀斩!', researchDamageBonusPct: research.damageBonusPct },
+                rng
+              );
+              combat.monsterHp = Math.max(0, combat.monsterHp - offsetHit.damage);
+              combat.weaponStage = Math.min(3, combat.weaponStage + 1);
+              floatingDamages.push({
+                id: makeId('igoff'),
+                value: offsetHit.damage,
+                weaponType: 'insect_glaive',
+                signatureMove: '⚔急袭相杀斩!',
+                isCrit: true,
+                isFocusStrike: true,
+                label: '⚔急袭相杀斩!',
+                xPct: 62,
+                createdAt: now,
+              });
+              state.logs = pushLog(
+                state.logs,
+                'crit',
+                `⚔ 操虫棍【走地急袭相杀】硬撼反击 ${offsetHit.damage} 伤害并采集精华！`,
+                now
+              );
+            } else {
+              // 操虫棍撑杆跃空闪避地面攻击 + 空中下戳追击!
+              if (talents.signatures.has('ig_aerial_stack')) {
+                combat.aerialStacks = Math.min(5, (combat.aerialStacks ?? 0) + 1);
+              }
+              const aerialHit = calculateHunterHit(
+                stats,
+                monster,
+                combat,
+                { weaponMotionMult: 1.25 * counterMult, extraTag: '跃空急袭!', researchDamageBonusPct: research.damageBonusPct },
+                rng
+              );
+              combat.monsterHp = Math.max(0, combat.monsterHp - aerialHit.damage);
+              combat.weaponStage = Math.min(3, combat.weaponStage + 1);
+              combat.weaponGauge = 0;
+              floatingDamages.push({
+                id: makeId('igv'),
+                value: aerialHit.damage,
+                weaponType: 'insect_glaive',
+                signatureMove: '跃空闪避!',
+                isCrit: true,
+                isFocusStrike: true,
+                label: '跃空闪避!',
+                xPct: 62,
+                createdAt: now,
+              });
+              state.logs = pushLog(
+                state.logs,
+                'crit',
+                `🦅 操虫棍撑杆跃空闪避！无伤躲开攻势并急袭下戳 ${aerialHit.damage} 伤害！`,
+                now
+              );
+            }
           } else {
             // Standard hit (with HBG 30% Auto-Guard Shield & Insect Glaive Orange Extract 15% DR!)
             const guard = weapon.type === 'lance' && native;

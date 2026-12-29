@@ -2,7 +2,7 @@ import { EquipmentPreview } from './EquipmentPreview';
 import { ArtianForgePanel } from './ArtianForgePanel';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { SERIES } from '../data/weaponSeries';
-import { Eye, ArrowUpCircle, BookOpen, Bookmark, Check, Cog, Crown, Gem, Hammer, Lock, Save, Shield, Sparkles, Swords, Trash2 } from 'lucide-react';
+import { Eye, ArrowUpCircle, BookOpen, Bookmark, Check, Cog, Crown, Gem, GitBranch, Hammer, Lock, Save, Shield, Sparkles, Swords, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import {
   ARMOR_LIST,
@@ -19,6 +19,7 @@ import { SET_ACCENT_COLOR, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
 import { resolveWeapon } from '../engine/artian';
+import { computeWeaponTalentEffects, getWeaponMasteryProgress } from '../engine/weaponTalents';
 import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
 import {
   armorDefenseBonus,
@@ -57,6 +58,7 @@ interface ForgeTabProps {
   onResetArtianRolls: (artianId: string) => void;
   onDismantleArtian: (artianId: string) => void;
   onSocketWeaponDecoration: (weaponId: string, slotIndex: number, decoId: string | null) => void;
+  onOpenTalentTree: (weaponType: WeaponType) => void;
 }
 
 const SLOT_LABELS: Record<ArmorSlot, string> = {
@@ -90,6 +92,7 @@ export function ForgeTab({
   onResetArtianRolls,
   onDismantleArtian,
   onSocketWeaponDecoration,
+  onOpenTalentTree,
 }: ForgeTabProps) {
   const [subTab, setSubTab] = useState<'weapons' | 'armors' | 'artian' | 'decorations'>('armors');
   const [weaponFilter, setWeaponFilter] = useState<WeaponType>(
@@ -147,6 +150,8 @@ export function ForgeTab({
     .sort((a, b) => b.dps - a.dps)[0];
   const weaponMech = WEAPON_MECHANICS[equippedWeapon.type];
   const weaponGuides = WEAPON_BUILD_GUIDES[equippedWeapon.type];
+  const weaponMastery = getWeaponMasteryProgress(state, equippedWeapon.type);
+  const weaponTalentInfo = computeWeaponTalentEffects(state, equippedWeapon.type);
 
   const renderSlotChip = (slot: ArmorSlot) => {
     const id = state.equippedArmor[slot];
@@ -219,21 +224,45 @@ export function ForgeTab({
         <div className="mb-2.5 p-2 rounded-xl bg-black/40 border border-[#d6a34a]/22">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] font-extrabold text-[#f5d896] truncate">
-                {WEAPON_TYPE_META[equippedWeapon.type].name}专属机制：{weaponMech.mechanicName}
+              <div className="text-[10px] font-extrabold text-[#f5d896] truncate flex items-center gap-1.5">
+                <span className="truncate">{WEAPON_TYPE_META[equippedWeapon.type].name}：{weaponMech.mechanicName}</span>
+                <span
+                  className="px-1.5 py-[0.5px] rounded text-[8px] font-black shrink-0"
+                  style={{
+                    color: weaponTalentInfo.styleColor,
+                    backgroundColor: `${weaponTalentInfo.styleColor}22`,
+                  }}
+                >
+                  {weaponTalentInfo.styleName}
+                </span>
               </div>
               <div className="text-[9px] text-[#a8a194] truncate mt-0.5">
                 招牌演出：<span style={{ color: WEAPON_SHOWCASE[equippedWeapon.type].accent }}>{WEAPON_SHOWCASE[equippedWeapon.type].signatureTagline}</span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowBuildGuides((v) => !v)}
-              className="px-2 py-1 rounded-lg bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[10px] font-bold text-[#f6d99a] flex items-center gap-1 shrink-0 active:scale-95"
-            >
-              <BookOpen className="w-3 h-3" />
-              {showBuildGuides ? '收起攻略' : '流派攻略'}
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenTalentTree(equippedWeapon.type)}
+                className="px-2 py-1 rounded-lg bg-gradient-to-r from-emerald-500/25 to-purple-500/25 border border-emerald-400/55 text-[10px] font-extrabold text-emerald-200 flex items-center gap-1 active:scale-95"
+              >
+                <GitBranch className="w-3 h-3" />
+                天赋树
+                {weaponMastery.availablePoints > 0 && (
+                  <span className="px-1 rounded bg-amber-400 text-[#181004] text-[8px] font-black">
+                    +{weaponMastery.availablePoints}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBuildGuides((v) => !v)}
+                className="px-2 py-1 rounded-lg bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[10px] font-bold text-[#f6d99a] flex items-center gap-1 active:scale-95"
+              >
+                <BookOpen className="w-3 h-3" />
+                {showBuildGuides ? '收起' : '攻略'}
+              </button>
+            </div>
           </div>
 
           {showBuildGuides && (

@@ -3,6 +3,7 @@ import { ATTACK_SCALE, ELEMENT_MATCH, PHYSICAL_MATCH, TRIP } from '../config/gam
 import { ARMORS } from '../data/equipment';
 import { resolveWeapon } from './artian';
 import { computeCrownSummary } from './crowns';
+import { computeWeaponTalentEffects } from './weaponTalents';
 import { DECORATIONS } from '../data/decorations';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { SKILLS } from '../data/skills';
@@ -640,10 +641,11 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('guardian_arkveld', 4) ? 0.06 : 0);
 
   const crowns = computeCrownSummary(state.codex);
+  const talents = computeWeaponTalentEffects(state, weapon.type);
   const feverActive = (state.huntStreak ?? 0) >= 5;
   const trueRaw = Math.round(
     (weapon.trueRaw * enhanceMult + flatAtk + state.hr * 1.4) *
-      (1 + pctAtk + npcAtkBonus + fireBonus + crowns.attackPctBonus / 100)
+      (1 + pctAtk + npcAtkBonus + fireBonus + crowns.attackPctBonus / 100 + talents.rawPct / 100)
   );
 
   const sharpnessRawMult = SHARPNESS_RAW_MULT[weapon.sharpness];
@@ -661,7 +663,7 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (weapon.element === 'ice' && has('blangonga', 4) ? 0.24 : 0) +
     (weapon.element === 'dragon' && has('guardian_ebony_odogaron') ? 0.2 : 0) +
     (weapon.element !== 'none' && has('zoh_shia', 4) ? 0.18 : 0);
-  const elemPct = setElement + ([0, 0.1, 0.2, 0.3][elemLv] ?? 0) + (hasRey2 ? 0.14 : 0);
+  const elemPct = setElement + ([0, 0.1, 0.2, 0.3][elemLv] ?? 0) + (hasRey2 ? 0.14 : 0) + talents.elemPct / 100;
   const elemFlat = [0, 0, 20, 40][elemLv] ?? 0;
   const elementValue =
     weapon.element === 'none'
@@ -689,7 +691,14 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('xu_wu') ? 8 : 0);
   const affinity = Math.min(
     100,
-    weapon.affinity + critEyeBonus + maxMightBonus + npcAffBonus + setAffBonus + crowns.affinityBonus + (feverActive ? 10 : 0)
+    weapon.affinity +
+      critEyeBonus +
+      maxMightBonus +
+      npcAffBonus +
+      setAffBonus +
+      crowns.affinityBonus +
+      talents.critBonus +
+      (feverActive ? 10 : 0)
   );
 
   // Datamined 5-level Weakness Exploit (weakspot +5..30%, wound extra +3..20%)
@@ -726,9 +735,10 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('hirabami') ? 0.05 : 0) +
     (has('guardian_ebony_odogaron', 4) ? 0.05 : 0) +
     (has('xu_wu') ? 0.04 : 0) +
-    streakSpeedBonus;
-  const attackIntervalMs = Math.max(540, Math.round(weapon.attackIntervalMs * (1 - speedReduction)));
-  const woundGainMult = 1 + ([0, 0.15, 0.3, 0.45][focusLv] ?? 0);
+    streakSpeedBonus +
+    talents.speedPct / 100;
+  const attackIntervalMs = Math.max(480, Math.round(weapon.attackIntervalMs * (1 - Math.min(0.55, speedReduction))));
+  const woundGainMult = 1 + ([0, 0.15, 0.3, 0.45][focusLv] ?? 0) + talents.woundPct / 100;
 
   const partBreakMult =
     1 +
@@ -736,7 +746,8 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('nerscylla', 4) ? 0.25 : 0) +
     (has('xu_wu', 4) ? 0.25 : 0) +
     ([0, 0.1, 0.2, 0.3][pbLv] ?? 0) +
-    (npc.partBreakBonusPct ?? 0) / 100;
+    (npc.partBreakBonusPct ?? 0) / 100 +
+    talents.partBreakPct / 100;
 
   const divineBlessingChance = [0, 0.25, 0.3, 0.35][dbLv] ?? 0;
   const divineBlessingReduction = [0, 0.25, 0.38, 0.5][dbLv] ?? 0;
@@ -984,6 +995,7 @@ export function calculateMonsterHit(
     npcDamageReductionPct: number;
     hasRedHp: boolean;
     frenziedAtk?: boolean;
+    talentDamageReductionPct?: number;
   },
   rng: () => number = Math.random
 ): { damage: number; blessed: boolean } {
@@ -998,6 +1010,7 @@ export function calculateMonsterHit(
   const res = stats.elementRes[monster.element] ?? 0;
   const resMult = Math.max(0.65, Math.min(1.22, 1 - res * 0.015));
   const npcMult = Math.max(0.55, 1 - options.npcDamageReductionPct / 100);
+  const talentDrMult = Math.max(0.55, 1 - (options.talentDamageReductionPct ?? 0) / 100);
   const rangedMult = stats.damageType === 'ammo' ? 0.82 : 1.0;
   const enrageMult = options.enraged ? 1.22 : 1.0;
   const frenziedMult = options.frenziedAtk ? 1.28 : 1.0;
@@ -1024,6 +1037,7 @@ export function calculateMonsterHit(
     tierGapMult *
     resMult *
     npcMult *
+    talentDrMult *
     rangedMult *
     enrageMult *
     frenziedMult *

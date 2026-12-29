@@ -583,6 +583,8 @@ export interface ActiveCombatState {
   /** Live Turf War intruder clash */
   turfWar?: TurfWarEvent | null;
   turfWarChecked?: boolean;
+  /** Insect Glaive 空战升虫流 per-round aerial stacking (0..5) */
+  aerialStacks?: number;
 }
 
 export interface RandomEventChoice {
@@ -710,4 +712,7 @@ export interface GameState {
   huntStreak: number;
   bestHuntStreak: number;
   soundEnabled: boolean;
+  /** 14-Weapon Branching Talent Trees & Mastery EXP (v2.3.0) */
+  weaponMasteryExp: Partial<Record<WeaponType, number>>;
+  weaponTalents: Partial<Record<WeaponType, string[]>>;
 }

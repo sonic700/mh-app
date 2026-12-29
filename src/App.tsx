@@ -7,6 +7,7 @@ import { NpcsTab } from './components/NpcsTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
 import { SurvivorsMiniGame } from './components/SurvivorsMiniGame';
 import { TopHud } from './components/TopHud';
+import { WeaponTalentTreeModal } from './components/WeaponTalentTreeModal';
 import { ZonesTab } from './components/ZonesTab';
 import { LIVE_PACE_SCALE, OFFLINE_THRESHOLD_SEC } from './config/gameplay';
 import {
@@ -35,6 +36,7 @@ import {
   refreshInvestigations,
   reinforceArtianWeapon,
   resetArtianRolls,
+  resetWeaponTalents,
   saveEquipmentLoadout,
   selectSupportNpc,
   sellMaterial,
@@ -44,6 +46,7 @@ import {
   setHuntDifficulty,
   socketDecoration,
   socketWeaponDecoration,
+  unlockWeaponTalent,
 } from './engine/actions';
 import {
   computeOfflineProgress,
@@ -60,7 +63,7 @@ import {
   triggerDownloadAndInstall,
   type UpdateCheckResult,
 } from './engine/updater';
-import type { FloatingDamage, GameState } from './types/game';
+import type { FloatingDamage, GameState, WeaponType } from './types/game';
 
 type TabId = 'hunt' | 'zones' | 'forge' | 'npcs' | 'bag';
 
@@ -75,6 +78,7 @@ export function App() {
   const [paused, setPaused] = useState(false);
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [nightParadeOpen, setNightParadeOpen] = useState(false);
+  const [talentModalWeapon, setTalentModalWeapon] = useState<WeaponType | null>(null);
   const nightParadeOpenRef = useRef(nightParadeOpen);
   useEffect(() => {
     nightParadeOpenRef.current = nightParadeOpen;
@@ -378,6 +382,7 @@ export function App() {
               onSocketWeaponDecoration={(wid, slotIdx, did) =>
                 setState((prev) => socketWeaponDecoration(prev, wid, slotIdx, did))
               }
+              onOpenTalentTree={(wt) => setTalentModalWeapon(wt)}
             />
           )}
 
@@ -488,6 +493,17 @@ export function App() {
               return res.bundle;
             }}
             onClose={() => setNightParadeOpen(false)}
+          />
+        )}
+
+        {/* 14-Weapon 3-Branch Talent Tree Modal */}
+        {talentModalWeapon && (
+          <WeaponTalentTreeModal
+            state={state}
+            initialWeaponType={talentModalWeapon}
+            onUnlockTalent={(wt, nodeId) => setState((prev) => unlockWeaponTalent(prev, wt, nodeId))}
+            onResetTalents={(wt) => setState((prev) => resetWeaponTalents(prev, wt))}
+            onClose={() => setTalentModalWeapon(null)}
           />
         )}
 

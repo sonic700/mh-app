@@ -6,7 +6,7 @@ import type { GameState, NpcId, ZoneId } from '../../types/game';
 import { createInitialGameState, SAVE_VERSION } from './initialState';
 import {
   count, isKnownId, isLog, isRecord, isSosProfile, restoreCodex, restoreEvent,
-  restoreGear, restoreMaterials, restoreReport, restoreTactics,
+  restoreGear, restoreMaterials, restoreReport, restoreTactics, restoreWeaponTalents,
 } from './validation';
 
 // Both v1 (including unversioned codes) and v2 are merged onto fresh defaults.
@@ -16,6 +16,7 @@ export function migrateSave(value: unknown, now: number): GameState | null {
   const saved = value as Partial<GameState>;
   const state = createInitialGameState(now);
   Object.assign(state, restoreGear(state, saved));
+  Object.assign(state, restoreWeaponTalents(saved.weaponMasteryExp, saved.weaponTalents));
   state.tactics = restoreTactics(saved.tactics);
 
   for (const key of ['hr', 'hrExp', 'zenny', 'guildPoints', 'potions', 'palicoLevel',

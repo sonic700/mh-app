@@ -92,5 +92,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     huntStreak: 0,
     bestHuntStreak: 0,
     soundEnabled: true,
+    weaponMasteryExp: {},
+    weaponTalents: {},
   };
 }

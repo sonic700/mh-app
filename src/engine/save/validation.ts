@@ -2,6 +2,7 @@ import { MOVES, TIMINGS } from '../../data/weaponActions';
 import { defaultPlan, PRESETS, RULES, TARGETS } from '../../data/tactics';
 import type { HunterTactics, WeaponType } from '../../types/game';
 import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../../data/equipment';
+import { WEAPON_TALENT_TREES } from '../../data/weaponTalents';
 import { DECORATIONS } from '../../data/decorations';
 import { RANDOM_EVENT_TEMPLATES } from '../../data/events';
 import { MATERIALS } from '../../data/materials';
@@ -262,4 +263,38 @@ export function restoreTactics(raw: unknown): GameState['tactics'] {
     result[type] = { ...t, plan };
   }
   return result;
+}
+
+export function restoreWeaponTalents(
+  rawExp: unknown,
+  rawTalents: unknown
+): {
+  weaponMasteryExp: Partial<Record<WeaponType, number>>;
+  weaponTalents: Partial<Record<WeaponType, string[]>>;
+} {
+  const weaponMasteryExp: Partial<Record<WeaponType, number>> = {};
+  const weaponTalents: Partial<Record<WeaponType, string[]>> = {};
+  if (isRecord(rawExp)) {
+    for (const type of Object.keys(WEAPON_TYPE_META) as WeaponType[]) {
+      const val = count(rawExp[type]);
+      if (val > 0) weaponMasteryExp[type] = val;
+    }
+  }
+  if (isRecord(rawTalents)) {
+    for (const type of Object.keys(WEAPON_TYPE_META) as WeaponType[]) {
+      const list = rawTalents[type];
+      if (!Array.isArray(list)) continue;
+      const tree = WEAPON_TALENT_TREES[type];
+      const validIds = new Set(tree.nodes.map((n) => n.id));
+      const clean: string[] = [];
+      for (const id of list) {
+        if (typeof id !== 'string' || !validIds.has(id) || clean.includes(id)) continue;
+        const node = tree.nodes.find((n) => n.id === id);
+        if (node?.requires && !clean.includes(node.requires)) continue;
+        clean.push(id);
+      }
+      if (clean.length > 0) weaponTalents[type] = clean;
+    }
+  }
+  return { weaponMasteryExp, weaponTalents };
 }

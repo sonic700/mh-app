@@ -8,6 +8,8 @@ import {
   GATHER_DURATION_MS, SOS_ALLY_DURATION_MS, SOS_COOLDOWN_MS, SOS_FLARE_LIMIT, TRACKING_DURATION_MS,
 } from '../config/gameplay';
 import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../data/equipment';
+import { WEAPON_TALENT_TREES } from '../data/weaponTalents';
+import { canUnlockWeaponTalent } from './weaponTalents';
 import {
   ARTIAN_ELEMENT_CONFIG,
   ARTIAN_ROLL_META,
@@ -926,4 +928,45 @@ export function claimSurvivorsReward(
     ),
   };
   return { state: nextState, bundle };
+}
+
+export function unlockWeaponTalent(
+  state: GameState,
+  weaponType: WeaponType,
+  nodeId: string
+): GameState {
+  if (!canUnlockWeaponTalent(state, weaponType, nodeId)) return state;
+  const tree = WEAPON_TALENT_TREES[weaponType];
+  const node = tree.nodes.find((n) => n.id === nodeId);
+  if (!node) return state;
+  const prevList = state.weaponTalents?.[weaponType] ?? [];
+  const nextTalents: Partial<Record<WeaponType, string[]>> = {
+    ...(state.weaponTalents ?? {}),
+    [weaponType]: [...prevList, nodeId],
+  };
+  return {
+    ...state,
+    weaponTalents: nextTalents,
+    logs: appendLog(
+      state,
+      'crit',
+      `🌳 【${WEAPON_TYPE_META[weaponType].name}天赋解锁】激活【${node.icon} ${node.name}】（${node.shortTag}）！`
+    ),
+  };
+}
+
+export function resetWeaponTalents(state: GameState, weaponType: WeaponType): GameState {
+  const prevList = state.weaponTalents?.[weaponType] ?? [];
+  if (prevList.length === 0) return state;
+  const nextTalents = { ...(state.weaponTalents ?? {}) };
+  delete nextTalents[weaponType];
+  return {
+    ...state,
+    weaponTalents: nextTalents,
+    logs: appendLog(
+      state,
+      'system',
+      `🔄 已免费重置【${WEAPON_TYPE_META[weaponType].name}】天赋树，全部天赋点已返还！`
+    ),
+  };
 }
