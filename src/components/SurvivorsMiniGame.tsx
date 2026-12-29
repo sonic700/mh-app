@@ -404,8 +404,16 @@ export function SurvivorsMiniGame({
 
     let W = 390;
     let H = 640;
-    const resize = () => {
+    let canvasLeft = 0;
+    let canvasTop = 0;
+    const syncRect = () => {
       const rect = canvas.getBoundingClientRect();
+      canvasLeft = rect.left;
+      canvasTop = rect.top;
+      return rect;
+    };
+    const resize = () => {
+      const rect = syncRect();
       W = Math.max(300, Math.floor(rect.width));
       H = Math.max(380, Math.floor(rect.height));
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -482,11 +490,12 @@ export function SurvivorsMiniGame({
     let hudSyncTimer = 0;
     let magnetVacuumTimer = 0;
 
-    // Input state (floating touch joystick + keyboard)
+    // Input state (zero-latency native touch + mouse pointer joystick + keyboard)
     const keys = new Set<string>();
     const joy = {
       active: false,
       pointerId: -1,
+      touchId: -1,
       originX: 0,
       originY: 0,
       curX: 0,
@@ -495,13 +504,94 @@ export function SurvivorsMiniGame({
       dy: 0,
     };
 
+    const resetJoy = () => {
+      joy.active = false;
+      joy.pointerId = -1;
+      joy.touchId = -1;
+      joy.dx = 0;
+      joy.dy = 0;
+    };
+
+    const updateJoyVector = (x: number, y: number) => {
+      joy.curX = x;
+      joy.curY = y;
+      let vx = x - joy.originX;
+      let vy = y - joy.originY;
+      const len = Math.hypot(vx, vy);
+      // Dynamic floating origin follow: keeps stick crisp so reversing direction has zero dead-travel delay!
+      const followRadius = 48;
+      if (len > followRadius) {
+        joy.originX = x - (vx / len) * followRadius;
+        joy.originY = y - (vy / len) * followRadius;
+        vx = x - joy.originX;
+        vy = y - joy.originY;
+      }
+      const nextLen = Math.hypot(vx, vy);
+      if (nextLen > 4) {
+        const clamped = Math.min(1, nextLen / 38);
+        joy.dx = (vx / nextLen) * clamped;
+        joy.dy = (vy / nextLen) * clamped;
+      } else {
+        joy.dx = 0;
+        joy.dy = 0;
+      }
+    };
+
+    // Native Touch handlers (zero-reflow, instant stop on touchend/touchcancel in Android WebView!)
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      if (joy.active || e.changedTouches.length === 0) return;
+      syncRect();
+      const t = e.changedTouches[0];
+      joy.active = true;
+      joy.touchId = t.identifier;
+      joy.pointerId = -1;
+      joy.originX = t.clientX - canvasLeft;
+      joy.originY = t.clientY - canvasTop;
+      joy.curX = joy.originX;
+      joy.curY = joy.originY;
+      joy.dx = 0;
+      joy.dy = 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!joy.active || joy.touchId === -1) return;
+      e.preventDefault();
+      if (e.touches.length === 0) {
+        resetJoy();
+        return;
+      }
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i];
+        if (t.identifier === joy.touchId) {
+          updateJoyVector(t.clientX - canvasLeft, t.clientY - canvasTop);
+          return;
+        }
+      }
+      resetJoy();
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!joy.active || joy.touchId === -1) return;
+      if (e.touches.length === 0) {
+        resetJoy();
+        return;
+      }
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === joy.touchId) {
+          resetJoy();
+          return;
+        }
+      }
+    };
+
+    // Pointer handlers for mouse / stylus (touch is handled natively above to avoid WebView synthetic delay)
     const onPointerDown = (e: PointerEvent) => {
-      if (joy.active) return;
-      const rect = canvas.getBoundingClientRect();
+      if (e.pointerType === 'touch' || joy.active) return;
+      syncRect();
       joy.active = true;
       joy.pointerId = e.pointerId;
-      joy.originX = e.clientX - rect.left;
-      joy.originY = e.clientY - rect.top;
+      joy.touchId = -1;
+      joy.originX = e.clientX - canvasLeft;
+      joy.originY = e.clientY - canvasTop;
       joy.curX = joy.originX;
       joy.curY = joy.originY;
       joy.dx = 0;
@@ -513,36 +603,40 @@ export function SurvivorsMiniGame({
       }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!joy.active || e.pointerId !== joy.pointerId) return;
-      const rect = canvas.getBoundingClientRect();
-      joy.curX = e.clientX - rect.left;
-      joy.curY = e.clientY - rect.top;
-      const vx = joy.curX - joy.originX;
-      const vy = joy.curY - joy.originY;
-      const len = Math.hypot(vx, vy);
-      if (len > 4) {
-        const clamped = Math.min(1, len / 42);
-        joy.dx = (vx / len) * clamped;
-        joy.dy = (vy / len) * clamped;
-      } else {
-        joy.dx = 0;
-        joy.dy = 0;
+      if (e.pointerType === 'touch' || !joy.active || e.pointerId !== joy.pointerId) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        resetJoy();
+        return;
       }
+      updateJoyVector(e.clientX - canvasLeft, e.clientY - canvasTop);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerId !== joy.pointerId) return;
-      joy.active = false;
-      joy.dx = 0;
-      joy.dy = 0;
+      if (e.pointerType === 'touch') return;
+      if (e.pointerId === joy.pointerId || !joy.active) {
+        resetJoy();
+      }
+    };
+    const onBlurOrHide = () => {
+      resetJoy();
+      keys.clear();
     };
 
     const onKeyDown = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
 
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
     canvas.addEventListener('pointerdown', onPointerDown);
-    canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', onPointerUp);
-    canvas.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('lostpointercapture', onPointerUp);
+    window.addEventListener('blur', onBlurOrHide);
+    document.addEventListener('visibilitychange', onBlurOrHide);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
@@ -553,6 +647,8 @@ export function SurvivorsMiniGame({
         if (api.ended) return;
         api.ended = true;
         api.paused = true;
+        resetJoy();
+        keys.clear();
         const summary: SurvivorsRunSummary = {
           survivedSec: Math.min(RUN_DURATION_SEC, elapsed),
           kills,
@@ -586,6 +682,7 @@ export function SurvivorsMiniGame({
           player.maxHp += 18;
           player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.35));
         }
+        resetJoy();
         setLevelUpChoices(null);
         api.paused = false;
       },
@@ -859,6 +956,7 @@ export function SurvivorsMiniGame({
         return;
       }
       const shuffled = [...available].sort(() => Math.random() - 0.5);
+      resetJoy();
       api.paused = true;
       setLevelUpChoices(shuffled.slice(0, 3));
     };
@@ -885,9 +983,9 @@ export function SurvivorsMiniGame({
         if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
         if (magnetVacuumTimer > 0) magnetVacuumTimer = Math.max(0, magnetVacuumTimer - dt);
 
-        // 1. Move Player (Touch Joystick or Keyboard)
-        let mx = joy.dx;
-        let my = joy.dy;
+        // 1. Move Player (Instant dead-stop when finger lifts!)
+        let mx = joy.active ? joy.dx : 0;
+        let my = joy.active ? joy.dy : 0;
         if (!joy.active) {
           if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
           if (keys.has('d') || keys.has('arrowright')) mx += 1;
@@ -1946,10 +2044,19 @@ export function SurvivorsMiniGame({
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
       canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('lostpointercapture', onPointerUp);
+      window.removeEventListener('blur', onBlurOrHide);
+      document.removeEventListener('visibilitychange', onBlurOrHide);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
