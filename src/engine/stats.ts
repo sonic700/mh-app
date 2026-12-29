@@ -93,31 +93,31 @@ export const DIFFICULTY_META: Record<
     label: '下位任务',
     shortLabel: '下位',
     unlockHr: 1,
-    hpMult: 1.75,
+    hpMult: 2.05,
     atkMult: ATTACK_SCALE.low,
     rewardMult: 1.0,
     color: '#6ad196',
-    desc: '下位主线（预计第1~5天）：推进全5张地图直至击败下位最终BOSS「白炽龙」，通关即解锁上位！',
+    desc: '下位主线（预计第1~5天）：推进全5张地图直至击败下位最终BOSS「白炽龙」，点亮武器天赋树稳步突破！',
   },
   high: {
     label: '上位任务',
     shortLabel: '上位',
     unlockHr: 8,
-    hpMult: 3.1,
+    hpMult: 3.55,
     atkMult: ATTACK_SCALE.high,
     rewardMult: 1.9,
     color: '#f2b84b',
-    desc: '击败下位「白炽龙」解禁（预计第6~10天）！产出全29怪上位专属鳞皮、灵鹤石、坚龙骨、上位狩猎证S，全面换装上位α防具！',
+    desc: '击败下位「白炽龙」解禁！强敌血厚攻高，产出全29怪上位鳞皮、灵鹤石、坚龙骨、七彩矿石与R8零件！',
   },
   tempered: {
     label: '历战个体',
     shortLabel: '历战',
     unlockHr: 8,
-    hpMult: 5.4,
+    hpMult: 6.8,
     atkMult: ATTACK_SCALE.tempered,
     rewardMult: 3.2,
     color: '#c47dff',
-    desc: '击败上位「锁刃龙」或「白炽龙」解禁（预计第11~15天）！血厚攻高含致命大招，产出重铠玉、3级珠与历战之证！',
+    desc: '击败上位「锁刃龙」或「白炽龙」解禁！终局高难巨兽，考验16点满级武器天赋树与毕业配装！',
   },
 };
 
@@ -707,14 +707,14 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   const weaknessAffinity = Math.min(100, affinity + wexWeak);
   const woundAffinity = Math.min(100, affinity + wexWeak + wexWound);
 
-  // Datamined 5-level Critical Boost (1.25 -> 1.40)
-  const critMultiplier = [1.25, 1.28, 1.31, 1.34, 1.37, 1.4][cbLv] ?? 1.25;
+  // Datamined 5-level Critical Boost (1.25 -> 1.40) + Weapon Talent Crit Damage Bonus!
+  const critMultiplier = Math.round((([1.25, 1.28, 1.31, 1.34, 1.37, 1.4][cbLv] ?? 1.25) + talents.critDmgPct / 100) * 100) / 100;
   const critElementMult = [1.0, 1.15, 1.25, 1.35][ceLv] ?? 1.0;
 
   // Defense & HP
   const defBonus = [0, 15, 30, 48, 70, 95][defLv] ?? 0;
   const allResBonus = [0, 0, 2, 4, 6, 10][defLv] ?? 0;
-  defense += defBonus + crowns.defenseBonus;
+  defense += defBonus + crowns.defenseBonus + talents.flatDefBonus;
   for (const el of ['fire', 'water', 'thunder', 'ice', 'dragon'] as const) {
     elementRes[el] += allResBonus;
   }
@@ -826,6 +826,9 @@ export function calculateHunterHit(
     intervalMs?: number;
     ironShell?: boolean;
     researchDamageBonusPct?: number;
+    enrageAtkPct?: number;
+    executePct?: number;
+    woundBurstPct?: number;
   } = {},
   rng: () => number = Math.random
 ): HitRollResult {
@@ -958,13 +961,26 @@ export function calculateHunterHit(
   if (combat.downMs && !isStunned) total *= TRIP.damageBonus;
 
   if (options.isFocusStrike) {
-    const pbMult = 1 + ([0, 0.1, 0.2, 0.3][stats.skills.partbreaker ?? 0] ?? 0);
+    const pbMult = 1 + ([0, 0.1, 0.2, 0.3][stats.skills.partbreaker ?? 0] ?? 0) + (options.woundBurstPct ?? 0) / 100;
     total *= 2.25 * pbMult;
     const reySet = stats.activeSetBonuses.find((s) => s.id === 'rey_dau_voltage');
     if (reySet && reySet.pieces >= 4) {
       total += 180;
       activeSynergies.push('煌雷爆伤');
     }
+  }
+
+  if (enraged && (options.enrageAtkPct ?? 0) > 0) {
+    total *= 1 + (options.enrageAtkPct ?? 0) / 100;
+  }
+  const lowHpTarget =
+    typeof combat.monsterHp === 'number' &&
+    typeof combat.monsterMaxHp === 'number' &&
+    combat.monsterMaxHp > 0 &&
+    combat.monsterHp / combat.monsterMaxHp <= 0.35;
+  if (lowHpTarget && (options.executePct ?? 0) > 0) {
+    total *= 1 + (options.executePct ?? 0) / 100;
+    activeSynergies.push('斩杀增伤');
   }
 
   const variance = 0.94 + rng() * 0.12;
@@ -978,9 +994,9 @@ export function calculateHunterHit(
 }
 
 export function recommendedDefense(monster: MonsterDefinition, difficulty: HuntDifficulty): number {
-  if (difficulty === 'tempered') return Math.round(monster.rank * 94 + (monster.isApex ? 35 : 0));
-  if (difficulty === 'high') return Math.round(monster.rank * 68 + (monster.isApex ? 20 : 0));
-  return monster.rank <= 1 ? 82 : Math.round(monster.rank * 62);
+  if (difficulty === 'tempered') return Math.round(monster.rank * 106 + (monster.isApex ? 45 : 0));
+  if (difficulty === 'high') return Math.round(monster.rank * 76 + (monster.isApex ? 25 : 0));
+  return monster.rank <= 1 ? 88 : Math.round(monster.rank * 68);
 }
 
 export function calculateMonsterHit(

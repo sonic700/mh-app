@@ -1524,8 +1524,9 @@ export function stepGameState(
         weaponMotionMult *= 1 + talents.finisherPct / 100;
       }
 
-      // 操虫棍空战升虫流: 每轮滞空叠升虫威能(0..5), 飞天螺旋斩按层数引爆升虫巨伤!
+      // 操虫棍空战升虫流: 每轮滞空叠升虫威能(上限5层, T5觉醒升至8层!), 飞天螺旋斩按层数引爆升虫巨伤!
       if (weapon.type === 'insect_glaive' && talents.signatures.has('ig_aerial_stack')) {
+        const maxStacks = 5 + talents.maxAerialStacksBonus;
         if (isSignatureHeavy) {
           const stacks = combat.aerialStacks ?? 0;
           if (stacks > 0) {
@@ -1534,15 +1535,15 @@ export function stepGameState(
             combat.aerialStacks = 0;
           }
         } else {
-          combat.aerialStacks = Math.min(5, (combat.aerialStacks ?? 0) + 1);
+          combat.aerialStacks = Math.min(maxStacks, (combat.aerialStacks ?? 0) + 1);
         }
       }
 
-      // 操虫棍走地相杀流 T2: 释放奥义保留双灯精华极速续航!
+      // 操虫棍走地相杀流 T5: 释放奥义保留双灯精华极速续航!
       if (
         weapon.type === 'insect_glaive' &&
         isSignatureHeavy &&
-        talents.unlockedIds.includes('insect_glaive_b2')
+        talents.unlockedIds.includes('insect_glaive_b5')
       ) {
         combat.weaponStage = Math.max(combat.weaponStage, 2);
       }
@@ -1602,6 +1603,9 @@ export function stepGameState(
           zone,
           ironShell: hasIronShell,
           researchDamageBonusPct: research.damageBonusPct,
+          enrageAtkPct: talents.enrageAtkPct,
+          executePct: talents.executePct,
+          woundBurstPct: talents.woundBurstPct,
         },
         rng
       );
@@ -2398,7 +2402,7 @@ export function stepGameState(
             } else {
               // 操虫棍撑杆跃空闪避地面攻击 + 空中下戳追击!
               if (talents.signatures.has('ig_aerial_stack')) {
-                combat.aerialStacks = Math.min(5, (combat.aerialStacks ?? 0) + 1);
+                combat.aerialStacks = Math.min(5 + talents.maxAerialStacksBonus, (combat.aerialStacks ?? 0) + 1);
               }
               const aerialHit = calculateHunterHit(
                 stats,

@@ -835,54 +835,58 @@ it('「百兽夜行」弹幕射击肉鸽奖励结算：按存活/击杀/精英/B
   expect(totalOwnedDecos).toBeGreaterThanOrEqual(4);
 });
 
-it('14类武器《崛起×荒野》三流派天赋树：满级5点=1满流派+半个副流派、实装流派属性/空战升虫与樱花派生、免费洗点与存档持久化', () => {
+it('14类武器《崛起×荒野》深度16节点三流派天赋树：满级16点=1满5层流派+半条副流派、实装暴伤/防御/8层升虫与免费洗点', () => {
   const base = createInitialGameState(1000);
-  // 1. Fresh state starts with 2 points -> can unlock Root(1) + 1st Branch Core(1) immediately!
   const p0 = getWeaponMasteryProgress(base, 'insect_glaive');
   expect(p0.level).toBe(1);
   expect(p0.availablePoints).toBe(2);
 
   let s = craftOrEquipWeapon({ ...base, ownedWeaponIds: ['hope_longsword', 'hope_glaive'] }, 'hope_glaive');
   const statsBefore = computeHunterStats(s);
-  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_root');
-  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a1'); // 空战降龙流 core
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_root'); // 1 pt
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a1');   // 1 pt
   expect(getWeaponMasteryProgress(s, 'insect_glaive').availablePoints).toBe(0);
-  const effA1 = computeWeaponTalentEffects(s, 'insect_glaive');
-  expect(effA1.styleName).toBe('空战降龙流');
-  expect(effA1.signatures.has('ig_aerial_stack')).toBe(true);
   expect(computeHunterStats(s).trueRaw).toBeGreaterThan(statsBefore.trueRaw);
 
-  // 2. Max mastery Lv.4 gives exactly 5 points -> Root(1) + Full Branch A(1+2) + Half Branch C(1) = 5 pts!
-  s = { ...s, weaponMasteryExp: { insect_glaive: 1500 } };
+  // Max mastery Lv.15 gives exactly 16 pts -> Root(1) + Full Branch A T1..T5(1+2+2+2+3=10) + Half Branch C T1..T3(1+2+2=5) = 16 pts!
+  s = { ...s, weaponMasteryExp: { insect_glaive: 15000 } };
   const pMax = getWeaponMasteryProgress(s, 'insect_glaive');
-  expect(pMax.level).toBe(4);
-  expect(pMax.totalPoints).toBe(5);
-  expect(pMax.availablePoints).toBe(3);
+  expect(pMax.level).toBe(15);
+  expect(pMax.totalPoints).toBe(16);
+  expect(pMax.availablePoints).toBe(14);
 
-  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a2'); // 2 pts -> full Branch A!
-  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_c1'); // 1 pt -> half Branch C (爆破粉尘)!
+  for (const id of [
+    'insect_glaive_a2', // 2 pts (舞踏升虫威能)
+    'insect_glaive_a3', // 2 pts (滞空铁壁回旋 +28 def)
+    'insect_glaive_a4', // 2 pts (+14% critDmg)
+    'insect_glaive_a5', // 3 pts (真·苍空降龙升虫奥义 -> 8 layers!)
+    'insect_glaive_c1', // 1 pt
+    'insect_glaive_c2', // 2 pts (爆破粉尘引爆)
+    'insect_glaive_c3', // 2 pts (回复粉尘雾幕 +35 def)
+  ]) {
+    s = unlockWeaponTalent(s, 'insect_glaive', id);
+  }
   expect(getWeaponMasteryProgress(s, 'insect_glaive').availablePoints).toBe(0);
-  // Cannot unlock another 2pt capstone (strictly enforces 1 full + half sub-branch!)
-  const blocked = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_c2');
-  expect(blocked.weaponTalents.insect_glaive).toHaveLength(4);
+  // Strictly cannot unlock T4 of 2nd branch (enforces 1 full 5-tier + half sub-branch!)
+  const blocked = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_c4');
+  expect(blocked.weaponTalents.insect_glaive).toHaveLength(9);
 
   const hybridEff = computeWeaponTalentEffects(s, 'insect_glaive');
   expect(hybridEff.styleName).toBe('空战降龙流');
   expect(hybridEff.signatures.has('ig_aerial_stack')).toBe(true);
   expect(hybridEff.signatures.has('ig_powder_kinsect')).toBe(true);
-  expect(hybridEff.finisherPct).toBe(65);
+  expect(hybridEff.maxAerialStacksBonus).toBe(3);
+  expect(hybridEff.flatDefBonus).toBe(63);
+  const hybridStats = computeHunterStats(s);
+  expect(hybridStats.critMultiplier).toBeGreaterThan(statsBefore.critMultiplier);
+  expect(hybridStats.defense).toBeGreaterThanOrEqual(statsBefore.defense + 63);
 
-  // 3. Save round-trip preserves mastery EXP & unlocked talents
+  // Save round-trip preserves mastery EXP & all 9 unlocked nodes
   const restored = importSaveCode(exportSaveCode(s))!;
-  expect(restored.weaponMasteryExp.insect_glaive).toBe(1500);
-  expect(restored.weaponTalents.insect_glaive).toEqual([
-    'insect_glaive_root',
-    'insect_glaive_a1',
-    'insect_glaive_a2',
-    'insect_glaive_c1',
-  ]);
+  expect(restored.weaponMasteryExp.insect_glaive).toBe(15000);
+  expect(restored.weaponTalents.insect_glaive).toHaveLength(9);
 
-  // 4. Free 1-tap respec returns all 5 points!
+  // Free 1-tap respec returns all 16 points!
   const respecced = resetWeaponTalents(restored, 'insect_glaive');
-  expect(getWeaponMasteryProgress(respecced, 'insect_glaive').availablePoints).toBe(5);
+  expect(getWeaponMasteryProgress(respecced, 'insect_glaive').availablePoints).toBe(16);
 });

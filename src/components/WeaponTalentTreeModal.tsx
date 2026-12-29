@@ -1,5 +1,5 @@
 import { Check, GitBranch, Lock, RotateCcw, Sparkles, X } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { WEAPON_TYPE_META } from '../data/equipment';
 import { WEAPON_TALENT_TREES, type WeaponTalentNode } from '../data/weaponTalents';
 import { WEAPON_HUNTER_IMAGES } from '../data/visuals';
@@ -19,6 +19,14 @@ interface WeaponTalentTreeModalProps {
   onClose: () => void;
 }
 
+const TIER_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: 'T1 启蒙',
+  2: 'T2 流派核心',
+  3: 'T3 机制进阶',
+  4: 'T4 霸者突破',
+  5: 'T5 终极觉醒',
+};
+
 export function WeaponTalentTreeModal({
   state,
   initialWeaponType,
@@ -35,12 +43,8 @@ export function WeaponTalentTreeModal({
   const unlockedSet = new Set(computed.unlockedIds);
 
   const rootNode = tree.nodes.find((n) => n.branch === 'root')!;
-  const a1 = tree.nodes.find((n) => n.branch === 'a' && n.tier === 1)!;
-  const a2 = tree.nodes.find((n) => n.branch === 'a' && n.tier === 2)!;
-  const b1 = tree.nodes.find((n) => n.branch === 'b' && n.tier === 1)!;
-  const b2 = tree.nodes.find((n) => n.branch === 'b' && n.tier === 2)!;
-  const c1 = tree.nodes.find((n) => n.branch === 'c' && n.tier === 1)!;
-  const c2 = tree.nodes.find((n) => n.branch === 'c' && n.tier === 2)!;
+  const getNode = (branch: 'a' | 'b' | 'c', tier: 1 | 2 | 3 | 4 | 5) =>
+    tree.nodes.find((n) => n.branch === branch && n.tier === tier)!;
 
   const activeDetail: WeaponTalentNode =
     tree.nodes.find((n) => n.id === focusedNodeId) ??
@@ -54,14 +58,17 @@ export function WeaponTalentTreeModal({
     const unlocked = unlockedSet.has(node.id);
     const unlockable = canUnlockWeaponTalent(state, selectedType, node.id);
     const selected = activeDetail.id === node.id;
+    const isCapstone = node.tier === 5;
     return (
       <button
         key={node.id}
         type="button"
         onClick={() => setFocusedNodeId(node.id)}
-        className={`relative w-full p-2 rounded-xl border text-left transition active:scale-95 ${
+        className={`relative w-full p-1.5 rounded-xl border text-left transition active:scale-95 ${
           unlocked
-            ? 'bg-gradient-to-b from-white/12 to-black/65'
+            ? isCapstone
+              ? 'bg-gradient-to-b from-amber-500/20 via-white/10 to-black/70'
+              : 'bg-gradient-to-b from-white/12 to-black/65'
             : unlockable
               ? 'bg-black/55 border-dashed'
               : 'bg-black/35 opacity-60'
@@ -74,34 +81,34 @@ export function WeaponTalentTreeModal({
               : unlockable
                 ? `${accent}75`
                 : 'rgba(255,255,255,0.1)',
-          boxShadow: unlocked ? `0 0 12px ${accent}33` : undefined,
+          boxShadow: unlocked ? `0 0 ${isCapstone ? 16 : 10}px ${accent}38` : undefined,
         }}
       >
         <div className="flex items-center justify-between gap-1">
-          <span className="text-sm leading-none">{node.icon}</span>
+          <span className="text-xs leading-none">{node.icon}</span>
           {unlocked ? (
             <span
-              className="px-1 py-[0.5px] rounded text-[8px] font-black text-[#120d05] flex items-center gap-0.5"
+              className="px-1 py-[0.5px] rounded text-[7px] font-black text-[#120d05] flex items-center gap-0.5"
               style={{ backgroundColor: accent }}
             >
-              <Check className="w-2.5 h-2.5" />
-              已激活
+              <Check className="w-2 h-2" />
+              激活
             </span>
           ) : unlockable ? (
             <span className="px-1 py-[0.5px] rounded bg-amber-500/25 border border-amber-400/55 text-[8px] font-bold text-amber-200 tabular-nums">
               {node.cost}点
             </span>
           ) : (
-            <span className="text-[8px] text-[#7a7469] flex items-center gap-0.5 tabular-nums">
-              <Lock className="w-2.5 h-2.5" />
+            <span className="text-[7px] text-[#7a7469] flex items-center gap-0.5 tabular-nums">
+              <Lock className="w-2 h-2" />
               {node.cost}点
             </span>
           )}
         </div>
-        <div className="mt-1 text-[10px] font-extrabold text-[#f7ecd7] leading-tight truncate">
+        <div className="mt-1 text-[9.5px] font-extrabold text-[#f7ecd7] leading-tight truncate">
           {node.name}
         </div>
-        <div className="mt-0.5 text-[8px] text-[#b8b0a2] leading-tight line-clamp-2">
+        <div className="mt-0.5 text-[7.5px] text-[#b8b0a2] leading-tight line-clamp-2">
           {node.shortTag}
         </div>
       </button>
@@ -109,23 +116,23 @@ export function WeaponTalentTreeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-2.5">
-      <div className="w-full max-w-[392px] max-h-[92dvh] flex flex-col rounded-2xl bg-[#13151b] border border-[#d6a34a]/50 shadow-[0_0_32px_rgba(214,163,74,0.22)] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-2">
+      <div className="w-full max-w-[396px] max-h-[94dvh] flex flex-col rounded-2xl bg-[#13151b] border border-[#d6a34a]/50 shadow-[0_0_32px_rgba(214,163,74,0.22)] overflow-hidden">
         {/* Header */}
-        <header className="shrink-0 p-3 bg-gradient-to-r from-[#211b12] via-[#171820] to-[#1d1629] border-b border-white/10">
+        <header className="shrink-0 p-2.5 bg-gradient-to-r from-[#211b12] via-[#171820] to-[#1d1629] border-b border-white/10">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <img
                 src={WEAPON_HUNTER_IMAGES[selectedType]}
                 alt={WEAPON_TYPE_META[selectedType].name}
-                className="w-9 h-9 rounded-xl object-cover border border-[#d6a34a]/50 shrink-0"
+                className="w-8 h-8 rounded-xl object-cover border border-[#d6a34a]/50 shrink-0"
                 draggable={false}
               />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <GitBranch className="w-3.5 h-3.5 text-[#f2c97d] shrink-0" />
                   <span className="text-xs font-black text-[#fff3d6] truncate">
-                    {WEAPON_TYPE_META[selectedType].name} · 三流派天赋树
+                    {WEAPON_TYPE_META[selectedType].name} · 16节点三流派天赋树
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[9px] tabular-nums">
@@ -187,7 +194,7 @@ export function WeaponTalentTreeModal({
             <div className="flex-1 min-w-0">
               <div className="flex justify-between text-[9px] mb-1">
                 <span className="text-amber-200 font-bold">
-                  可用天赋点：{progress.availablePoints} / {progress.totalPoints}（满级5点=1满+半流派）
+                  天赋点：{progress.availablePoints}/{progress.totalPoints}（满级16点=1满5层+半流派）
                 </span>
                 <span className="text-[#9b9589]">
                   {progress.nextExp !== null ? `${progress.exp}/${progress.nextExp}` : 'MAX'}
@@ -213,36 +220,36 @@ export function WeaponTalentTreeModal({
           </div>
         </header>
 
-        {/* Scrollable 3-Branch SVG Visual Skill Tree */}
-        <div className="flex-1 overflow-y-auto wilds-scroll p-3 flex flex-col gap-2">
+        {/* Scrollable 5-Tier x 3-Branch SVG Visual Skill Tree */}
+        <div className="flex-1 overflow-y-auto wilds-scroll p-2.5 flex flex-col gap-1.5">
           {/* Tier 0: Centered Root Node */}
-          <div className="max-w-[190px] w-full mx-auto">
+          <div className="max-w-[205px] w-full mx-auto">
             {renderNodeCard(rootNode, '#f2c97d')}
           </div>
 
-          {/* 3-Way SVG Branching Connector */}
-          <svg viewBox="0 0 360 28" className="w-full h-6 -my-1.5 pointer-events-none">
+          {/* 3-Way SVG Branching Connector Root -> T1 */}
+          <svg viewBox="0 0 360 22" className="w-full h-5 -my-1 pointer-events-none">
             <path
-              d="M180 0 L180 12 L58 12 L58 28"
+              d="M180 0 L180 10 L58 10 L58 22"
               fill="none"
-              stroke={unlockedSet.has(a1.id) ? tree.branchA.color : 'rgba(255,255,255,0.16)'}
-              strokeWidth={unlockedSet.has(a1.id) ? 2.5 : 1.5}
+              stroke={unlockedSet.has(getNode('a', 1).id) ? tree.branchA.color : 'rgba(255,255,255,0.16)'}
+              strokeWidth={unlockedSet.has(getNode('a', 1).id) ? 2.5 : 1.5}
             />
             <path
-              d="M180 0 L180 28"
+              d="M180 0 L180 22"
               fill="none"
-              stroke={unlockedSet.has(b1.id) ? tree.branchB.color : 'rgba(255,255,255,0.16)'}
-              strokeWidth={unlockedSet.has(b1.id) ? 2.5 : 1.5}
+              stroke={unlockedSet.has(getNode('b', 1).id) ? tree.branchB.color : 'rgba(255,255,255,0.16)'}
+              strokeWidth={unlockedSet.has(getNode('b', 1).id) ? 2.5 : 1.5}
             />
             <path
-              d="M180 0 L180 12 L302 12 L302 28"
+              d="M180 0 L180 10 L302 10 L302 22"
               fill="none"
-              stroke={unlockedSet.has(c1.id) ? tree.branchC.color : 'rgba(255,255,255,0.16)'}
-              strokeWidth={unlockedSet.has(c1.id) ? 2.5 : 1.5}
+              stroke={unlockedSet.has(getNode('c', 1).id) ? tree.branchC.color : 'rgba(255,255,255,0.16)'}
+              strokeWidth={unlockedSet.has(getNode('c', 1).id) ? 2.5 : 1.5}
             />
           </svg>
 
-          {/* 3 Branch Titles */}
+          {/* Sticky 3 Branch Headers */}
           <div className="grid grid-cols-3 gap-1.5 text-center">
             {[tree.branchA, tree.branchB, tree.branchC].map((b) => (
               <div
@@ -259,51 +266,58 @@ export function WeaponTalentTreeModal({
             ))}
           </div>
 
-          {/* Tier 1 Nodes (3 Columns) */}
-          <div className="grid grid-cols-3 gap-1.5">
-            {renderNodeCard(a1, tree.branchA.color)}
-            {renderNodeCard(b1, tree.branchB.color)}
-            {renderNodeCard(c1, tree.branchC.color)}
-          </div>
-
-          {/* 3 Vertical Connectors T1 -> T2 */}
-          <svg viewBox="0 0 360 18" className="w-full h-4 -my-1.5 pointer-events-none">
-            <line
-              x1="58"
-              y1="0"
-              x2="58"
-              y2="18"
-              stroke={unlockedSet.has(a2.id) ? tree.branchA.color : 'rgba(255,255,255,0.15)'}
-              strokeWidth={unlockedSet.has(a2.id) ? 2.5 : 1.5}
-            />
-            <line
-              x1="180"
-              y1="0"
-              x2="180"
-              y2="18"
-              stroke={unlockedSet.has(b2.id) ? tree.branchB.color : 'rgba(255,255,255,0.15)'}
-              strokeWidth={unlockedSet.has(b2.id) ? 2.5 : 1.5}
-            />
-            <line
-              x1="302"
-              y1="0"
-              x2="302"
-              y2="18"
-              stroke={unlockedSet.has(c2.id) ? tree.branchC.color : 'rgba(255,255,255,0.15)'}
-              strokeWidth={unlockedSet.has(c2.id) ? 2.5 : 1.5}
-            />
-          </svg>
-
-          {/* Tier 2 Capstone Nodes (3 Columns) */}
-          <div className="grid grid-cols-3 gap-1.5">
-            {renderNodeCard(a2, tree.branchA.color)}
-            {renderNodeCard(b2, tree.branchB.color)}
-            {renderNodeCard(c2, tree.branchC.color)}
-          </div>
+          {/* 5 Deep Tiers (T1 -> T5) */}
+          {([1, 2, 3, 4, 5] as const).map((tier) => {
+            const na = getNode('a', tier);
+            const nb = getNode('b', tier);
+            const nc = getNode('c', tier);
+            return (
+              <Fragment key={tier}>
+                {tier > 1 && (
+                  <svg viewBox="0 0 360 14" className="w-full h-3.5 -my-1 pointer-events-none">
+                    <line
+                      x1="58"
+                      y1="0"
+                      x2="58"
+                      y2="14"
+                      stroke={unlockedSet.has(na.id) ? tree.branchA.color : 'rgba(255,255,255,0.14)'}
+                      strokeWidth={unlockedSet.has(na.id) ? 2.5 : 1.4}
+                    />
+                    <line
+                      x1="180"
+                      y1="0"
+                      x2="180"
+                      y2="14"
+                      stroke={unlockedSet.has(nb.id) ? tree.branchB.color : 'rgba(255,255,255,0.14)'}
+                      strokeWidth={unlockedSet.has(nb.id) ? 2.5 : 1.4}
+                    />
+                    <line
+                      x1="302"
+                      y1="0"
+                      x2="302"
+                      y2="14"
+                      stroke={unlockedSet.has(nc.id) ? tree.branchC.color : 'rgba(255,255,255,0.14)'}
+                      strokeWidth={unlockedSet.has(nc.id) ? 2.5 : 1.4}
+                    />
+                  </svg>
+                )}
+                <div className="flex items-center justify-center">
+                  <span className="px-2 py-[0.5px] rounded-full bg-white/6 text-[8px] font-bold text-[#9c9588]">
+                    {TIER_LABELS[tier]}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {renderNodeCard(na, tree.branchA.color)}
+                  {renderNodeCard(nb, tree.branchB.color)}
+                  {renderNodeCard(nc, tree.branchC.color)}
+                </div>
+              </Fragment>
+            );
+          })}
         </div>
 
         {/* Bottom Selected Node Detail & 1-Tap Unlock Action */}
-        <footer className="shrink-0 p-3 bg-[#101218] border-t border-white/10">
+        <footer className="shrink-0 p-2.5 bg-[#101218] border-t border-white/10">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">

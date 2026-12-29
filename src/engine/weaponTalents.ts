@@ -5,11 +5,14 @@ import {
 } from '../data/weaponTalents';
 import type { GameState, WeaponType } from '../types/game';
 
-export const MAX_WEAPON_MASTERY_LV = 4;
-// Starting 2 pts -> Lv.4 MAX = 5 pts exact budget: Root(1) + 1 Full Branch(1+2) + Half of a 2nd Branch(1)!
+export const MAX_WEAPON_MASTERY_LV = 15;
+// Starting 2 pts -> Lv.15 MAX = 16 pts exact budget:
+// Root(1) + 1 Full 5-tier Branch(1+2+2+2+3 = 10) + Half of a 2nd Branch(T1+T2+T3 = 5) = 16 pts!
 export const STARTING_TALENT_POINTS = 2;
 
-const MASTERY_EXP_THRESHOLDS = [0, 180, 520, 1200];
+const MASTERY_EXP_THRESHOLDS = [
+  0, 100, 240, 440, 720, 1080, 1540, 2120, 2850, 3750, 4850, 6200, 7850, 9800, 12200,
+];
 
 export interface WeaponMasteryProgress {
   level: number;
@@ -28,6 +31,7 @@ export interface ComputedWeaponTalents {
   rawPct: number;
   elemPct: number;
   critBonus: number;
+  critDmgPct: number;
   speedPct: number;
   finisherPct: number;
   gaugeGainPct: number;
@@ -36,9 +40,14 @@ export interface ComputedWeaponTalents {
   partBreakPct: number;
   koPct: number;
   woundPct: number;
+  woundBurstPct: number;
   shellPct: number;
   dmgReductionPct: number;
+  flatDefBonus: number;
   lifestealPct: number;
+  enrageAtkPct: number;
+  executePct: number;
+  maxAerialStacksBonus: number;
   signatures: Set<TalentSignatureEffect>;
 }
 
@@ -105,6 +114,7 @@ export function computeWeaponTalentEffects(
   let rawPct = 0;
   let elemPct = 0;
   let critBonus = 0;
+  let critDmgPct = 0;
   let speedPct = 0;
   let finisherPct = 0;
   let gaugeGainPct = 0;
@@ -113,23 +123,29 @@ export function computeWeaponTalentEffects(
   let partBreakPct = 0;
   let koPct = 0;
   let woundPct = 0;
+  let woundBurstPct = 0;
   let shellPct = 0;
   let dmgReductionPct = 0;
+  let flatDefBonus = 0;
   let lifestealPct = 0;
+  let enrageAtkPct = 0;
+  let executePct = 0;
+  let maxAerialStacksBonus = 0;
   const signatures = new Set<TalentSignatureEffect>();
 
-  let aCount = 0;
-  let bCount = 0;
-  let cCount = 0;
+  let aPts = 0;
+  let bPts = 0;
+  let cPts = 0;
 
   for (const node of unlockedNodes) {
-    if (node.branch === 'a') aCount += 1;
-    if (node.branch === 'b') bCount += 1;
-    if (node.branch === 'c') cCount += 1;
+    if (node.branch === 'a') aPts += node.cost;
+    if (node.branch === 'b') bPts += node.cost;
+    if (node.branch === 'c') cPts += node.cost;
     const m = node.mods;
     rawPct += m.rawPct ?? 0;
     elemPct += m.elemPct ?? 0;
     critBonus += m.critBonus ?? 0;
+    critDmgPct += m.critDmgPct ?? 0;
     speedPct += m.speedPct ?? 0;
     finisherPct += m.finisherPct ?? 0;
     gaugeGainPct += m.gaugeGainPct ?? 0;
@@ -138,20 +154,25 @@ export function computeWeaponTalentEffects(
     partBreakPct += m.partBreakPct ?? 0;
     koPct += m.koPct ?? 0;
     woundPct += m.woundPct ?? 0;
+    woundBurstPct += m.woundBurstPct ?? 0;
     shellPct += m.shellPct ?? 0;
     dmgReductionPct += m.dmgReductionPct ?? 0;
+    flatDefBonus += m.flatDefBonus ?? 0;
     lifestealPct += m.lifestealPct ?? 0;
+    enrageAtkPct += m.enrageAtkPct ?? 0;
+    executePct += m.executePct ?? 0;
+    maxAerialStacksBonus += m.maxAerialStacksBonus ?? 0;
     if (m.signature) signatures.add(m.signature);
   }
 
   let styleName = '基础标准流';
   let styleColor = '#a8a194';
-  const maxBranch = Math.max(aCount, bCount, cCount);
+  const maxBranch = Math.max(aPts, bPts, cPts);
   if (maxBranch > 0) {
-    if (aCount === maxBranch) {
+    if (aPts === maxBranch) {
       styleName = tree.branchA.name;
       styleColor = tree.branchA.color;
-    } else if (bCount === maxBranch) {
+    } else if (bPts === maxBranch) {
       styleName = tree.branchB.name;
       styleColor = tree.branchB.color;
     } else {
@@ -167,6 +188,7 @@ export function computeWeaponTalentEffects(
     rawPct,
     elemPct,
     critBonus,
+    critDmgPct,
     speedPct,
     finisherPct,
     gaugeGainPct,
@@ -175,9 +197,14 @@ export function computeWeaponTalentEffects(
     partBreakPct,
     koPct,
     woundPct,
+    woundBurstPct,
     shellPct,
     dmgReductionPct,
+    flatDefBonus,
     lifestealPct,
+    enrageAtkPct,
+    executePct,
+    maxAerialStacksBonus,
     signatures,
   };
 }
