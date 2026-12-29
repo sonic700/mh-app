@@ -1,9 +1,9 @@
 {
-    "versionCode":  25,
-    "versionName":  "2.4.1",
-    "apkFile":  "app/MHWildsIdle-v2.4.1.apk",
-    "sizeBytes":  3479372,
-    "sha256":  "1c26d610bf768fe918740fb3f30655972deb3afb3fa995b29e1abcec34f7ab64",
-    "updatedAt":  "2026-12-29T11:11:14+08:00",
-    "changelog":  "v2.4.1: 保留相杀/居合/精防/滑步纯概率触发，并在战斗HUD、工坊武器卡与天赋树顶栏全面展示实时触发概率与反击伤害倍率（含天赋与战术叠加明细）；同时补全大锤「水上打反砸」与斩斧「属性充填反击」的实战弹反触发逻辑！"
+    "versionCode":  26,
+    "versionName":  "2.5.0",
+    "apkFile":  "app/MHWildsIdle-v2.5.0.apk",
+    "sizeBytes":  3483468,
+    "sha256":  "34a4d4167e059662bf3ffaf6b509849463382b208fc84b3f66ba8cfab2d3a058",
+    "updatedAt":  "2026-12-29T12:08:00+08:00",
+    "changelog":  "v2.5.0: 实装怪猎正统4大异常状态（毒/麻痹/爆破/睡眠）：刺花麻痹/沼喷雌火毒怪剧毒/赫猿铠龙桃毛爆破/影蛛睡眠及10系R8机械武器，1/3命中积蓄递增阈值、18s剧毒真伤、4.8s麻痹控场打断、爆破高额固伤破位、睡眠下击2.0x眠斩核爆与实时HUD积蓄条"
 }

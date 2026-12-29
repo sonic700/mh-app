@@ -36,6 +36,7 @@ import type {
   LogEntry,
   MonsterDefinition,
   OfflineReport,
+  StatusType,
   WeatherPhase,
   ZoneId,
 } from '../types/game';
@@ -148,6 +149,12 @@ function createCombatState(
     bigAttackChargeMs: 0,
     stunRemainingMs: 0,
     paralyzeRemainingMs: 0,
+    statusProgress: 0,
+    statusThreshold: 0,
+    statusProcs: 0,
+    poisonRemainingMs: 0,
+    poisonTickMs: 0,
+    sleepRemainingMs: 0,
     hunterNextAttackMs: 700,
     monsterNextAttackMs: Math.round(attackProfile(monster, difficulty).attackIntervalMs * 0.85),
     npcNextAttackMs: 1100,
@@ -894,6 +901,30 @@ function finalizeVictory(
   return state;
 }
 
+function computeStatusThreshold(
+  monster: MonsterDefinition,
+  difficulty: HuntDifficulty,
+  status: StatusType,
+  procs: number
+): number {
+  const base =
+    status === 'blast' ? 95 : status === 'poison' ? 115 : status === 'paralysis' ? 140 : 145;
+  const rankScale = 1 + (monster.rank - 1) * 0.16;
+  const diffScale = difficulty === 'tempered' ? 1.45 : difficulty === 'high' ? 1.2 : 1;
+  let affinityMult = 1;
+  if (status === 'poison' && (monster.id === 'rompopolo' || monster.id === 'gypceros')) {
+    affinityMult = 1.55;
+  } else if (status === 'paralysis' && monster.id === 'nerscylla') {
+    affinityMult = 0.75;
+  } else if (status === 'paralysis' && monster.id === 'lala_barina') {
+    affinityMult = 1.45;
+  } else if (status === 'sleep' && monster.id === 'nerscylla') {
+    affinityMult = 1.45;
+  }
+  const escalation = 1 + procs * 0.45;
+  return Math.max(60, Math.round(base * rankScale * diffScale * affinityMult * escalation));
+}
+
 export function stepGameState(
   prevState: GameState,
   rawDeltaMs: number,
@@ -1172,7 +1203,7 @@ export function stepGameState(
       state.logs = pushLog(
         state.logs,
         cTag ? 'crit' : 'combat',
-        `${cTag ? '👑 稀世体型出没！' : '🎯 '}锁定${cTag}【${DIFFICULTY_META[state.difficulty].shortLabel}·${target.name}】（斩${target.hitzones.slash}/打${target.hitzones.blunt}/弹${target.hitzones.ammo}），${matchText(target, stats.element)}，讨伐开始！`,
+        `${cTag ? '👑 稀世体型出没！' : '🎯 '}锁定${cTag}【${DIFFICULTY_META[state.difficulty].shortLabel}·${target.name}】（斩${target.hitzones.slash}/打${target.hitzones.blunt}/弹${target.hitzones.ammo}），${matchText(target, stats.element, stats.status)}，讨伐开始！`,
         now
       );
     }
@@ -1208,6 +1239,8 @@ export function stepGameState(
       actionLockMs: Math.max(0, state.combat.actionLockMs - deltaMs),
       stunRemainingMs: Math.max(0, state.combat.stunRemainingMs - deltaMs),
       paralyzeRemainingMs: Math.max(0, state.combat.paralyzeRemainingMs - deltaMs),
+      poisonRemainingMs: Math.max(0, (state.combat.poisonRemainingMs ?? 0) - deltaMs),
+      sleepRemainingMs: Math.max(0, (state.combat.sleepRemainingMs ?? 0) - deltaMs),
       kaiBuffRemainingMs: Math.max(0, state.combat.kaiBuffRemainingMs - deltaMs),
       minaBuffRemainingMs: Math.max(0, state.combat.minaBuffRemainingMs - deltaMs),
       counterstrikeRemainingMs: Math.max(0, state.combat.counterstrikeRemainingMs - deltaMs),
@@ -1453,6 +1486,28 @@ export function stepGameState(
       combat.monsterHp = Math.max(0, combat.monsterHp - factor * stats.trueRaw * dotRate * tick / 1000);
       combat.venomMs -= tick;
     }
+
+    // Authentic MH Poison Ailment DoT (18s true damage every 2s, ignores hitzones!)
+    if ((combat.poisonRemainingMs ?? 0) > 0 && combat.monsterHp > 0) {
+      combat.poisonTickMs = (combat.poisonTickMs ?? 2000) - deltaMs;
+      if (combat.poisonTickMs <= 0) {
+        combat.poisonTickMs += 2000;
+        const poisonResist = monster.id === 'rompopolo' || monster.id === 'gypceros' ? 0.5 : 1;
+        const poisonTickDmg = Math.max(
+          12,
+          Math.round((30 + monster.rank * 16) * diff.hpMult * poisonResist)
+        );
+        combat.monsterHp = Math.max(0, combat.monsterHp - poisonTickDmg);
+        floatingDamages.push({
+          id: makeId('pois'),
+          value: poisonTickDmg,
+          isFlayerPop: true,
+          label: '☠剧毒',
+          xPct: 72,
+          createdAt: now,
+        });
+      }
+    }
     if (hasGore !== (combat.frenzyStage !== 'none')) {
       combat.frenzyStage = hasGore ? 'infected' : 'none';
       combat.frenzyTimerMs = combat.frenzyProgress = 0;
@@ -1609,8 +1664,135 @@ export function stepGameState(
         },
         rng
       );
+
+      // Authentic MH 2.0x Wake-Up Hit on Sleeping Monster!
+      const isWakeUpHit = (combat.sleepRemainingMs ?? 0) > 0;
+      if (isWakeUpHit) {
+        hit.damage = Math.round(hit.damage * 2.0);
+        hit.isCrit = true;
+        hit.activeSynergies.unshift('💤2×眠斩核爆!');
+        combat.sleepRemainingMs = 0;
+        state.logs = pushLog(
+          state.logs,
+          'crit',
+          `💤 【2.0× 眠斩核爆！】趁【${monster.name}】熟睡精准劈下双倍重击，爆出 ${hit.damage} 伤害将其惊醒！`,
+          now
+        );
+      }
+
       combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
       combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, hit.damage);
+
+      // Authentic MH 4 Status Ailments (1/3 hit proc buildup + escalating threshold!)
+      if (stats.status !== 'none' && stats.statusValue > 0 && combat.monsterHp > 0) {
+        const threshold = computeStatusThreshold(
+          monster,
+          combat.difficulty,
+          stats.status,
+          combat.statusProcs ?? 0
+        );
+        combat.statusThreshold = threshold;
+        const statusActive =
+          (stats.status === 'poison' && (combat.poisonRemainingMs ?? 0) > 0) ||
+          (stats.status === 'paralysis' && combat.paralyzeRemainingMs > 0) ||
+          (stats.status === 'sleep' && (combat.sleepRemainingMs ?? 0) > 0);
+        const procRollChance = weapon.attackIntervalMs < 1100 ? 0.42 : 0.36;
+        if (!statusActive && !isWakeUpHit && rng() < procRollChance) {
+          const buildup = Math.max(
+            10,
+            Math.round((stats.statusValue / 10) * (weapon.attackIntervalMs < 1100 ? 1.12 : 1.32))
+          );
+          combat.statusProgress = (combat.statusProgress ?? 0) + buildup;
+          if (combat.statusProgress >= threshold) {
+            combat.statusProgress = 0;
+            combat.statusProcs = (combat.statusProcs ?? 0) + 1;
+            combat.statusThreshold = computeStatusThreshold(
+              monster,
+              combat.difficulty,
+              stats.status,
+              combat.statusProcs
+            );
+            if (stats.status === 'poison') {
+              combat.poisonRemainingMs = 18_000;
+              combat.poisonTickMs = 1800;
+              floatingDamages.push({
+                id: makeId('st_pois'),
+                value: 'POISON!',
+                isFlayerPop: true,
+                label: '☠剧毒触发(18s)',
+                xPct: 62,
+                createdAt: now,
+              });
+              state.logs = pushLog(
+                state.logs,
+                'crit',
+                `☠ 【剧毒异常触发！】${monster.name} 陷入剧毒状态（18s 持续无视肉质真伤）！`,
+                now
+              );
+            } else if (stats.status === 'paralysis') {
+              combat.paralyzeRemainingMs = Math.max(combat.paralyzeRemainingMs, 4800);
+              combat.bigAttackChargeMs = 0;
+              floatingDamages.push({
+                id: makeId('st_para'),
+                value: 'PARALYSIS!',
+                isFocusStrike: true,
+                label: '⚡麻痹4.8s(+12%伤)',
+                xPct: 62,
+                createdAt: now,
+              });
+              state.logs = pushLog(
+                state.logs,
+                'crit',
+                `⚡ 【麻痹异常触发！】${monster.name} 全身麻痹僵直 4.8s（打断大招 + 全队增伤 12%）！`,
+                now
+              );
+            } else if (stats.status === 'blast') {
+              const blastDmg = Math.max(
+                90,
+                Math.round(
+                  (135 + monster.rank * 42 + stats.trueRaw * 0.45) *
+                    (combat.difficulty === 'tempered' ? 1.45 : combat.difficulty === 'high' ? 1.2 : 1)
+                )
+              );
+              combat.monsterHp = Math.max(0, combat.monsterHp - blastDmg);
+              combat.maxSingleHit = Math.max(combat.maxSingleHit ?? 0, blastDmg);
+              combat.partBreakProgress += 140;
+              floatingDamages.push({
+                id: makeId('st_blast'),
+                value: blastDmg,
+                isCrit: true,
+                isFocusStrike: true,
+                label: '💥爆破引爆!',
+                xPct: 64,
+                createdAt: now,
+              });
+              state.logs = pushLog(
+                state.logs,
+                'crit',
+                `💥 【爆破异常引爆！】无视肉质炸出 ${blastDmg} 固定真伤并大幅削减部位耐久！`,
+                now
+              );
+            } else if (stats.status === 'sleep') {
+              combat.sleepRemainingMs = 5500;
+              combat.bigAttackChargeMs = 0;
+              floatingDamages.push({
+                id: makeId('st_sleep'),
+                value: 'SLEEP!',
+                isFlayerPop: true,
+                label: '💤昏睡·下击2×眠斩!',
+                xPct: 62,
+                createdAt: now,
+              });
+              state.logs = pushLog(
+                state.logs,
+                'crit',
+                `💤 【睡眠异常触发！】${monster.name} 陷入深度昏睡（打断大招 · 下一击触发 2.0× 眠斩核爆）！`,
+                now
+              );
+            }
+          }
+        }
+      }
       if (talents.lifestealPct > 0) {
         const heal = Math.max(1, Math.round((hit.damage * talents.lifestealPct) / 100));
         state.hunterHp = Math.min(stats.maxHp, state.hunterHp + heal);
@@ -1796,9 +1978,9 @@ export function stepGameState(
         id: makeId('dmg'),
         value: hit.damage,
         weaponType: weapon.type,
-        signatureMove: isNotableSpecial ? (extraTag ?? combat.actionName) : undefined,
-        isCrit: hit.isCrit || isSignatureHeavy,
-        isFocusStrike: isSignatureHeavy,
+        signatureMove: isWakeUpHit ? '💤2×眠斩核爆!' : isNotableSpecial ? (extraTag ?? combat.actionName) : undefined,
+        isCrit: hit.isCrit || isSignatureHeavy || isWakeUpHit,
+        isFocusStrike: isSignatureHeavy || isWakeUpHit,
         isWeak: hit.isWeak,
         label: hit.activeSynergies[0],
         xPct: 54 + rng() * 24,
@@ -2126,7 +2308,8 @@ export function stepGameState(
     if (
       combat.monsterHp > 0 &&
       combat.stunRemainingMs <= 0 && combat.downMs <= 0 &&
-      combat.paralyzeRemainingMs <= 0
+      combat.paralyzeRemainingMs <= 0 &&
+      (combat.sleepRemainingMs ?? 0) <= 0
     ) {
       const speedMult = combat.enraged ? 1.18 : 1.0;
       const interval = attackProfile(monster, combat.difficulty).attackIntervalMs;

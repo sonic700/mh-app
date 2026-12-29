@@ -7,8 +7,7 @@ import { SET_BONUSES, SKILLS } from '../data/skills';
 import { ARMOR_MODEL_META, hasPortrait } from '../data/visuals';
 import { canAfford } from '../engine/actions';
 import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
-import { isHighRankUnlocked } from '../engine/stats';
-import { computeHunterStats } from '../engine/stats';
+import { computeHunterStats, isHighRankUnlocked, STATUS_META } from '../engine/stats';
 import { currentLoadout } from '../engine/hunterAppearance';
 import { HunterModel } from './sprites/HunterModel';
 
@@ -65,6 +64,22 @@ export function EquipmentPreview({ state, stats, id, onClose, onEquip }: Props) 
       <span className="font-bold text-[#f4d189]">荒野外观复刻 · {modelMeta.motif}：</span>
       <span className="text-stone-300">{modelMeta.modelNotes}</span>
     </div>}
+    {weapon?.status && weapon.status !== 'none' && weapon.statusValue && (
+      <div
+        className="mt-2 px-2.5 py-1.5 rounded-lg border text-[11px] leading-snug"
+        style={{
+          backgroundColor: STATUS_META[weapon.status].bg,
+          borderColor: `${STATUS_META[weapon.status].color}55`,
+          color: STATUS_META[weapon.status].color,
+        }}
+      >
+        <span className="font-bold">
+          {STATUS_META[weapon.status].icon} 异常状态 · {STATUS_META[weapon.status].label}
+          {weapon.statusValue}：
+        </span>
+        <span className="text-stone-200">{STATUS_META[weapon.status].desc}</span>
+      </div>
+    )}
     {weaponShowcase && <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-black/40 border border-[#d6a34a]/25 text-[11px] leading-snug">
       <span className="font-bold" style={{ color: weaponShowcase.accent }}>招牌战斗演出：</span>
       <span className="text-stone-200">{weaponShowcase.signatureTagline}</span>

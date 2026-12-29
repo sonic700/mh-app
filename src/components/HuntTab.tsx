@@ -28,7 +28,7 @@ import { cycleStatus } from '../engine/weaponMechanics';
 import { WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { ZONES } from '../data/zones';
 import { INVESTIGATION_MODIFIER_META } from '../engine/investigations';
-import { DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, SHARPNESS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
+import { DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, SHARPNESS_META, STATUS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
 import type {
   EncounterPolicy,
   FinishPolicy,
@@ -620,7 +620,7 @@ export function HuntTab({
 
             <div className="mt-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] tabular-nums">
               <span className={effectiveDps === 0 ? 'font-bold text-rose-300' : 'text-stone-300'}>
-                {matchText(monster, stats.element)}
+                {matchText(monster, stats.element, stats.status)}
               </span>
               <span className={effectiveDps === 0 ? 'text-rose-300' : 'text-[#9ddac6]'}>
                 {effectiveDps === 0 ? '攻击无效 · 建议换武器' : '预计 ' + effectiveDps + ' DPS'}
@@ -829,6 +829,65 @@ export function HuntTab({
                 </div>
               )}
             </div>
+            {/* Status Ailment Live Buildup & Active Effect Bar (毒 / 麻痹 / 爆破 / 睡眠) */}
+            {(stats.status !== 'none' ||
+              (combat.poisonRemainingMs ?? 0) > 0 ||
+              combat.paralyzeRemainingMs > 0 ||
+              (combat.sleepRemainingMs ?? 0) > 0) &&
+              (() => {
+                const activeStatus =
+                  (combat.sleepRemainingMs ?? 0) > 0
+                    ? 'sleep'
+                    : combat.paralyzeRemainingMs > 0
+                      ? 'paralysis'
+                      : (combat.poisonRemainingMs ?? 0) > 0
+                        ? 'poison'
+                        : stats.status;
+                const sMeta = STATUS_META[activeStatus];
+                const isSleeping = (combat.sleepRemainingMs ?? 0) > 0;
+                const isParalyzed = combat.paralyzeRemainingMs > 0;
+                const isPoisoned = (combat.poisonRemainingMs ?? 0) > 0;
+                const threshold = Math.max(1, combat.statusThreshold ?? 120);
+                const buildPct = Math.min(100, Math.round(((combat.statusProgress ?? 0) / threshold) * 100));
+                const barPct = isSleeping
+                  ? Math.min(100, ((combat.sleepRemainingMs ?? 0) / 5500) * 100)
+                  : isParalyzed
+                    ? Math.min(100, (combat.paralyzeRemainingMs / 4800) * 100)
+                    : isPoisoned
+                      ? Math.min(100, ((combat.poisonRemainingMs ?? 0) / 18000) * 100)
+                      : buildPct;
+                const statusRightText = isSleeping
+                  ? `昏睡 ${((combat.sleepRemainingMs ?? 0) / 1000).toFixed(1)}s · 下一击2×眠斩!`
+                  : isParalyzed
+                    ? `麻痹僵直 ${(combat.paralyzeRemainingMs / 1000).toFixed(1)}s (+12%伤)`
+                    : isPoisoned
+                      ? `剧毒真伤 ${((combat.poisonRemainingMs ?? 0) / 1000).toFixed(1)}s`
+                      : `积蓄 ${buildPct}%${(combat.statusProcs ?? 0) > 0 ? ` · 已触发${combat.statusProcs}次` : ''}`;
+                return (
+                  <div
+                    className="mt-2 px-2 py-1.5 rounded-xl border"
+                    style={{
+                      backgroundColor: sMeta.bg,
+                      borderColor: `${sMeta.color}55`,
+                    }}
+                  >
+                    <div className="flex items-center justify-between text-[9.5px] mb-1 gap-1 tabular-nums">
+                      <span className="font-extrabold truncate" style={{ color: sMeta.color }}>
+                        {sMeta.icon} {sMeta.label}异常
+                        {stats.status !== 'none' && stats.statusValue > 0 ? ` (${stats.statusValue})` : ''}
+                      </span>
+                      <span className="font-bold text-[#fff3d6] shrink-0">{statusRightText}</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-150"
+                        style={{ width: `${barPct}%`, backgroundColor: sMeta.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
             {/* Weapon-Specific Live Mechanic Bar + Signature Coolness Tagline */}
             <div className="mt-2 px-2 py-1.5 rounded-xl bg-black/40 border border-white/6 flex items-center justify-between gap-2">
               <div className="min-w-0 flex-1">

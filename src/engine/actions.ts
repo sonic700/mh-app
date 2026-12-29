@@ -11,7 +11,7 @@ import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../data/equipment';
 import { WEAPON_TALENT_TREES } from '../data/weaponTalents';
 import { canUnlockWeaponTalent } from './weaponTalents';
 import {
-  ARTIAN_ELEMENT_CONFIG,
+  ARTIAN_TRAIT_CONFIG,
   ARTIAN_ROLL_META,
   artianCraftCost,
   artianReinforceCost,
@@ -21,6 +21,7 @@ import {
   MAX_ARTIAN_WEAPONS,
   resolveWeapon,
   rollArtianBonus,
+  type ArtianAffinityTrait,
 } from './artian';
 import { DECORATIONS } from '../data/decorations';
 import { MATERIALS } from '../data/materials';
@@ -32,7 +33,6 @@ import type {
   ActiveSosAlly,
   ArmorSlot,
   ArtianWeaponInstance,
-  ElementType,
   EncounterPolicy,
   FinishPolicy,
   GameState,
@@ -160,7 +160,7 @@ export function dispatchTargetHunt(state: GameState, monsterId: string): GameSta
     logs: appendLog(
       state,
       'combat',
-      `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）· 限时 ${BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒 · ${matchText(monster, resolveWeapon(state, state.equippedWeaponId).element)}！`
+      `🎯 指定循环讨伐【${DIFFICULTY_META[state.difficulty].shortLabel}·${monster.name}】（${ZONES[monster.zoneId].name}）· 限时 ${BATTLE_LIMIT_MS.targeted[state.difficulty] / 1000} 秒 · ${matchText(monster, resolveWeapon(state, state.equippedWeaponId).element, resolveWeapon(state, state.equippedWeaponId).status)}！`
     ),
   };
 }
@@ -288,6 +288,8 @@ function applyGearSnapshot(
           weaponCooldownMs: 0,
           hitComboCount: 0,
           burstRemainingMs: 0,
+          statusProgress: 0,
+          statusThreshold: 0,
           hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs),
         }
       : state.combat;
@@ -396,8 +398,9 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
     const weapon = resolveWeapon(state, weaponId);
     const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
       weaponSpecialBuffMs: 0, weaponCooldownMs: 0, hitComboCount: 0, burstRemainingMs: 0,
+      statusProgress: 0, statusThreshold: 0,
       hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
-    const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element) : '';
+    const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element, weapon.status) : '';
     const nextState: GameState = {
       ...state,
       equippedWeaponId: weaponId,
@@ -416,8 +419,9 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
   if (state.equippedWeaponId === weaponId) return state;
   const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
     weaponSpecialBuffMs: 0, weaponCooldownMs: 0, hitComboCount: 0, burstRemainingMs: 0,
+    statusProgress: 0, statusThreshold: 0,
     hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
-  const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element) : '';
+  const matchup = combat ? ' · ' + matchText(MONSTERS[combat.monsterId], weapon.element, weapon.status) : '';
   if (state.ownedWeaponIds.includes(weaponId)) {
     const nextState: GameState = {
       ...state,
@@ -446,18 +450,18 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
 export function craftArtianWeapon(
   state: GameState,
   type: WeaponType,
-  element: ElementType,
+  trait: ArtianAffinityTrait,
   basePartBonus: 'attack' | 'affinity',
   customName?: string
 ): GameState {
   if (!isHighRankUnlocked(state)) return state;
   const list = state.artianWeapons ?? [];
   if (list.length >= MAX_ARTIAN_WEAPONS) return state;
-  const cost = artianCraftCost(element);
+  const cost = artianCraftCost(trait);
   if (!canAfford(state, cost)) return state;
 
   const paid = deductCost(state, cost);
-  const cfg = ARTIAN_ELEMENT_CONFIG[element];
+  const cfg = ARTIAN_TRAIT_CONFIG[trait];
   const typeMeta = WEAPON_TYPE_META[type];
   const cleanName =
     customName?.trim().slice(0, 20) ||
@@ -466,7 +470,8 @@ export function craftArtianWeapon(
     id: `artian_${type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
     name: cleanName,
     type,
-    element,
+    element: cfg.element,
+    status: cfg.status,
     basePartBonus,
     rolls: [],
     createdAt: Date.now(),
@@ -513,7 +518,7 @@ export function reinforceArtianWeapon(
   if (!canAfford(state, cost)) return state;
 
   const paid = deductCost(state, cost);
-  const rolled = rollArtianBonus(target.element, target.rolls, rng);
+  const rolled = rollArtianBonus(target.element, target.rolls, rng, target.status ?? 'none');
   const updated: ArtianWeaponInstance = {
     ...target,
     rolls: [...target.rolls, rolled],

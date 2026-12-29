@@ -117,6 +117,7 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   const artianWeapons: ArtianWeaponInstance[] = [];
   const artianIdSet = new Set<string>();
   const validElements = new Set<ElementType>(['none', 'fire', 'water', 'thunder', 'ice', 'dragon']);
+  const validStatuses = new Set(['none', 'poison', 'paralysis', 'blast', 'sleep']);
   const validRolls = new Set<ArtianRollType>(['attack', 'affinity', 'element', 'sharpness']);
   if (Array.isArray(parsed.artianWeapons)) {
     for (const rawArt of parsed.artianWeapons.slice(0, MAX_ARTIAN_WEAPONS)) {
@@ -124,10 +125,17 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
       if (artianIdSet.has(rawArt.id)) continue;
       if (!isKnownId(WEAPON_TYPE_META, rawArt.type)) continue;
       const element = validElements.has(rawArt.element as ElementType) ? (rawArt.element as ElementType) : 'none';
+      const status = validStatuses.has(rawArt.status as string)
+        ? (rawArt.status as ArtianWeaponInstance['status'])
+        : 'none';
       const basePartBonus = rawArt.basePartBonus === 'affinity' ? 'affinity' : 'attack';
       const rolls = Array.isArray(rawArt.rolls)
         ? rawArt.rolls
-            .filter((r): r is ArtianRollType => validRolls.has(r as ArtianRollType) && (element !== 'none' || r !== 'element'))
+            .filter(
+              (r): r is ArtianRollType =>
+                validRolls.has(r as ArtianRollType) &&
+                (element !== 'none' || status !== 'none' || r !== 'element')
+            )
             .slice(0, MAX_ARTIAN_ROLLS)
         : [];
       const name = typeof rawArt.name === 'string' && rawArt.name.trim()
@@ -139,6 +147,7 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
         name,
         type: rawArt.type,
         element,
+        status,
         basePartBonus,
         rolls,
         createdAt: count(rawArt.createdAt) || Date.now(),

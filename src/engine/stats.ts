@@ -21,6 +21,7 @@ import type {
   SetBonusId,
   SharpnessColor,
   SkillId,
+  StatusType,
   WeaponType,
 } from '../types/game';
 
@@ -55,16 +56,78 @@ export const ELEMENT_META: Record<ElementType, { label: string; color: string; b
   dragon: { label: '龙', color: '#c07af5', bg: 'rgba(192,122,245,0.18)' },
 };
 
+export const STATUS_META: Record<
+  StatusType,
+  { label: string; icon: string; color: string; bg: string; desc: string }
+> = {
+  none: { label: '无异常', icon: '', color: '#9b9589', bg: 'rgba(255,255,255,0.06)', desc: '' },
+  poison: {
+    label: '毒',
+    icon: '☠',
+    color: '#c084fc',
+    bg: 'rgba(168,85,247,0.22)',
+    desc: '积蓄满触发 18s 持续剧毒真伤（无视肉质）',
+  },
+  paralysis: {
+    label: '麻痹',
+    icon: '⚡',
+    color: '#facc15',
+    bg: 'rgba(250,204,21,0.22)',
+    desc: '积蓄满麻痹僵直 4.8s（打断大招 + 全队增伤 12%）',
+  },
+  blast: {
+    label: '爆破',
+    icon: '💥',
+    color: '#fb923c',
+    bg: 'rgba(251,146,60,0.22)',
+    desc: '积蓄满瞬爆无视肉质高额固定真伤 + 大幅破位',
+  },
+  sleep: {
+    label: '睡眠',
+    icon: '💤',
+    color: '#60a5fa',
+    bg: 'rgba(96,165,250,0.22)',
+    desc: '积蓄满令怪物昏睡，下一击触发 2.0× 眠斩核爆！',
+  },
+};
+
 export function elementMatch(monster: MonsterDefinition, element: ElementType) {
   if (element === 'none') return { multiplier: PHYSICAL_MATCH, label: '纯物理' };
   const absorption = monster.elemHitzones[element] ?? 0;
   return ELEMENT_MATCH.find(entry => absorption <= entry.max)!;
 }
 
-export function matchText(monster: MonsterDefinition, element: ElementType) {
+export function matchText(monster: MonsterDefinition, element: ElementType, status?: StatusType) {
+  if (element === 'none' && status && status !== 'none') {
+    const sMeta = STATUS_META[status];
+    return `${sMeta.icon}${sMeta.label}特效 ×${PHYSICAL_MATCH.toFixed(2)}`;
+  }
   const { multiplier, label } = elementMatch(monster, element);
   const title = element === 'none' ? label : ELEMENT_META[element].label + '属性' + label;
   return title + ' ×' + multiplier.toFixed(2);
+}
+
+function expectedStatusDps(status: StatusType, statusValue: number, monster?: MonsterDefinition): number {
+  if (status === 'none' || statusValue <= 0) return 0;
+  const base = statusValue / 100;
+  switch (status) {
+    case 'blast':
+      return base * 6.4;
+    case 'poison': {
+      const resist = monster && (monster.id === 'rompopolo' || monster.id === 'gypceros') ? 0.5 : 1;
+      return base * 5.2 * resist;
+    }
+    case 'sleep': {
+      const resist = monster && monster.id === 'nerscylla' ? 0.7 : 1;
+      return base * 4.8 * resist;
+    }
+    case 'paralysis': {
+      const bonus = monster && monster.id === 'nerscylla' ? 1.25 : monster && monster.id === 'lala_barina' ? 0.7 : 1;
+      return base * 4.2 * bonus;
+    }
+    default:
+      return 0;
+  }
 }
 
 // 面板 DPS 已含标准肉质，换算到目标的物理肉质、属性吸收后再应用相性。
@@ -72,8 +135,10 @@ export function targetDps(stats: HunterDerivedStats, monster: MonsterDefinition)
   const factor = elementMatch(monster, stats.element).multiplier;
   const affinity = Math.min(1, Math.max(0, stats.weaknessAffinity / 100));
   const elem = stats.elementValue / 10 * stats.sharpnessElemMult * .95 * (1 + affinity * (stats.critElementMult - 1));
-  const raw = Math.max(0, stats.estimatedDps - elem * .18) * monster.hitzones[stats.damageType] / 62;
-  return Math.round((raw + elem * (monster.elemHitzones[stats.element] ?? 0) / 100) * factor * 10) / 10;
+  const baseStatusDps = expectedStatusDps(stats.status, stats.statusValue);
+  const targetStatusDps = expectedStatusDps(stats.status, stats.statusValue, monster);
+  const raw = Math.max(0, stats.estimatedDps - elem * .18 - baseStatusDps) * monster.hitzones[stats.damageType] / 62;
+  return Math.round(((raw + elem * (monster.elemHitzones[stats.element] ?? 0) / 100) * factor + targetStatusDps) * 10) / 10;
 }
 
 export const DIFFICULTY_META: Record<
@@ -669,6 +734,11 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     weapon.element === 'none'
       ? 0
       : Math.round((weapon.elementValue * (1 + enhanceLv * 0.05) + elemFlat) * (1 + elemPct));
+  const status: StatusType = weapon.status ?? 'none';
+  const statusValue =
+    status === 'none' || !weapon.statusValue
+      ? 0
+      : Math.round((weapon.statusValue * (1 + enhanceLv * 0.04) + elemFlat * 0.5) * (1 + talents.elemPct / 150));
 
   // Affinity (Base + Crit Eye + Max Might [50% uptime on stamina-heavy Dual Blades!] + NPC + Set Bonuses)
   const critEyeBonus = [0, 4, 8, 12, 16, 20][critEyeLv] ?? 0;
@@ -771,7 +841,8 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   const avgElem = (elementValue / 10) * sharpnessElemMult * 0.18 * (1 + avgAff * (critElementMult - 1));
   const cycle = CYCLE_FACTOR[weapon.type];
   const venomDps = has('rompopolo') ? trueRaw * (has('rompopolo', 4) ? .08 : .04) : 0;
-  const estimatedDps = Math.round((avgRaw * cycle * 1000 / attackIntervalMs + avgElem * .95 + venomDps) * 10) / 10;
+  const statusDps = expectedStatusDps(status, statusValue);
+  const estimatedDps = Math.round((avgRaw * cycle * 1000 / attackIntervalMs + avgElem * .95 + venomDps + statusDps) * 10) / 10;
 
   return {
     maxHp,
@@ -780,6 +851,8 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     motionValue: weapon.motionValue,
     element: weapon.element,
     elementValue,
+    status,
+    statusValue,
     affinity,
     mightAffinity: maxMightBonus,
     weaknessAffinity,

@@ -18,7 +18,7 @@ import { SET_BONUSES, SKILLS } from '../data/skills';
 import { SET_ACCENT_COLOR, WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { WEAPON_BUILD_GUIDES, WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { canAfford } from '../engine/actions';
-import { resolveWeapon } from '../engine/artian';
+import { resolveWeapon, type ArtianAffinityTrait } from '../engine/artian';
 import { computeReactionRates } from '../engine/tactics';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from '../engine/weaponTalents';
 import { META_BUILD_TEMPLATES, type SmartLoadoutMode } from '../engine/loadouts';
@@ -28,9 +28,10 @@ import {
   availableDecorationCount,
   computeHunterStats, ELEMENT_META, isHighRankUnlocked, matchText, targetDps,
   SHARPNESS_META,
+  STATUS_META,
   weaponEnhanceCost,
 } from '../engine/stats';
-import type { ArmorSlot, ElementType, GameState, GearRank, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
+import type { ArmorSlot, GameState, GearRank, HunterDerivedStats, SkillId, WeaponType } from '../types/game';
 import { HunterPortrait } from './sprites/ArtSprites';
 import { WEAPON_SHOWCASE } from './sprites/WeaponVfx';
 
@@ -51,7 +52,7 @@ interface ForgeTabProps {
   onApplyMetaTemplate: (templateId: string) => void;
   onCraftArtian: (
     type: WeaponType,
-    element: ElementType,
+    trait: ArtianAffinityTrait,
     basePartBonus: 'attack' | 'affinity',
     customName?: string
   ) => void;
@@ -216,7 +217,7 @@ export function ForgeTab({
         <p className="text-[10px] text-[#b4aca0] mb-1 leading-snug">
           {stats.archetype.summary}
           {target && <span className="mt-1 block text-[11px] leading-5 text-[#efc779]">
-            {target.name} · {matchText(target, equippedWeapon.element)}
+            {target.name} · {matchText(target, equippedWeapon.element, equippedWeapon.status)}
             {best && best.dps > targetDps(stats, target) && <span className="block text-[#9ddac6]">
               同类推荐：{best.weapon.name} · {best.dps} DPS{!state.ownedWeaponIds.includes(best.weapon.id) && '（可锻造）'}
             </span>}
@@ -385,14 +386,21 @@ export function ForgeTab({
             <div className="text-xs font-bold text-[#f4ead6] tabular-nums">{stats.trueRaw}</div>
           </div>
           <div className="p-1.5 rounded-xl bg-black/40 border border-white/5">
-            <div className="text-[9px] text-[#9b9589]">属性/倍率</div>
+            <div className="text-[9px] text-[#9b9589]">属性/异常</div>
             <div
               className="text-xs font-bold tabular-nums"
-              style={{ color: ELEMENT_META[stats.element].color }}
+              style={{
+                color:
+                  stats.status !== 'none' && stats.statusValue > 0
+                    ? STATUS_META[stats.status].color
+                    : ELEMENT_META[stats.element].color,
+              }}
             >
-              {stats.elementValue > 0
-                ? `${ELEMENT_META[stats.element].label}${stats.elementValue}`
-                : `${stats.critMultiplier.toFixed(2)}x`}
+              {stats.status !== 'none' && stats.statusValue > 0
+                ? `${STATUS_META[stats.status].icon}${STATUS_META[stats.status].label}${stats.statusValue}`
+                : stats.elementValue > 0
+                  ? `${ELEMENT_META[stats.element].label}${stats.elementValue}`
+                  : `${stats.critMultiplier.toFixed(2)}x`}
             </div>
           </div>
           <div className="p-1.5 rounded-xl bg-black/40 border border-white/5">
@@ -870,17 +878,36 @@ export function ForgeTab({
                         <span>攻 {Math.round(w.trueRaw * (1 + enhLv * 0.035))}</span>
                         <span>动作值 {w.motionValue}</span>
                         <span>会心 {w.affinity}%</span>
-                        <span style={{ color: ELEMENT_META[w.element].color }}>
-                          {w.element === 'none'
-                            ? '纯物理'
-                            : `${ELEMENT_META[w.element].label}${Math.round(
-                                w.elementValue * (1 + enhLv * 0.05)
-                              )}`}
-                        </span>
+                        {w.status && w.status !== 'none' && w.statusValue ? (
+                          <span
+                            className="px-1.5 py-[0.5px] rounded font-bold text-[10px]"
+                            style={{
+                              color: STATUS_META[w.status].color,
+                              backgroundColor: STATUS_META[w.status].bg,
+                            }}
+                          >
+                            {STATUS_META[w.status].icon}
+                            {STATUS_META[w.status].label}
+                            {Math.round(w.statusValue * (1 + enhLv * 0.04))}
+                          </span>
+                        ) : (
+                          <span style={{ color: ELEMENT_META[w.element].color }}>
+                            {w.element === 'none'
+                              ? '纯物理'
+                              : `${ELEMENT_META[w.element].label}${Math.round(
+                                  w.elementValue * (1 + enhLv * 0.05)
+                                )}`}
+                          </span>
+                        )}
                       </div>
+                      {w.status && w.status !== 'none' && (
+                        <div className="mt-0.5 text-[9.5px]" style={{ color: STATUS_META[w.status].color }}>
+                          特效：{STATUS_META[w.status].desc}
+                        </div>
+                      )}
                       <div className="mt-0.5 text-[10px] text-[#9b9589]">{w.description}</div>
                       {target && <div className="mt-1 text-[10px] text-[#efc779]">
-                        {target.name} · {matchText(target, w.element)} · {targetDps(computeHunterStats({ ...state, equippedWeaponId: w.id }), target)} DPS
+                        {target.name} · {matchText(target, w.element, w.status)} · {targetDps(computeHunterStats({ ...state, equippedWeaponId: w.id }), target)} DPS
                       </div>}
                       {tryOn(w.id)}
                     </div>

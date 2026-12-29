@@ -39,6 +39,8 @@ interface MonsterIconProps {
   dying?: boolean;
   stunned?: boolean;
   paralyzed?: boolean;
+  poisoned?: boolean;
+  sleeping?: boolean;
   woundRatio?: number;
   partBroken?: boolean;
   tailSevered?: boolean;
@@ -56,6 +58,8 @@ export function MonsterIcon({
   dying = false,
   stunned = false,
   paralyzed = false,
+  poisoned = false,
+  sleeping = false,
   woundRatio = 0,
   partBroken = false,
   tailSevered = false,
@@ -85,6 +89,17 @@ export function MonsterIcon({
         <div className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-rose-500/70 animate-pulse" />
       )}
 
+      {/* Status Ailment Visual Tints */}
+      {poisoned && (
+        <div className="pointer-events-none absolute inset-0 bg-purple-600/20 ring-2 ring-inset ring-purple-400/75" />
+      )}
+      {paralyzed && (
+        <div className="pointer-events-none absolute inset-0 bg-yellow-400/20 ring-2 ring-inset ring-yellow-300/85 animate-pulse" />
+      )}
+      {sleeping && (
+        <div className="pointer-events-none absolute inset-0 bg-sky-500/22 ring-2 ring-inset ring-sky-300/80" />
+      )}
+
       {/* Classic MH Dying Skull Badge (<=20% HP) */}
       {dying && (
         <span className="pointer-events-none absolute top-1 right-1 px-1 py-[1px] rounded bg-rose-950/90 border border-rose-400/80 text-[8px] font-black text-rose-200 animate-pulse shadow">
@@ -112,8 +127,18 @@ export function MonsterIcon({
           </span>
         )}
         {paralyzed && (
-          <span className="px-1 py-[1px] rounded bg-purple-400/90 text-[#180a26] text-[8px] font-black">
-            麻痹
+          <span className="px-1 py-[1px] rounded bg-amber-300/95 text-[#1a1102] text-[8px] font-black">
+            ⚡麻痹
+          </span>
+        )}
+        {poisoned && (
+          <span className="px-1 py-[1px] rounded bg-purple-400/95 text-[#180a26] text-[8px] font-black">
+            ☠剧毒
+          </span>
+        )}
+        {sleeping && (
+          <span className="px-1 py-[1px] rounded bg-sky-300/95 text-[#081726] text-[8px] font-black">
+            💤2×眠斩
           </span>
         )}
         {tailSevered && (

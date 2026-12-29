@@ -1,5 +1,7 @@
 export type ElementType = 'none' | 'fire' | 'water' | 'thunder' | 'ice' | 'dragon';
 
+export type StatusType = 'none' | 'poison' | 'paralysis' | 'blast' | 'sleep';
+
 export type DamageType = 'slash' | 'blunt' | 'ammo';
 
 export type HuntDifficulty = 'low' | 'high' | 'tempered';
@@ -268,6 +270,7 @@ export interface ArtianWeaponInstance {
   name: string;
   type: WeaponType;
   element: ElementType;
+  status?: StatusType;
   basePartBonus: 'attack' | 'affinity';
   rolls: ArtianRollType[];
   createdAt: number;
@@ -290,6 +293,9 @@ export interface WeaponDefinition {
   element: ElementType;
   /** Authentic MH Wilds Element value (e.g. 150..420) */
   elementValue: number;
+  /** Authentic MH Wilds Status Ailment (Poison / Paralysis / Blast / Sleep) */
+  status?: StatusType;
+  statusValue?: number;
   sharpness: SharpnessColor;
   /** Average motion value % per hit */
   motionValue: number;
@@ -372,6 +378,8 @@ export interface HunterDerivedStats {
   motionValue: number;
   element: ElementType;
   elementValue: number;
+  status: StatusType;
+  statusValue: number;
   affinity: number;
   mightAffinity: number;
   weaknessAffinity: number;
@@ -556,6 +564,13 @@ export interface ActiveCombatState {
   bigAttackChargeMs: number;
   stunRemainingMs: number;
   paralyzeRemainingMs: number;
+  /** Authentic MH Status Ailment Buildup & Active States (Poison / Paralysis / Blast / Sleep) */
+  statusProgress?: number;
+  statusThreshold?: number;
+  statusProcs?: number;
+  poisonRemainingMs?: number;
+  poisonTickMs?: number;
+  sleepRemainingMs?: number;
   hunterNextAttackMs: number;
   monsterNextAttackMs: number;
   npcNextAttackMs: number;

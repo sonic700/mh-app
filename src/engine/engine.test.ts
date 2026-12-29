@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GameState } from '../types/game';
 import { MONSTERS } from '../data/monsters';
+import { WEAPONS } from '../data/equipment';
 import {
   abandonInvestigation,
   acceptInvestigation,
@@ -901,4 +902,136 @@ it('14类武器《崛起×荒野》深度16节点三流派天赋树：满级16�
   expect(rxTalentedLs.nativeLabel).toBe('水月居合');
   expect(rxTalentedLs.totalNativePct).toBeGreaterThan(rxBaseLs.totalNativePct);
   expect(rxTalentedLs.counterDmgMultPct).toBe(170);
+});
+
+it('怪猎经典4大异常状态（毒/麻痹/爆破/睡眠）：武器专属异常值、1/3积蓄触发、剧毒真伤、麻痹控场、爆破破位、2×眠斩与R8机械异常武器', () => {
+  // 1. Verify authentic Wilds status weapon lines (including Insect Glaives!)
+  expect(WEAPONS.lala_barina_glaive.status).toBe('paralysis');
+  expect(WEAPONS.lala_barina_glaive.statusValue).toBeGreaterThanOrEqual(240);
+  expect(WEAPONS.lala_barina_hr_glaive.statusValue).toBeGreaterThan(WEAPONS.lala_barina_glaive.statusValue!);
+  expect(WEAPONS.rompopolo_glaive.status).toBe('poison');
+  expect(WEAPONS.rathian_glaive.status).toBe('poison');
+  expect(WEAPONS.gypceros_glaive.status).toBe('poison');
+  expect(WEAPONS.ajarakan_glaive.status).toBe('blast');
+  expect(WEAPONS.gravios_glaive.status).toBe('blast');
+  expect(WEAPONS.nerscylla_glaive.status).toBe('sleep');
+
+  const makeCombatState = (weaponId: string): GameState => {
+    const base = createInitialGameState(1000);
+    let s: GameState = {
+      ...base,
+      hr: 10,
+      ownedWeaponIds: [...base.ownedWeaponIds, weaponId],
+      equippedWeaponId: weaponId,
+      mode: 'hunt',
+      targetMonsterId: 'doshaguma',
+      activeZoneId: 'windward_plains',
+      phase: 'tracking',
+      phaseProgressMs: 99999,
+      phaseDurationMs: 1000,
+    };
+    s = stepGameState(s, 100, () => 0.1, 2000).state;
+    // Give monster huge HP and disable NPC/monster interruption so we isolate status procs cleanly
+    return {
+      ...s,
+      combat: {
+        ...s.combat!,
+        monsterHp: 50000,
+        monsterMaxHp: 50000,
+        npcNextAttackMs: 999999,
+        npcSkillCooldownMs: 999999,
+        palicoCooldownMs: 999999,
+        monsterNextAttackMs: 999999,
+      },
+    };
+  };
+
+  // 2. Poison (毒棍): triggers 18s poison and deals true-damage DoT ticks!
+  let pois = makeCombatState('rompopolo_glaive');
+  let sawPoisonTick = false;
+  for (let i = 0; i < 120; i++) {
+    const res = stepGameState(pois, 250, () => 0.1, 3000 + i * 250);
+    pois = res.state;
+    if (res.floatingDamages.some((d) => d.label === '☠剧毒')) sawPoisonTick = true;
+    if (sawPoisonTick) break;
+  }
+  expect(pois.combat?.statusProcs).toBeGreaterThanOrEqual(1);
+  expect(pois.combat?.poisonRemainingMs).toBeGreaterThan(0);
+  expect(sawPoisonTick).toBe(true);
+
+  // 3. Paralysis (麻痹棍): triggers 4.8s lockdown & interrupts bigAttackChargeMs!
+  let para = makeCombatState('lala_barina_glaive');
+  para = {
+    ...para,
+    combat: { ...para.combat!, bigAttackChargeMs: 2200 },
+  };
+  let triggeredPara = false;
+  for (let i = 0; i < 120; i++) {
+    const res = stepGameState(para, 250, () => 0.1, 5000 + i * 250);
+    para = res.state;
+    if (para.combat && para.combat.paralyzeRemainingMs > 0) {
+      triggeredPara = true;
+      expect(para.combat.bigAttackChargeMs).toBe(0);
+      break;
+    }
+  }
+  expect(triggeredPara).toBe(true);
+
+  // 4. Blast (爆破棍): triggers instant true-damage burst + part break!
+  let blast = makeCombatState('ajarakan_glaive');
+  let sawBlastPop = false;
+  for (let i = 0; i < 120; i++) {
+    const res = stepGameState(blast, 250, () => 0.1, 7000 + i * 250);
+    blast = res.state;
+    if (res.floatingDamages.some((d) => d.label === '💥爆破引爆!')) {
+      sawBlastPop = true;
+      break;
+    }
+  }
+  expect(sawBlastPop).toBe(true);
+  expect(blast.combat?.statusProcs).toBeGreaterThanOrEqual(1);
+
+  // 5. Sleep (睡眠棍): puts monster to sleep -> next hit triggers 2.0x Wake-Up Hit and wakes monster!
+  let sleep = makeCombatState('nerscylla_glaive');
+  let sawSleep = false;
+  let sawWakeUp = false;
+  for (let i = 0; i < 160; i++) {
+    const res = stepGameState(sleep, 250, () => 0.1, 9000 + i * 250);
+    sleep = res.state;
+    if (sleep.combat && (sleep.combat.sleepRemainingMs ?? 0) > 0) sawSleep = true;
+    if (res.floatingDamages.some((d) => d.signatureMove === '💤2×眠斩核爆!')) {
+      sawWakeUp = true;
+      expect(sleep.combat?.sleepRemainingMs ?? 0).toBe(0);
+      break;
+    }
+  }
+  expect(sawSleep).toBe(true);
+  expect(sawWakeUp).toBe(true);
+
+  // 6. R8 Status Artian Weapon: craft Paralysis Artian Insect Glaive + reinforce + save round-trip!
+  const hrReady: GameState = {
+    ...createInitialGameState(1000),
+    hr: 10,
+    zenny: 100000,
+    codex: {
+      zoh_shia: { kills: 1, highRankKills: 0, temperedKills: 0, partBreaks: 0, tailSevers: 0, fastestMs: null },
+    },
+    materials: {
+      artian_part_r8: 10,
+      orichalcite: 20,
+      rey_dau_plate: 5,
+    },
+  };
+  let artState = craftArtianWeapon(hrReady, 'insect_glaive', 'paralysis', 'attack', '机械麻痹虫棍');
+  expect(artState.artianWeapons).toHaveLength(1);
+  expect(artState.artianWeapons[0].status).toBe('paralysis');
+  expect(artState.artianWeapons[0].element).toBe('none');
+  const artStatsBefore = computeHunterStats(artState);
+  expect(artStatsBefore.status).toBe('paralysis');
+  expect(artStatsBefore.statusValue).toBe(280);
+
+  // Save round-trip preserves Artian status!
+  const restored = importSaveCode(exportSaveCode(artState))!;
+  expect(restored.artianWeapons[0].status).toBe('paralysis');
+  expect(computeHunterStats(restored).status).toBe('paralysis');
 });

@@ -475,6 +475,8 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
                   dying={combat.actPhase === 'dying'}
                   stunned={combat.stunRemainingMs > 0}
                   paralyzed={combat.paralyzeRemainingMs > 0}
+                  poisoned={Boolean(combat.poisonRemainingMs && combat.poisonRemainingMs > 0)}
+                  sleeping={Boolean(combat.sleepRemainingMs && combat.sleepRemainingMs > 0)}
                   woundRatio={woundRatio}
                   partBroken={combat.partBroken}
                   tailSevered={combat.tailSevered}

@@ -1,4 +1,4 @@
-import type { ElementType, DamageType, SkillId, WeaponDefinition, WeaponType } from '../types/game';
+import type { ElementType, DamageType, SkillId, StatusType, WeaponDefinition, WeaponType } from '../types/game';
 import { HR_MONSTER_MAT_MAP } from './materials';
 import { MONSTERS } from './monsters';
 
@@ -70,7 +70,7 @@ const series: Record<string, Series> = {
   rey_dau: ['煌雷苍鸣', 152, 10, 'thunder', 260, 'rey_dau_scale', 'rey_dau_plate', 'crit_element', 44],
   rompopolo: ['沼喷蚀雾', 162, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 46],
   uth_duna: ['波衣激流', 158, 5, 'water', 290, 'uth_duna_scale', 'uth_duna_gem', 'element_boost', 50],
-  ajarakan: ['赫猿熔拳', 170, 0, 'fire', 220, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 52],
+  ajarakan: ['赫猿熔拳', 170, 0, 'none', 0, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 52],
   nu_udra: ['狱焰黑炎', 168, 5, 'fire', 330, 'nu_udra_tentacle', 'nu_udra_gem', 'resentment', 55],
   hirabami: ['风铗寒羽', 170, 15, 'ice', 270, 'hirabami_membrane', 'frost_crystal', 'focus', 56],
   gore: ['黑蚀黯影', 178, 25, 'dragon', 280, 'gore_scale', 'gore_feeler', 'critical_boost', 59],
@@ -79,10 +79,10 @@ const series: Record<string, Series> = {
   congalala: ['桃毛狂野', 124, 5, 'none', 0, 'congalala_pelt', 'congalala_claw', 'health_boost', 26],
   gypceros: ['毒怪闪光', 128, 5, 'none', 0, 'gypceros_hide', 'gypceros_crest', 'defense_boost', 28],
   yian_kut_ku: ['怪鸟烈焰', 136, 5, 'fire', 200, 'kut_ku_scale', 'kut_ku_ear', 'element_boost', 34],
-  rathian: ['雌火翠毒', 142, 10, 'fire', 195, 'rathian_scale', 'rathian_spike', 'health_boost', 38],
+  rathian: ['雌火翠毒', 142, 10, 'none', 0, 'rathian_scale', 'rathian_spike', 'health_boost', 38],
   nerscylla: ['影蛛寒螯', 148, 20, 'none', 0, 'nerscylla_shell', 'nerscylla_claw', 'critical_eye', 42],
   rathalos: ['火龙苍炎', 166, 15, 'fire', 300, 'rathalos_scale', 'rathalos_ruby', 'critical_boost', 52],
-  gravios: ['铠龙熔岩', 174, -5, 'fire', 260, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 58],
+  gravios: ['铠龙熔岩', 174, -5, 'none', 0, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 58],
   blangonga: ['雪狮冰牙', 172, 5, 'ice', 310, 'blangonga_pelt', 'blangonga_fang', 'agitator', 55],
   guardian_doshaguma: ['护辟苍力', 164, 0, 'none', 0, 'g_doshaguma_fur', 'g_doshaguma_fang', 'counterstrike', 52],
   guardian_rathalos: ['护火白炎', 172, 15, 'fire', 320, 'g_rathalos_scale', 'g_rathalos_plate', 'weakness_exploit', 56],
@@ -93,15 +93,30 @@ const series: Record<string, Series> = {
   zoh_shia: ['白炽圣光', 198, 10, 'dragon', 360, 'zoh_shia_crystal', 'zoh_shia_gem', 'agitator', 68],
 };
 
+/** Authentic MH Wilds Status Ailment Weapon Lines (Poison / Paralysis / Blast / Sleep) */
+const SERIES_STATUS: Partial<Record<string, [StatusType, number]>> = {
+  lala_barina: ['paralysis', 240],
+  gypceros: ['poison', 240],
+  rompopolo: ['poison', 280],
+  rathian: ['poison', 260],
+  congalala: ['blast', 200],
+  ajarakan: ['blast', 300],
+  gravios: ['blast', 290],
+  nerscylla: ['sleep', 250],
+};
+
 export const SERIES = Object.entries(series)
   .map(([key, row]) => {
     const [prefix, trueRaw, affinity, element, elementValue, main, secondary, skill, defense] = row;
+    const statusEntry = SERIES_STATUS[key];
+    const status: StatusType = statusEntry?.[0] ?? 'none';
+    const statusValue = statusEntry?.[1] ?? 0;
     const monster = MONSTERS[key === 'gore' ? 'gore_magala' : key];
     const unlockHr = monster?.unlockHr ?? 1;
     const hrMain = HR_MONSTER_MAT_MAP[main] ?? 'carbalite_ore';
     const rarity: WeaponDefinition['rarity'] = !monster ? 1 : unlockHr === 1 ? 2 : unlockHr <= 3 ? 3 : unlockHr <= 5 ? 4 : unlockHr <= 7 ? 5 : 6;
     const price = monster?.zennyReward ?? 0;
-    return { key, prefix, trueRaw, affinity, element, elementValue, main, hrMain, secondary, skill, defense,
+    return { key, prefix, trueRaw, affinity, element, elementValue, status, statusValue, main, hrMain, secondary, skill, defense,
       price, rarity, unlockHr, label: monster?.name ?? '希望' };
   })
   .sort((a, b) => a.unlockHr - b.unlockHr || a.defense - b.defense || a.trueRaw - b.trueRaw);
@@ -184,6 +199,8 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
       affinity: s.affinity,
       element: s.element,
       elementValue: s.elementValue,
+      status: s.status,
+      statusValue: s.statusValue,
       rarity: s.rarity,
       unlockHr: s.unlockHr,
       sharpness: s.rarity >= 5 ? 'blue' : 'green',
@@ -230,6 +247,8 @@ export const WEAPON_LIST: WeaponDefinition[] = SERIES.flatMap((s) =>
       affinity: Math.min(35, s.affinity + 5),
       element: s.element,
       elementValue: s.elementValue > 0 ? s.elementValue + 75 : 0,
+      status: s.status,
+      statusValue: s.statusValue > 0 ? s.statusValue + 75 : 0,
       rarity: hrRarity,
       unlockHr: hrUnlock,
       sharpness: hrRarity >= 6 ? 'white' : 'blue',

@@ -7,7 +7,7 @@ import { MONSTERS } from '../data/monsters';
 import { WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { canAfford } from '../engine/actions';
 import {
-  ARTIAN_ELEMENT_CONFIG,
+  ARTIAN_TRAIT_CONFIG,
   ARTIAN_ROLL_META,
   artianCraftCost,
   artianReinforceCost,
@@ -16,6 +16,7 @@ import {
   evaluateArtianGrade,
   MAX_ARTIAN_ROLLS,
   MAX_ARTIAN_WEAPONS,
+  type ArtianAffinityTrait,
 } from '../engine/artian';
 import {
   availableDecorationCount,
@@ -24,16 +25,17 @@ import {
   isHighRankUnlocked,
   matchText,
   SHARPNESS_META,
+  STATUS_META,
   targetDps,
 } from '../engine/stats';
-import type { ElementType, GameState, WeaponType } from '../types/game';
+import type { GameState, WeaponType } from '../types/game';
 
 interface ArtianForgePanelProps {
   state: GameState;
   defaultWeaponType: WeaponType;
   onCraftArtian: (
     type: WeaponType,
-    element: ElementType,
+    trait: ArtianAffinityTrait,
     basePartBonus: 'attack' | 'affinity',
     customName?: string
   ) => void;
@@ -45,7 +47,19 @@ interface ArtianForgePanelProps {
   onPreviewWeapon: (weaponId: string) => void;
 }
 
-const ELEMENT_ORDER: ElementType[] = ['fire', 'water', 'thunder', 'ice', 'dragon', 'none'];
+const TRAIT_ORDER: ArtianAffinityTrait[] = [
+  'fire',
+  'water',
+  'thunder',
+  'ice',
+  'dragon',
+  'paralysis',
+  'poison',
+  'blast',
+  'sleep',
+  'none',
+];
+const GEM_DISPLAY_ORDER: ArtianAffinityTrait[] = ['fire', 'water', 'thunder', 'ice', 'dragon', 'none'];
 
 export function ArtianForgePanel({
   state,
@@ -59,7 +73,7 @@ export function ArtianForgePanel({
   onPreviewWeapon,
 }: ArtianForgePanelProps) {
   const [selectedType, setSelectedType] = useState<WeaponType>(defaultWeaponType);
-  const [selectedElement, setSelectedElement] = useState<ElementType>('thunder');
+  const [selectedTrait, setSelectedTrait] = useState<ArtianAffinityTrait>('thunder');
   const [partBonus, setPartBonus] = useState<'attack' | 'affinity'>('attack');
   const [customName, setCustomName] = useState('');
   const [activeSocket, setActiveSocket] = useState<{ weaponId: string; slotIndex: number } | null>(
@@ -68,9 +82,9 @@ export function ArtianForgePanel({
 
   const highRankUnlocked = isHighRankUnlocked(state);
   const artians = state.artianWeapons ?? [];
-  const craftCost = artianCraftCost(selectedElement);
+  const craftCost = artianCraftCost(selectedTrait);
   const affordable = highRankUnlocked && artians.length < MAX_ARTIAN_WEAPONS && canAfford(state, craftCost);
-  const elemCfg = ARTIAN_ELEMENT_CONFIG[selectedElement];
+  const traitCfg = ARTIAN_TRAIT_CONFIG[selectedTrait];
   const target = state.combat
     ? MONSTERS[state.combat.monsterId]
     : state.mode === 'hunt'
@@ -78,9 +92,10 @@ export function ArtianForgePanel({
       : null;
 
   const previewBaseRaw =
-    220 + (partBonus === 'attack' ? 15 : 0) + (selectedElement === 'none' ? 12 : 0);
+    220 + (partBonus === 'attack' ? 15 : 0) + (selectedTrait === 'none' ? 12 : 0);
   const previewBaseAff = 5 + (partBonus === 'affinity' ? 15 : 0);
-  const previewBaseElem = selectedElement === 'none' ? 0 : 340;
+  const previewBaseElem = traitCfg.element === 'none' ? 0 : 340;
+  const previewBaseStatus = traitCfg.status === 'none' ? 0 : 280;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -119,8 +134,8 @@ export function ArtianForgePanel({
         </div>
 
         <div className="grid grid-cols-3 gap-1 text-[9px]">
-          {ELEMENT_ORDER.map((el) => {
-            const cfg = ARTIAN_ELEMENT_CONFIG[el];
+          {GEM_DISPLAY_ORDER.map((el) => {
+            const cfg = ARTIAN_TRAIT_CONFIG[el];
             const qty = state.materials[cfg.gemId] ?? 0;
             return (
               <div
@@ -176,33 +191,32 @@ export function ArtianForgePanel({
           ))}
         </div>
 
-        {/* 6 Element + Apex Gem Picker */}
-        <div className="grid grid-cols-3 gap-1">
-          {ELEMENT_ORDER.map((el) => {
-            const cfg = ARTIAN_ELEMENT_CONFIG[el];
+        {/* 10 Element + 4 Status Ailment + Apex Gem Picker */}
+        <div className="grid grid-cols-5 gap-1">
+          {TRAIT_ORDER.map((tr) => {
+            const cfg = ARTIAN_TRAIT_CONFIG[tr];
             const gemQty = state.materials[cfg.gemId] ?? 0;
-            const active = selectedElement === el;
+            const active = selectedTrait === tr;
             return (
               <button
-                key={el}
+                key={tr}
                 type="button"
-                onClick={() => setSelectedElement(el)}
-                className={`p-1.5 rounded-xl border text-left transition active:scale-95 ${
-                  active ? 'bg-white/10' : 'bg-black/30 border-white/8'
+                onClick={() => setSelectedTrait(tr)}
+                className={`p-1.5 rounded-xl border text-center transition active:scale-95 ${
+                  active ? 'bg-white/12' : 'bg-black/30 border-white/8'
                 }`}
                 style={{
                   borderColor: active ? `${cfg.color}95` : undefined,
                 }}
               >
-                <div className="flex items-center justify-between text-[10px] font-extrabold">
-                  <span style={{ color: cfg.color }}>{cfg.label.replace('(+12攻)', '')}</span>
-                  <span
-                    className={`text-[9px] tabular-nums ${gemQty > 0 ? 'text-emerald-300' : 'text-rose-300'}`}
-                  >
-                    玉{gemQty}
-                  </span>
+                <div className="text-[10px] font-extrabold truncate" style={{ color: cfg.color }}>
+                  {cfg.label.replace('(+12攻)', '').replace('属性', '')}
                 </div>
-                <div className="text-[8px] text-[#9b9589] truncate mt-0.5">{cfg.gemSource}</div>
+                <div
+                  className={`text-[8px] font-bold tabular-nums mt-0.5 ${gemQty > 0 ? 'text-emerald-300' : 'text-rose-300'}`}
+                >
+                  玉{gemQty}
+                </div>
               </button>
             );
           })}
@@ -247,17 +261,25 @@ export function ArtianForgePanel({
                 maxLength={20}
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                placeholder={`机械${WEAPON_TYPE_META[selectedType].name}·${elemCfg.prefix}（可自定义命名）`}
+                placeholder={`机械${WEAPON_TYPE_META[selectedType].name}·${traitCfg.prefix}（可自定义命名）`}
                 className="w-full px-2 py-1 rounded-lg bg-[#111318] border border-white/12 text-[11px] font-bold text-[#f6ecd7] placeholder:text-[#6f695e] focus:outline-none focus:border-amber-400/50"
               />
               <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-[#cfc7b8] tabular-nums">
                 <span>初始攻 {previewBaseRaw}</span>
                 <span>会心 {previewBaseAff}%</span>
-                <span style={{ color: ELEMENT_META[selectedElement].color }}>
-                  {previewBaseElem > 0
-                    ? `${ELEMENT_META[selectedElement].label}${previewBaseElem}`
-                    : '纯物理'}
-                </span>
+                {previewBaseStatus > 0 ? (
+                  <span className="font-bold" style={{ color: STATUS_META[traitCfg.status].color }}>
+                    {STATUS_META[traitCfg.status].icon}
+                    {STATUS_META[traitCfg.status].label}
+                    {previewBaseStatus}
+                  </span>
+                ) : (
+                  <span style={{ color: ELEMENT_META[traitCfg.element].color }}>
+                    {previewBaseElem > 0
+                      ? `${ELEMENT_META[traitCfg.element].label}${previewBaseElem}`
+                      : '纯物理'}
+                  </span>
+                )}
                 <span className="text-sky-300">蓝斩(1斩升白斩)</span>
               </div>
             </div>
@@ -290,7 +312,7 @@ export function ArtianForgePanel({
             type="button"
             disabled={!affordable}
             onClick={() => {
-              onCraftArtian(selectedType, selectedElement, partBonus, customName);
+              onCraftArtian(selectedType, selectedTrait, partBonus, customName);
               setCustomName('');
             }}
             className="w-full py-2 rounded-xl bg-gradient-to-r from-[#d6a34a] via-[#e2b969] to-[#c47dff] disabled:opacity-35 text-[#141008] text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition"
@@ -368,11 +390,22 @@ export function ArtianForgePanel({
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] tabular-nums">
                         <span className="text-[#eee5d2] font-bold">攻 {def.trueRaw}</span>
                         <span className="text-amber-300">会 {def.affinity}%</span>
-                        <span style={{ color: ELEMENT_META[def.element].color }}>
-                          {def.elementValue > 0
-                            ? `${ELEMENT_META[def.element].label}${def.elementValue}`
-                            : '纯物理'}
-                        </span>
+                        {def.status && def.status !== 'none' && def.statusValue ? (
+                          <span
+                            className="font-bold"
+                            style={{ color: STATUS_META[def.status].color }}
+                          >
+                            {STATUS_META[def.status].icon}
+                            {STATUS_META[def.status].label}
+                            {def.statusValue}
+                          </span>
+                        ) : (
+                          <span style={{ color: ELEMENT_META[def.element].color }}>
+                            {def.elementValue > 0
+                              ? `${ELEMENT_META[def.element].label}${def.elementValue}`
+                              : '纯物理'}
+                          </span>
+                        )}
                         <span style={{ color: SHARPNESS_META[def.sharpness].color }}>
                           {SHARPNESS_META[def.sharpness].label}
                         </span>
@@ -429,7 +462,7 @@ export function ArtianForgePanel({
 
                 {target && (
                   <div className="mt-1 text-[9px] text-[#9ddac6] tabular-nums">
-                    对 {target.name}：{matchText(target, def.element)} · 预计{' '}
+                    对 {target.name}：{matchText(target, def.element, def.status)} · 预计{' '}
                     {targetDps(candStats, target)} DPS
                   </div>
                 )}
