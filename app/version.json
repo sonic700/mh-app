@@ -1,9 +1,9 @@
 {
-    "versionCode":  33,
-    "versionName":  "2.8.2",
-    "apkFile":  "app/MHWildsIdle-v2.8.2.apk",
+    "versionCode":  34,
+    "versionName":  "2.8.3",
+    "apkFile":  "app/MHWildsIdle-v2.8.3.apk",
     "sizeBytes":  3503948,
-    "sha256":  "c8576daa9e07c6443ecda5a5dfe6b9f2c7e49aaca12a8420bab7819188b163d8",
-    "updatedAt":  "2026-12-29T23:17:29+08:00",
-    "changelog":  "v2.8.2: 重标全30系列武器「纯物理 / 异常状态 / 五属性」三轨数值预算！修复同阶纯物理武器与毒/麻/爆/眠异常武器面板倒挂问题：纯物理(辟兽158 / 护辟苍力186 / 暗器金刃202)独占高额基础攻击，8大异常武器(刺花120 / 雌火132 / 影蛛138 / 沼喷148 / 赫猿156)以较低物理面板换取毒麻爆眠特效"
+    "sha256":  "daa6bbcd2694ed840df88fa010b6e692cc05337dbea8b46d09a65beef22169ce",
+    "updatedAt":  "2026-12-29T23:19:35+08:00",
+    "changelog":  "v2.8.3: 工坊武器与防具新增稀有度分级筛选条（下位 R1-2/R3/R4/R5/R6，上位 R4初阶/R5进阶/R6终局）及每张装备卡片 R1~R6 彩色徽章，点一下直达目标阶位告别长列表翻页"
 }

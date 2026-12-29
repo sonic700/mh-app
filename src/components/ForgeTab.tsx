@@ -86,6 +86,28 @@ const SLOT_LABELS: Record<ArmorSlot, string> = {
 
 const SLOT_ICON: Record<1 | 2 | 3, string> = { 1: '①', 2: '②', 3: '③' };
 
+type RarityTierFilter = 'all' | 'r12' | 'r3' | 'r4' | 'r5' | 'r6';
+
+const RARITY_COLOR: Record<number, string> = {
+  1: '#cbd5e1',
+  2: '#86efac',
+  3: '#60a5fa',
+  4: '#2dd4bf',
+  5: '#fbbf24',
+  6: '#c084fc',
+  7: '#f472b6',
+  8: '#fde047',
+};
+
+function matchesRarityTier(rarity: number, tier: RarityTierFilter): boolean {
+  if (tier === 'all') return true;
+  if (tier === 'r12') return rarity <= 2;
+  if (tier === 'r3') return rarity === 3;
+  if (tier === 'r4') return rarity === 4;
+  if (tier === 'r5') return rarity === 5;
+  return rarity >= 6;
+}
+
 export function ForgeTab({
   state,
   stats,
@@ -138,18 +160,38 @@ export function ForgeTab({
   const highRankUnlocked = isHighRankUnlocked(state);
   const [manualRank, setManualRank] = useState<GearRank | null>(null);
   const effectiveRank: GearRank = highRankUnlocked ? (manualRank ?? 'high') : 'low';
+  const [rarityTier, setRarityTier] = useState<RarityTierFilter>('all');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [limit, setLimit] = useState(15);
   const activeSkills = (Object.entries(stats.skills) as Array<[SkillId, number]>).filter(
     ([, lv]) => lv > 0
   );
 
-  const filteredWeapons = WEAPON_LIST.filter(w => w.type === weaponFilter
+  const baseRankWeapons = WEAPON_LIST.filter(w => w.type === weaponFilter
     && w.rank === effectiveRank
     && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
-  const filteredArmors = ARMOR_LIST.filter(a => a.slot === armorFilter
+  const baseRankArmors = ARMOR_LIST.filter(a => a.slot === armorFilter
     && a.rank === effectiveRank
     && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
+  const filteredWeapons = baseRankWeapons.filter(w => matchesRarityTier(w.rarity, rarityTier));
+  const filteredArmors = baseRankArmors.filter(a => matchesRarityTier(a.rarity, rarityTier));
+  const tierSourceList = subTab === 'weapons' ? baseRankWeapons : baseRankArmors;
+  const rarityTierOptions: Array<{ id: RarityTierFilter; label: string; color: string }> =
+    effectiveRank === 'high'
+      ? [
+          { id: 'all', label: '全部', color: '#f6d99a' },
+          { id: 'r4', label: 'R4 初阶', color: RARITY_COLOR[4] },
+          { id: 'r5', label: 'R5 进阶', color: RARITY_COLOR[5] },
+          { id: 'r6', label: 'R6 终局', color: RARITY_COLOR[6] },
+        ]
+      : [
+          { id: 'all', label: '全部', color: '#f6d99a' },
+          { id: 'r12', label: 'R1-2', color: RARITY_COLOR[2] },
+          { id: 'r3', label: 'R3', color: RARITY_COLOR[3] },
+          { id: 'r4', label: 'R4', color: RARITY_COLOR[4] },
+          { id: 'r5', label: 'R5', color: RARITY_COLOR[5] },
+          { id: 'r6', label: 'R6', color: RARITY_COLOR[6] },
+        ];
   const filteredDecos = DECORATION_LIST.filter(
     (d) => (decoTierFilter === 0 || d.slotSize === decoTierFilter) && (!ownedOnly || (state.ownedDecorations?.[d.id] ?? 0) > 0)
   );
@@ -836,6 +878,7 @@ export function ForgeTab({
                   disabled={locked}
                   onClick={() => {
                     setManualRank(opt.id);
+                    setRarityTier('all');
                     setLimit(15);
                   }}
                   className={`py-1.5 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${
@@ -850,6 +893,36 @@ export function ForgeTab({
                 >
                   {locked && <Lock className="w-3 h-3" />}
                   {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          {/* Rarity Tier Filter Strip (R1-2 / R3 / R4 / R5 / R6) */}
+          <div className={`grid gap-1 ${effectiveRank === 'high' ? 'grid-cols-4' : 'grid-cols-6'}`}>
+            {rarityTierOptions.map((opt) => {
+              const active = rarityTier === opt.id;
+              const n = tierSourceList.filter((it) => matchesRarityTier(it.rarity, opt.id)).length;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setRarityTier(opt.id);
+                    setLimit(30);
+                  }}
+                  className={`py-1 px-0.5 rounded-lg text-[10px] font-bold border transition tabular-nums truncate active:scale-95 ${
+                    active
+                      ? 'bg-white/12'
+                      : 'bg-black/30 border-white/6 text-[#9b9589]'
+                  }`}
+                  style={
+                    active
+                      ? { color: opt.color, borderColor: `${opt.color}88`, backgroundColor: `${opt.color}1c` }
+                      : undefined
+                  }
+                >
+                  {opt.label}
+                  <span className="opacity-70 ml-0.5 text-[8.5px]">({n})</span>
                 </button>
               );
             })}
@@ -941,6 +1014,16 @@ export function ForgeTab({
                           }`}
                         >
                           {w.rank === 'high' ? '上位' : '下位'}
+                        </span>
+                        <span
+                          className="px-1 py-[1px] rounded text-[9px] font-black border"
+                          style={{
+                            color: RARITY_COLOR[w.rarity] ?? '#f2c97d',
+                            borderColor: `${RARITY_COLOR[w.rarity] ?? '#f2c97d'}55`,
+                            backgroundColor: `${RARITY_COLOR[w.rarity] ?? '#f2c97d'}18`,
+                          }}
+                        >
+                          R{w.rarity}
                         </span>
                         <span className="text-sm font-extrabold text-[#f7edd8]">
                           {w.name}
@@ -1200,6 +1283,16 @@ export function ForgeTab({
                           }`}
                         >
                           {a.rank === 'high' ? '上位' : '下位'}
+                        </span>
+                        <span
+                          className="px-1 py-[1px] rounded text-[9px] font-black border"
+                          style={{
+                            color: RARITY_COLOR[a.rarity] ?? '#f2c97d',
+                            borderColor: `${RARITY_COLOR[a.rarity] ?? '#f2c97d'}55`,
+                            backgroundColor: `${RARITY_COLOR[a.rarity] ?? '#f2c97d'}18`,
+                          }}
+                        >
+                          R{a.rarity}
                         </span>
                         <span
                           className="px-1.5 py-0.5 rounded text-[9px] font-bold"
