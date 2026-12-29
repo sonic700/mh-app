@@ -1,9 +1,9 @@
 {
-    "versionCode":  20,
-    "versionName":  "2.0.0",
-    "apkFile":  "app/MHWildsIdle-v2.0.0.apk",
-    "sizeBytes":  3442508,
-    "sha256":  "ed6c446199d4f5fdc9eccc46296d2dbd80026baab58768e71eeb152faf0a48cf",
-    "updatedAt":  "2026-12-29T09:02:32+08:00",
-    "changelog":  "v2.0.0: 新增《荒野》终局 R8「机械武器（Artian）」组装与 5 词条复原洗练系统（消耗霸主宝玉+古代机械零件+七彩矿石，自带 3×③级孔自由嵌石、1斩升白斩、随时洗练追梦4攻1斩毕业胚与拆解回收）"
+    "versionCode":  21,
+    "versionName":  "2.1.0",
+    "apkFile":  "app/MHWildsIdle-v2.1.0.apk",
+    "sizeBytes":  3450700,
+    "sha256":  "ae559220a9932a49d1710765e3e185205d056dff022a7e3aa1e72ad7b3fb540a",
+    "updatedAt":  "2026-12-29T09:23:17+08:00",
+    "changelog":  "v2.1.0: 零操作全自动四大挂机爽点引擎上线——①👑大小金冠奇遇与29怪金冠陈列墙(永久全队涨攻/会心/防御/掉率)；②📖生态研究Lv1~10(越刷同怪越割草，最高+27%看破增伤与+36%掉率)；③🔥自动连猎狂热FEVER(5连起燃金焰，攻速最高+24%、会心+10%、掉率与金冠率暴涨)；④⚡突发双龙地盘争夺Turf War空降重创20%血并自动震落稀世掉落物！"
 }

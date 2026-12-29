@@ -49,6 +49,11 @@ export function restoreCodex(value: unknown): GameState['codex'] {
       kills: count(entry.kills), highRankKills: count(entry.highRankKills),
       temperedKills: count(entry.temperedKills), partBreaks: count(entry.partBreaks),
       tailSevers: count(entry.tailSevers), fastestMs: count(entry.fastestMs) || null,
+      smallestCm: typeof entry.smallestCm === 'number' && Number.isFinite(entry.smallestCm) && entry.smallestCm > 0 ? entry.smallestCm : null,
+      largestCm: typeof entry.largestCm === 'number' && Number.isFinite(entry.largestCm) && entry.largestCm > 0 ? entry.largestCm : null,
+      hasSmallGold: Boolean(entry.hasSmallGold),
+      hasLargeSilver: Boolean(entry.hasLargeSilver),
+      hasLargeGold: Boolean(entry.hasLargeGold),
     };
   }
   return result;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DAMAGE_TYPE_META } from '../data/equipment';
 import { resolveWeapon } from '../engine/artian';
+import { CROWN_META, formatSizeCm } from '../engine/crowns';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
@@ -191,13 +192,23 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
 
   const woundRatio =
     combat && monster ? Math.min(1, combat.woundProgress / Math.max(1, monster.woundThreshold)) : 0;
+  const streak = state.huntStreak ?? 0;
+  const feverActive = streak >= 5;
+  const crown = combat?.monsterCrown ?? 'none';
+  const crownMeta = CROWN_META[crown];
+  const turfWar =
+    combat?.turfWar && state.lastSavedAt - combat.turfWar.triggeredAt < 5500
+      ? combat.turfWar
+      : null;
 
   return (
     <div
-      className={`relative w-full h-[184px] rounded-2xl overflow-hidden border shadow-lg ${
+      className={`relative w-full h-[184px] rounded-2xl overflow-hidden border shadow-lg transition-all ${
         combat?.actPhase === 'dying'
           ? 'border-rose-400/80 shadow-[0_0_20px_rgba(244,63,94,0.35)]'
-          : 'border-[#d6a34a]/28'
+          : feverActive
+            ? 'border-amber-400/75 shadow-[0_0_22px_rgba(245,158,11,0.32)]'
+            : 'border-[#d6a34a]/28'
       } ${stageShake ? 'animate-stage-shake' : ''}`}
       style={{
         background: `linear-gradient(180deg, ${pal.skyTop} 0%, ${pal.skyBottom} 66%, ${pal.ground} 100%)`,
@@ -303,6 +314,17 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
 
         {/* Live Synergy Pills */}
         <div className="flex items-center gap-1">
+          {streak >= 2 && (
+            <span
+              className={`px-1.5 py-0.5 rounded text-[8px] font-black tabular-nums ${
+                feverActive
+                  ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-[#180d02] shadow-[0_0_10px_rgba(245,158,11,0.65)] animate-pulse'
+                  : 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
+              }`}
+            >
+              🔥{streak}连{feverActive ? '·狂热' : ''}
+            </span>
+          )}
           {combat && combat.frenzyStage === 'overcome' && (
             <span className="px-1.5 py-0.5 rounded bg-purple-600/80 text-[8px] font-bold text-purple-100">
               狂龙克服
@@ -328,8 +350,23 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         </div>
       )}
 
+      {/* Ecological Turf War Intruder Clash Banner */}
+      {turfWar && (
+        <div className="absolute top-8 inset-x-3 z-20 px-2 py-1 rounded-xl bg-gradient-to-r from-amber-950/95 via-purple-950/95 to-amber-950/95 border border-amber-300/80 flex items-center gap-2 shadow-[0_0_18px_rgba(245,158,11,0.5)]">
+          <MonsterIcon monsterId={turfWar.intruderId} className="w-7 h-7 rounded-lg shrink-0" />
+          <div className="min-w-0 flex-1 text-[9px] leading-tight">
+            <div className="font-black text-amber-200 truncate">
+              ⚡ 地盘争夺！{turfWar.intruderName} 空降重创 -{turfWar.damage}
+            </div>
+            <div className="text-emerald-300 font-bold truncate">
+              ✨ 震落闪光掉落：{turfWar.bonusLootText}（已自动入包）
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 14-Weapon Signature Anime Cut-In Ribbon */}
-      {cutIn && !(combat && combat.bigAttackChargeMs > 0) && (
+      {cutIn && !turfWar && !(combat && combat.bigAttackChargeMs > 0) && (
         <WeaponCutInBanner key={cutIn.id} weaponType={cutIn.weaponType} moveName={cutIn.moveName} />
       )}
 
@@ -411,22 +448,44 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         <div className="relative flex items-end justify-center min-w-[110px]">
           {state.phase === 'combat' && combat && monster ? (
             <div className="relative flex flex-col items-center">
-              <MonsterIcon
-                monsterId={monster.id}
-                tempered={combat.difficulty === 'tempered'}
-                enraged={combat.enraged}
-                dying={combat.actPhase === 'dying'}
-                stunned={combat.stunRemainingMs > 0}
-                paralyzed={combat.paralyzeRemainingMs > 0}
-                woundRatio={woundRatio}
-                partBroken={combat.partBroken}
-                tailSevered={combat.tailSevered}
-                animClass={monsterAnimClass}
-                className="w-[104px] h-[104px]"
-              />
-              <span className="mt-0.5 px-2 py-[1px] rounded bg-black/75 border border-white/12 text-[9px] font-extrabold text-[#f7ecd7]">
+              {crown !== 'none' && (
+                <span
+                  className="mb-0.5 px-1.5 py-[1px] rounded-md text-[8px] font-black whitespace-nowrap shadow-md z-20 animate-pulse"
+                  style={{
+                    color: crown === 'gold_large' ? '#1c1204' : '#091712',
+                    backgroundColor: crownMeta.color,
+                  }}
+                >
+                  {crownMeta.short} {combat.monsterSizeCm ? formatSizeCm(combat.monsterSizeCm) : ''}
+                </span>
+              )}
+              <div
+                className={`transition-transform duration-300 origin-bottom ${crownMeta.scaleClass} ${
+                  crown === 'gold_large'
+                    ? 'drop-shadow-[0_0_14px_rgba(242,201,125,0.75)]'
+                    : crown === 'gold_small'
+                      ? 'drop-shadow-[0_0_12px_rgba(52,211,153,0.75)]'
+                      : ''
+                }`}
+              >
+                <MonsterIcon
+                  monsterId={monster.id}
+                  tempered={combat.difficulty === 'tempered'}
+                  enraged={combat.enraged}
+                  dying={combat.actPhase === 'dying'}
+                  stunned={combat.stunRemainingMs > 0}
+                  paralyzed={combat.paralyzeRemainingMs > 0}
+                  woundRatio={woundRatio}
+                  partBroken={combat.partBroken}
+                  tailSevered={combat.tailSevered}
+                  animClass={monsterAnimClass}
+                  className="w-[104px] h-[104px]"
+                />
+              </div>
+              <span className="mt-0.5 px-2 py-[1px] rounded bg-black/75 border border-white/12 text-[9px] font-extrabold text-[#f7ecd7] tabular-nums">
                 {combat.difficulty === 'tempered' ? '历战·' : ''}
                 {monster.name}
+                {crown === 'none' && combat.monsterSizeCm ? ` · ${Math.round(combat.monsterSizeCm)}cm` : ''}
               </span>
 
               {/* 14-Weapon Bespoke Signature Impact VFX */}

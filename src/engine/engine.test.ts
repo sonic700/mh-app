@@ -23,6 +23,7 @@ import {
   socketWeaponDecoration,
 } from './actions';
 import { resolveWeapon } from './artian';
+import { computeCrownSummary, getMonsterResearchInfo, rollMonsterSizeEncounter } from './crowns';
 import { generateInvestigations, INVESTIGATION_REFRESH_COST } from './investigations';
 import {
   computeOfflineProgress,
@@ -743,4 +744,55 @@ it('R8「机械武器（Artian）」：消耗零件与霸主宝玉组装、5词�
   expect(dismantled.materials.artian_part_r8).toBe(partBefore + 1);
   expect(dismantled.materials.orichalcite).toBeGreaterThan(oreBefore);
   expect(availableDecorationCount(dismantled, 'deco_crit_boost')).toBe(1);
+});
+
+it('全自动爽点引擎：大小金冠奇遇、29怪金冠永久加成、生态研究等级Lv1~10看破增伤、5连猎FEVER狂热与存档持久化', () => {
+  const base = createInitialGameState(1000);
+  // 1. Crown rolling & size scaling
+  const smallCrown = rollMonsterSizeEncounter('rey_dau', 'tempered', 'inclemency', true, undefined, () => 0.01);
+  expect(smallCrown.crown).toBe('gold_small');
+  expect(smallCrown.sizeCm).toBeLessThan(1945);
+
+  const largeCrown = rollMonsterSizeEncounter('rey_dau', 'tempered', 'inclemency', true, undefined, () => 0.2);
+  expect(largeCrown.crown).toBe('gold_large');
+  expect(largeCrown.sizeCm).toBeGreaterThan(1945 * 1.19);
+  expect(largeCrown.hpMult).toBe(1.08);
+
+  // 2. Permanent Gold Crown Collection boosts global stats
+  const baseStats = computeHunterStats(base);
+  const crownedState: GameState = {
+    ...base,
+    codex: {
+      chatacabra: { kills: 30, highRankKills: 15, temperedKills: 10, partBreaks: 20, tailSevers: 0, fastestMs: 12000, hasSmallGold: true, hasLargeGold: true, smallestCm: 610, largestCm: 920 },
+      rey_dau: { kills: 25, highRankKills: 12, temperedKills: 10, partBreaks: 15, tailSevers: 10, fastestMs: 15000, hasSmallGold: true, hasLargeGold: true, smallestCm: 1620, largestCm: 2420 },
+      arkveld: { kills: 15, highRankKills: 10, temperedKills: 5, partBreaks: 10, tailSevers: 5, fastestMs: 18000, hasSmallGold: true, hasLargeGold: false, smallestCm: 1790, largestCm: 2150 },
+    },
+  };
+  const crownSummary = computeCrownSummary(crownedState.codex);
+  expect(crownSummary.totalGoldCount).toBe(5);
+  expect(crownSummary.title).toBe('新锐测量师');
+  expect(crownSummary.affinityBonus).toBe(2);
+  const crownedStats = computeHunterStats(crownedState);
+  expect(crownedStats.trueRaw).toBeGreaterThan(baseStats.trueRaw);
+  expect(crownedStats.affinity).toBeGreaterThanOrEqual(baseStats.affinity + 2);
+
+  // 3. Ecological Research Level scales up to Lv.10 & boosts damage against studied monster
+  const resInfo = getMonsterResearchInfo(crownedState.codex.chatacabra);
+  expect(resInfo.level).toBeGreaterThanOrEqual(7);
+  expect(resInfo.damageBonusPct).toBe((resInfo.level - 1) * 3);
+  const dmgLv1 = calculateHunterHit(baseStats, MONSTERS.chatacabra, { partBroken: false }, { researchDamageBonusPct: 0 }, () => 0.5).damage;
+  const dmgStudied = calculateHunterHit(baseStats, MONSTERS.chatacabra, { partBroken: false }, { researchDamageBonusPct: resInfo.damageBonusPct }, () => 0.5).damage;
+  expect(dmgStudied).toBeGreaterThan(dmgLv1);
+
+  // 4. Auto Hunt Streak FEVER (5+ streak boosts speed & +10% crit)
+  const feverStats = computeHunterStats({ ...base, huntStreak: 6 });
+  expect(feverStats.attackIntervalMs).toBeLessThan(baseStats.attackIntervalMs);
+  expect(feverStats.affinity).toBe(Math.min(100, baseStats.affinity + 10));
+
+  // 5. Save round-trip preserves crown records & huntStreak
+  const restored = importSaveCode(exportSaveCode({ ...crownedState, huntStreak: 7, bestHuntStreak: 12 }))!;
+  expect(restored.huntStreak).toBe(7);
+  expect(restored.bestHuntStreak).toBe(12);
+  expect(restored.codex.rey_dau?.hasLargeGold).toBe(true);
+  expect(restored.codex.rey_dau?.largestCm).toBe(2420);
 });

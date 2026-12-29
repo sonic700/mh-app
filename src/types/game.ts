@@ -471,6 +471,8 @@ export interface ActiveSosAlly {
 
 export type CombatActPhase = 'opening' | 'climax' | 'dying';
 
+export type MonsterCrownType = 'none' | 'silver_large' | 'gold_small' | 'gold_large';
+
 export interface VictoryHighlight {
   id: string;
   monsterId: string;
@@ -488,6 +490,20 @@ export interface VictoryHighlight {
   expGained: number;
   rewards: string[];
   createdAt: number;
+  sizeCm?: number;
+  crown?: MonsterCrownType;
+  newCrownUnlocked?: 'gold_small' | 'gold_large' | 'silver_large' | null;
+  newSizeRecord?: 'smallest' | 'largest' | null;
+  researchLevel?: number;
+  researchLeveledUp?: boolean;
+}
+
+export interface TurfWarEvent {
+  intruderId: string;
+  intruderName: string;
+  damage: number;
+  bonusLootText: string;
+  triggeredAt: number;
 }
 
 export interface ActiveCombatState {
@@ -561,6 +577,12 @@ export interface ActiveCombatState {
   dyingTimerMs?: number;
   finalStrikeUsed?: boolean;
   maxSingleHit?: number;
+  /** Authentic MH Wilds Monster Size & Crown encounter */
+  monsterSizeCm?: number;
+  monsterCrown?: MonsterCrownType;
+  /** Live Turf War intruder clash */
+  turfWar?: TurfWarEvent | null;
+  turfWarChecked?: boolean;
 }
 
 export interface RandomEventChoice {
@@ -595,6 +617,11 @@ export interface MonsterCodexRecord {
   partBreaks: number;
   tailSevers: number;
   fastestMs: number | null;
+  smallestCm?: number | null;
+  largestCm?: number | null;
+  hasSmallGold?: boolean;
+  hasLargeSilver?: boolean;
+  hasLargeGold?: boolean;
 }
 
 export interface OfflineReport {
@@ -679,4 +706,8 @@ export interface GameState {
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
   lastVictory?: VictoryHighlight | null;
+  /** Zero-Click Juicy Idle Progression Hooks (v2.1.0) */
+  huntStreak: number;
+  bestHuntStreak: number;
+  soundEnabled: boolean;
 }

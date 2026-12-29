@@ -2,6 +2,7 @@ import { attackProfile, monsterAttackScale } from '../data/monsters';
 import { ATTACK_SCALE, ELEMENT_MATCH, PHYSICAL_MATCH, TRIP } from '../config/gameplay';
 import { ARMORS } from '../data/equipment';
 import { resolveWeapon } from './artian';
+import { computeCrownSummary } from './crowns';
 import { DECORATIONS } from '../data/decorations';
 import { SUPPORT_NPCS } from '../data/npcs';
 import { SKILLS } from '../data/skills';
@@ -638,7 +639,12 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('xu_wu', 4) ? 0.1 : 0) +
     (has('guardian_arkveld', 4) ? 0.06 : 0);
 
-  const trueRaw = Math.round((weapon.trueRaw * enhanceMult + flatAtk + state.hr * 1.4) * (1 + pctAtk + npcAtkBonus + fireBonus));
+  const crowns = computeCrownSummary(state.codex);
+  const feverActive = (state.huntStreak ?? 0) >= 5;
+  const trueRaw = Math.round(
+    (weapon.trueRaw * enhanceMult + flatAtk + state.hr * 1.4) *
+      (1 + pctAtk + npcAtkBonus + fireBonus + crowns.attackPctBonus / 100)
+  );
 
   const sharpnessRawMult = SHARPNESS_RAW_MULT[weapon.sharpness];
   const sharpnessElemMult = SHARPNESS_ELEM_MULT[weapon.sharpness];
@@ -681,7 +687,10 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('guardian_ebony_odogaron') ? 6 : 0) +
     (has('guardian_fulgur_anjanath', 4) ? 10 : 0) +
     (has('xu_wu') ? 8 : 0);
-  const affinity = Math.min(100, weapon.affinity + critEyeBonus + maxMightBonus + npcAffBonus + setAffBonus);
+  const affinity = Math.min(
+    100,
+    weapon.affinity + critEyeBonus + maxMightBonus + npcAffBonus + setAffBonus + crowns.affinityBonus + (feverActive ? 10 : 0)
+  );
 
   // Datamined 5-level Weakness Exploit (weakspot +5..30%, wound extra +3..20%)
   const wexWeak = [0, 5, 10, 15, 20, 30][wexLv] ?? 0;
@@ -696,7 +705,7 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
   // Defense & HP
   const defBonus = [0, 15, 30, 48, 70, 95][defLv] ?? 0;
   const allResBonus = [0, 0, 2, 4, 6, 10][defLv] ?? 0;
-  defense += defBonus;
+  defense += defBonus + crowns.defenseBonus;
   for (const el of ['fire', 'water', 'thunder', 'ice', 'dragon'] as const) {
     elementRes[el] += allResBonus;
   }
@@ -711,11 +720,13 @@ export function computeHunterStats(state: GameState): HunterDerivedStats {
     (has('congalala') ? 16 : 0) +
     (has('rathian', 4) ? 24 : 0);
 
+  const streakSpeedBonus = Math.min(0.24, (state.huntStreak ?? 0) * 0.02);
   const speedReduction =
     ([0, 0.04, 0.08, 0.12][focusLv] ?? 0) +
     (has('hirabami') ? 0.05 : 0) +
     (has('guardian_ebony_odogaron', 4) ? 0.05 : 0) +
-    (has('xu_wu') ? 0.04 : 0);
+    (has('xu_wu') ? 0.04 : 0) +
+    streakSpeedBonus;
   const attackIntervalMs = Math.max(540, Math.round(weapon.attackIntervalMs * (1 - speedReduction)));
   const woundGainMult = 1 + ([0, 0.15, 0.3, 0.45][focusLv] ?? 0);
 
@@ -803,6 +814,7 @@ export function calculateHunterHit(
     shell?: number;
     intervalMs?: number;
     ironShell?: boolean;
+    researchDamageBonusPct?: number;
   } = {},
   rng: () => number = Math.random
 ): HitRollResult {
@@ -945,8 +957,9 @@ export function calculateHunterHit(
   }
 
   const variance = 0.94 + rng() * 0.12;
+  const researchMult = 1 + (options.researchDamageBonusPct ?? 0) / 100;
   return {
-    damage: Math.max(1, Math.round(Math.max(6, total * variance) * factor)),
+    damage: Math.max(1, Math.round(Math.max(6, total * variance) * factor * researchMult)),
     isCrit,
     isWeak,
     activeSynergies,

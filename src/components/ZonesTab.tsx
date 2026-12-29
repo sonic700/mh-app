@@ -1,6 +1,7 @@
 import {
   CloudLightning,
   Crosshair,
+  Crown,
   Flame,
   Lock,
   MapPin,
@@ -19,6 +20,7 @@ import { immuneElements, MONSTER_LIST, MONSTERS } from '../data/monsters';
 import { monsterPartHitzones } from '../data/monsterParts';
 import { ZONE_ORDER, ZONES } from '../data/zones';
 import { resolveWeapon } from '../engine/artian';
+import { computeCrownSummary, getMonsterResearchInfo } from '../engine/crowns';
 import { INVESTIGATION_MODIFIER_META, INVESTIGATION_REFRESH_COST } from '../engine/investigations';
 import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, matchText, recommendedDefense } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
@@ -43,6 +45,8 @@ export function ZonesTab({
 }: ZonesTabProps) {
   const [selectedZone, setSelectedZone] = useState<ZoneId>(state.activeZoneId);
   const [showInvestigations, setShowInvestigations] = useState(true);
+  const [showCrownWall, setShowCrownWall] = useState(false);
+  const crownSummary = computeCrownSummary(state.codex);
   const zone = ZONES[selectedZone];
   const weather = state.weatherByZone[selectedZone];
   const wInfo = zone.weatherInfo[weather];
@@ -96,6 +100,92 @@ export function ZonesTab({
           })}
         </div>
         <div className="mt-1.5 text-[10px] text-[#9b9589]">{diffMeta.desc}</div>
+      </section>
+
+      {/* 29-Monster Gold Crown Wall & Ecological Research Permanent Buffs */}
+      <section className="rounded-2xl p-2.5 bg-gradient-to-br from-[#231d12] via-[#171619] to-[#13141a] border border-[#f2c97d]/40">
+        <button
+          type="button"
+          onClick={() => setShowCrownWall((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Crown className="w-4 h-4 text-[#f2c97d] shrink-0" />
+            <span className="text-xs font-extrabold text-[#f7dca0] truncate">
+              大小金冠陈列墙 · {crownSummary.totalGoldCount}/{crownSummary.totalPossible}
+            </span>
+            <span className="px-1.5 py-[1px] rounded bg-amber-500/20 border border-amber-400/45 text-[9px] font-bold text-amber-200 shrink-0">
+              {crownSummary.title}
+            </span>
+          </div>
+          <span className="text-[10px] text-[#b4aca0] shrink-0">
+            {showCrownWall ? '收起 ▲' : '展开29怪 ▼'}
+          </span>
+        </button>
+
+        <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums">
+          <span className="text-amber-200 font-bold">全队永久攻 +{crownSummary.attackPctBonus}%</span>
+          {crownSummary.affinityBonus > 0 && (
+            <span className="text-rose-300 font-bold">会心 +{crownSummary.affinityBonus}%</span>
+          )}
+          {crownSummary.defenseBonus > 0 && (
+            <span className="text-emerald-300 font-bold">防御 +{crownSummary.defenseBonus}</span>
+          )}
+          <span className="text-sky-300 font-bold">稀世掉率 +{crownSummary.rareDropPctBonus}%</span>
+        </div>
+
+        {crownSummary.nextMilestone && (
+          <div className="mt-1.5 text-[9px] text-[#b4aca0] flex items-center justify-between gap-2 tabular-nums">
+            <span className="truncate">
+              下一里程碑({crownSummary.nextMilestone.count}金冠 · {crownSummary.nextMilestone.title})：{crownSummary.nextMilestone.rewardDesc}
+            </span>
+            <span className="text-[#f2c97d] font-bold shrink-0">
+              {crownSummary.totalGoldCount}/{crownSummary.nextMilestone.count}
+            </span>
+          </div>
+        )}
+
+        {showCrownWall && (
+          <div className="mt-2 pt-2 border-t border-white/10 grid grid-cols-3 gap-1.5">
+            {MONSTER_LIST.map((m) => {
+              const rec = state.codex?.[m.id];
+              const res = getMonsterResearchInfo(rec);
+              const unlocked = state.hr >= m.unlockHr;
+              const bothGold = Boolean(rec?.hasSmallGold && rec?.hasLargeGold);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={!unlocked}
+                  onClick={() => onDispatchHunt(m.id)}
+                  className={`p-1.5 rounded-xl border text-left transition active:scale-95 ${
+                    !unlocked
+                      ? 'opacity-40 bg-black/25 border-white/5'
+                      : bothGold
+                        ? 'bg-amber-500/15 border-amber-400/60'
+                        : 'bg-black/40 border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <MonsterIcon monsterId={m.id} className="w-7 h-7 rounded-lg shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[9px] font-bold text-[#f4ead6] truncate">{m.name}</div>
+                      <div className="text-[8px] text-sky-300 tabular-nums">研究Lv.{res.level}</div>
+                    </div>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[8px]">
+                    <span className={rec?.hasSmallGold ? 'text-emerald-300 font-black' : 'text-[#5b564e]'}>
+                      👑小
+                    </span>
+                    <span className={rec?.hasLargeGold ? 'text-amber-300 font-black' : 'text-[#5b564e]'}>
+                      👑大
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Field Investigation Contracts Board (High-Risk Modifiers / 1-Cart Gambles / 2-Monster Gauntlets) */}
@@ -475,7 +565,19 @@ export function ZonesTab({
                         ))
                       )}
                       {kills > 0 && (
-                        <span className="text-[9px] text-[#8d867a] tabular-nums">讨伐{kills}</span>
+                        <span className="text-[9px] text-sky-300 tabular-nums">
+                          研究Lv.{getMonsterResearchInfo(state.codex[m.id]).level} · 讨伐{kills}
+                        </span>
+                      )}
+                      {state.codex[m.id]?.hasSmallGold && (
+                        <span className="px-1 py-[0.5px] rounded bg-emerald-500/20 text-[8px] font-bold text-emerald-300">
+                          👑小
+                        </span>
+                      )}
+                      {state.codex[m.id]?.hasLargeGold && (
+                        <span className="px-1 py-[0.5px] rounded bg-amber-500/20 text-[8px] font-bold text-amber-200">
+                          👑大
+                        </span>
                       )}
                     </div>
 

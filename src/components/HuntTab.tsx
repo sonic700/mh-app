@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { DAMAGE_TYPE_META } from '../data/equipment';
 import { resolveWeapon } from '../engine/artian';
+import { CROWN_META, formatSizeCm, getMonsterResearchInfo } from '../engine/crowns';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SUPPORT_NPCS } from '../data/npcs';
@@ -374,11 +375,26 @@ export function HuntTab({
                     ★ 新纪录
                   </span>
                 )}
+                {state.lastVictory.newCrownUnlocked && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#1b1104] text-[9px] font-black shadow-[0_0_10px_rgba(251,191,36,0.6)]">
+                    👑 解锁{CROWN_META[state.lastVictory.newCrownUnlocked].label}！
+                  </span>
+                )}
+                {state.lastVictory.researchLeveledUp && state.lastVictory.researchLevel && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400/60 text-[9px] font-bold text-sky-200">
+                    📖 研究 Lv.{state.lastVictory.researchLevel} UP!
+                  </span>
+                )}
               </div>
               <div className="mt-1 text-xs font-extrabold text-[#fff4db] flex items-center gap-2 flex-wrap tabular-nums">
                 <span>
                   {DIFFICULTY_META[state.lastVictory.difficulty].shortLabel}·{state.lastVictory.monsterName}
                 </span>
+                {state.lastVictory.sizeCm && (
+                  <span className="text-[10px] text-[#d6cebf]">
+                    {formatSizeCm(state.lastVictory.sizeCm)}
+                  </span>
+                )}
                 <span className="text-[#f2c97d]">
                   {(state.lastVictory.elapsedMs / 1000).toFixed(1)}s
                 </span>
@@ -453,6 +469,53 @@ export function HuntTab({
               </div>
             </div>
             {/* Monster Header + Hitzones + Carts */}
+            {(() => {
+              const rec = state.codex?.[monster.id];
+              const res = getMonsterResearchInfo(rec);
+              return (
+                <div className="mb-2 px-2 py-1.5 rounded-xl bg-black/35 border border-white/8 flex items-center justify-between gap-2 text-[9px]">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1 tabular-nums">
+                      <span className="font-bold text-sky-300">
+                        📖 生态研究 Lv.{res.level}
+                        <span className="text-[#b8b0a2] font-normal ml-1">
+                          看破+{res.damageBonusPct}% · 掉率+{res.dropBonusPct}%
+                        </span>
+                      </span>
+                      <span className="text-[#8e887b] shrink-0">
+                        {res.nextPoints !== null ? `${res.points}/${res.nextPoints}` : 'MAX'}
+                      </span>
+                    </div>
+                    <div className="h-1 mt-1 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all"
+                        style={{ width: `${res.progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span
+                      className={`px-1 py-[1px] rounded text-[8px] font-bold border ${
+                        rec?.hasSmallGold
+                          ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                          : 'bg-white/5 border-white/10 text-[#666057]'
+                      }`}
+                    >
+                      👑小
+                    </span>
+                    <span
+                      className={`px-1 py-[1px] rounded text-[8px] font-bold border ${
+                        rec?.hasLargeGold
+                          ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
+                          : 'bg-white/5 border-white/10 text-[#666057]'
+                      }`}
+                    >
+                      👑大
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">

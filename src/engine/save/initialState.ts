@@ -89,5 +89,8 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     ],
     pendingOfflineReport: null,
     lastVictory: null,
+    huntStreak: 0,
+    bestHuntStreak: 0,
+    soundEnabled: true,
   };
 }

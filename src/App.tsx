@@ -48,6 +48,7 @@ import {
   resolveRandomEventChoice,
   stepGameState,
 } from './engine/simulation';
+import { playCrownChime, playLootFanfare, playTurfWarRoar } from './engine/soundFx';
 import { computeHunterStats } from './engine/stats';
 import { clearGameState, importSaveCode, loadGameState, saveGameState } from './engine/storage';
 import {
@@ -145,6 +146,29 @@ export function App() {
 
     return () => window.clearInterval(timer);
   }, []);
+
+  const lastVictorySoundRef = useRef<string | null>(null);
+  const lastTurfSoundRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const vic = state.lastVictory;
+    if (vic && vic.id !== lastVictorySoundRef.current) {
+      lastVictorySoundRef.current = vic.id;
+      if (vic.newCrownUnlocked === 'gold_large' || vic.newCrownUnlocked === 'gold_small') {
+        playCrownChime(state.soundEnabled);
+      } else if (vic.researchLeveledUp || vic.rewards.some((r) => r.includes('💎') || r.includes('⚙') || r.includes('玉') || r.includes('逆鳞'))) {
+        playLootFanfare(true, state.soundEnabled);
+      }
+    }
+  }, [state.lastVictory, state.soundEnabled]);
+
+  useEffect(() => {
+    const tw = state.combat?.turfWar;
+    if (tw && tw.triggeredAt !== lastTurfSoundRef.current) {
+      lastTurfSoundRef.current = tw.triggeredAt;
+      playTurfWarRoar(state.soundEnabled);
+    }
+  }, [state.combat?.turfWar, state.soundEnabled]);
 
   // Periodic floating damage cleanup
   useEffect(() => {

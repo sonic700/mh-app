@@ -17,6 +17,13 @@ import { SUPPORT_NPCS } from '../data/npcs';
 import { ZONES } from '../data/zones';
 import { fireSosFlare, potionDelay } from './actions';
 import { resolveWeapon } from './artian';
+import {
+  computeCrownSummary,
+  CROWN_META,
+  formatSizeCm,
+  getMonsterResearchInfo,
+  rollMonsterSizeEncounter,
+} from './crowns';
 import { generateInvestigations } from './investigations';
 import type {
   ActiveCombatState,
@@ -86,10 +93,24 @@ function createCombatState(
   source: 'encounter' | 'targeted',
   hasGoreSet: boolean,
   hpRatio = 1,
-  activeInv: GameState['activeInvestigation'] = null
+  activeInv: GameState['activeInvestigation'] = null,
+  encounterCtx?: {
+    weather?: WeatherPhase;
+    record?: GameState['codex'][string];
+    huntStreak?: number;
+    rng?: () => number;
+  }
 ): ActiveCombatState {
   const diff = DIFFICULTY_META[difficulty];
-  const maxHp = Math.round(monster.maxHp * diff.hpMult);
+  const sizeRoll = rollMonsterSizeEncounter(
+    monster.id,
+    difficulty,
+    encounterCtx?.weather ?? 'plenty',
+    Boolean(activeInv) || (encounterCtx?.huntStreak ?? 0) >= 5,
+    encounterCtx?.record,
+    encounterCtx?.rng ?? Math.random
+  );
+  const maxHp = Math.round(monster.maxHp * diff.hpMult * sizeRoll.hpMult);
   const startHp = Math.max(1, Math.round(maxHp * hpRatio));
   const mods = activeInv?.contract.modifiers ?? [];
   const baseLimit = BATTLE_LIMIT_MS[source][difficulty];
@@ -99,6 +120,8 @@ function createCombatState(
     source,
     monsterHp: startHp,
     monsterMaxHp: maxHp,
+    monsterSizeCm: sizeRoll.sizeCm,
+    monsterCrown: sizeRoll.crown,
     enraged: false,
     ...freshStamina(), tripProgress: 0, trips: 0, downMs: 0,
     partBreakProgress: 0,
@@ -483,12 +506,28 @@ function finalizeVictory(
   const diff = DIFFICULTY_META[combat.difficulty];
   const stats = computeHunterStats(state);
   const gainedNames: string[] = [];
+  const prevRec = state.codex[monster.id] ?? {
+    kills: 0,
+    highRankKills: 0,
+    temperedKills: 0,
+    partBreaks: 0,
+    tailSevers: 0,
+    fastestMs: null,
+  };
+  const researchBefore = getMonsterResearchInfo(prevRec);
+  const crownSummary = computeCrownSummary(state.codex);
+  const feverActive = (state.huntStreak ?? 0) >= 5;
+  const dropBoostMult =
+    1 +
+    researchBefore.dropBonusPct / 100 +
+    crownSummary.rareDropPctBonus / 100 +
+    (feverActive ? 0.15 : 0);
 
   for (const drop of monster.drops) {
     if (drop.partBreakOnly || drop.tailSeverOnly) continue;
     if (drop.highRankOnly && combat.difficulty === 'low') continue;
     if (drop.lowRankOnly && combat.difficulty !== 'low') continue;
-    const chance = Math.min(1, drop.chance * (combat.difficulty === 'low' ? 1 : 1.18));
+    const chance = Math.min(1, drop.chance * (combat.difficulty === 'low' ? 1 : 1.18) * dropBoostMult);
     if (rng() <= chance) {
       const bonusScale = combat.difficulty === 'tempered' ? 1.5 : combat.difficulty === 'high' ? 1.2 : 1;
       const qty = Math.max(1, Math.round(randInt(drop.minQty, drop.maxQty, rng) * bonusScale));
@@ -647,30 +686,114 @@ function finalizeVictory(
     }
   }
 
+  // Automatic Gold Crown Bonus Payout!
+  const crown = combat.monsterCrown ?? 'none';
+  if (crown === 'gold_large') {
+    const rareDrop =
+      monster.drops.find((d) => MATERIALS[d.materialId]?.category === 'rare') ?? monster.drops[0];
+    if (rareDrop) {
+      state.materials = addMaterial(state.materials, rareDrop.materialId, 1);
+      gainedNames.push(`👑大金冠追加:${MATERIALS[rareDrop.materialId]?.name ?? rareDrop.materialId}×1`);
+    }
+  } else if (crown === 'gold_small') {
+    const tier: 1 | 2 | 3 =
+      combat.difficulty === 'tempered' ? 3 : combat.difficulty === 'high' ? 2 : 1;
+    const pool = DECORATION_POOL_BY_TIER[tier];
+    const decoId = pool[Math.floor(rng() * pool.length) % pool.length];
+    if (decoId && DECORATIONS[decoId]) {
+      state.ownedDecorations = {
+        ...state.ownedDecorations,
+        [decoId]: (state.ownedDecorations?.[decoId] ?? 0) + 1,
+      };
+      gainedNames.push(`👑小金冠追加:💎${DECORATIONS[decoId].name}`);
+    }
+  }
+
   state.zenny += zReward;
-  state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult);
+  const crownPtsMult = crown === 'gold_large' || crown === 'gold_small' ? 1.5 : crown === 'silver_large' ? 1.25 : 1;
+  state.guildPoints += Math.round(monster.rank * 25 * diff.rewardMult * crownPtsMult);
   state.totalKills += 1;
 
+  // Auto Hunt Streak & FEVER Mode (100% passive!)
+  state.huntStreak = (state.huntStreak ?? 0) + 1;
+  state.bestHuntStreak = Math.max(state.bestHuntStreak ?? 0, state.huntStreak);
+  if (state.huntStreak === 5) {
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      '🔥 【5连猎达成 · FEVER 狂热暴走！】全自动激活：会心+10%、攻速持续飙升、稀世掉率+15%、金冠概率大幅提升！',
+      now
+    );
+  } else if (state.huntStreak > 5 && state.huntStreak % 5 === 0) {
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      `🔥 【${state.huntStreak} 连猎狂热！】手感火热，攻速与爆率持续拉满！`,
+      now
+    );
+  }
+
   const wasTemperedUnlocked = isTemperedUnlocked(state);
-  const prevRec = state.codex[monster.id] ?? {
-    kills: 0,
-    highRankKills: 0,
-    temperedKills: 0,
-    partBreaks: 0,
-    tailSevers: 0,
-    fastestMs: null,
-  };
   const isNewRecord = prevRec.fastestMs === null || combat.elapsedMs < prevRec.fastestMs;
+  const sizeCm = combat.monsterSizeCm;
+  let newSizeRecord: 'smallest' | 'largest' | null = null;
+  let nextSmallest = prevRec.smallestCm ?? null;
+  let nextLargest = prevRec.largestCm ?? null;
+  if (typeof sizeCm === 'number' && sizeCm > 0) {
+    if (nextSmallest === null || sizeCm < nextSmallest) {
+      nextSmallest = sizeCm;
+      if (prevRec.smallestCm !== undefined && prevRec.smallestCm !== null) newSizeRecord = 'smallest';
+    }
+    if (nextLargest === null || sizeCm > nextLargest) {
+      nextLargest = sizeCm;
+      if (prevRec.largestCm !== undefined && prevRec.largestCm !== null) newSizeRecord = 'largest';
+    }
+  }
+  let newCrownUnlocked: 'gold_small' | 'gold_large' | 'silver_large' | null = null;
+  const hasSmallGold = Boolean(prevRec.hasSmallGold) || crown === 'gold_small';
+  const hasLargeSilver = Boolean(prevRec.hasLargeSilver) || crown === 'silver_large' || crown === 'gold_large';
+  const hasLargeGold = Boolean(prevRec.hasLargeGold) || crown === 'gold_large';
+  if (crown === 'gold_small' && !prevRec.hasSmallGold) newCrownUnlocked = 'gold_small';
+  else if (crown === 'gold_large' && !prevRec.hasLargeGold) newCrownUnlocked = 'gold_large';
+  else if (crown === 'silver_large' && !prevRec.hasLargeSilver && !prevRec.hasLargeGold) newCrownUnlocked = 'silver_large';
+
+  const updatedRec = {
+    ...prevRec,
+    kills: prevRec.kills + 1,
+    highRankKills: prevRec.highRankKills + (combat.difficulty === 'high' ? 1 : 0),
+    temperedKills: prevRec.temperedKills + (combat.difficulty === 'tempered' ? 1 : 0),
+    fastestMs: isNewRecord ? combat.elapsedMs : prevRec.fastestMs,
+    smallestCm: nextSmallest,
+    largestCm: nextLargest,
+    hasSmallGold,
+    hasLargeSilver,
+    hasLargeGold,
+  };
   state.codex = {
     ...state.codex,
-    [monster.id]: {
-      ...prevRec,
-      kills: prevRec.kills + 1,
-      highRankKills: prevRec.highRankKills + (combat.difficulty === 'high' ? 1 : 0),
-      temperedKills: prevRec.temperedKills + (combat.difficulty === 'tempered' ? 1 : 0),
-      fastestMs: isNewRecord ? combat.elapsedMs : prevRec.fastestMs,
-    },
+    [monster.id]: updatedRec,
   };
+  const researchAfter = getMonsterResearchInfo(updatedRec);
+  const researchLeveledUp = researchAfter.level > researchBefore.level;
+  if (newCrownUnlocked === 'gold_small' || newCrownUnlocked === 'gold_large') {
+    const nextCrowns = computeCrownSummary(state.codex);
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      `👑 【新金冠点亮！】记录【${monster.name}】${CROWN_META[newCrownUnlocked].label}（${
+        sizeCm ? formatSizeCm(sizeCm) : ''
+      }）！金冠墙 ${nextCrowns.totalGoldCount}/${nextCrowns.totalPossible}（全队永久攻+${nextCrowns.attackPctBonus}%）！`,
+      now
+    );
+  }
+  if (researchLeveledUp) {
+    state.logs = pushLog(
+      state.logs,
+      'crit',
+      `📖 【生态研究升级！】对【${monster.name}】研究升至 Lv.${researchAfter.level}（看破增伤 +${researchAfter.damageBonusPct}% · 掉率 +${researchAfter.dropBonusPct}%）！`,
+      now
+    );
+  }
   if (monster.id === 'zoh_shia' && prevRec.kills === 0) {
     state.logs = pushLog(
       state.logs,
@@ -705,6 +828,12 @@ function finalizeVictory(
     expGained: expReward,
     rewards: gainedNames,
     createdAt: now,
+    sizeCm,
+    crown,
+    newCrownUnlocked,
+    newSizeRecord,
+    researchLevel: researchAfter.level,
+    researchLeveledUp,
   };
 
   const hrRes = awardHrExp(state.hr, state.hrExp, expReward, state.logs, now);
@@ -960,11 +1089,20 @@ export function stepGameState(
           );
         } else {
           state.phase = 'combat';
-          state.combat = createCombatState(monster, state.difficulty, 'encounter', hasGore);
+          state.combat = createCombatState(monster, state.difficulty, 'encounter', hasGore, 1, null, {
+            weather,
+            record: state.codex?.[monster.id],
+            huntStreak: state.huntStreak ?? 0,
+            rng,
+          });
+          const cTag =
+            state.combat.monsterCrown && state.combat.monsterCrown !== 'none'
+              ? `【${CROWN_META[state.combat.monsterCrown].short} ${formatSizeCm(state.combat.monsterSizeCm ?? 0)}】`
+              : '';
           state.logs = pushLog(
             state.logs,
-            'danger',
-            `⚠ ${diff.shortLabel}遭遇战！【${monster.name}】现身，与【${npc.name}】迎击！`,
+            cTag ? 'crit' : 'danger',
+            `${cTag ? '👑 ' : '⚠ '}${diff.shortLabel}遭遇战！${cTag}【${monster.name}】现身，与【${npc.name}】迎击！`,
             now
           );
           return { state, floatingDamages };
@@ -997,12 +1135,22 @@ export function stepGameState(
         'targeted',
         hasGore,
         1,
-        state.activeInvestigation
+        state.activeInvestigation,
+        {
+          weather: state.weatherByZone[target.zoneId],
+          record: state.codex?.[target.id],
+          huntStreak: state.huntStreak ?? 0,
+          rng,
+        }
       );
+      const cTag =
+        state.combat.monsterCrown && state.combat.monsterCrown !== 'none'
+          ? `【${CROWN_META[state.combat.monsterCrown].short} ${formatSizeCm(state.combat.monsterSizeCm ?? 0)}】`
+          : '';
       state.logs = pushLog(
         state.logs,
-        'combat',
-        `🎯 锁定【${DIFFICULTY_META[state.difficulty].shortLabel}·${target.name}】（斩${target.hitzones.slash}/打${target.hitzones.blunt}/弹${target.hitzones.ammo}），${matchText(target, stats.element)}，讨伐开始！`,
+        cTag ? 'crit' : 'combat',
+        `${cTag ? '👑 稀世体型出没！' : '🎯 '}锁定${cTag}【${DIFFICULTY_META[state.difficulty].shortLabel}·${target.name}】（斩${target.hitzones.slash}/打${target.hitzones.blunt}/弹${target.hitzones.ammo}），${matchText(target, stats.element)}，讨伐开始！`,
         now
       );
     }
@@ -1021,6 +1169,8 @@ export function stepGameState(
     const hasIronShell = invMods.includes('iron_shell');
     const hasFrenziedAtk = invMods.includes('frenzied_atk');
     const hasNoSos = invMods.includes('no_sos');
+    const research = getMonsterResearchInfo(state.codex?.[monster.id]);
+    const researchPartMult = 1 + research.partBonusPct / 100;
     const factor = elementMatch(monster, stats.element).multiplier;
     const highResist = stats.element !== 'none' && (monster.elemHitzones[stats.element] ?? 0) === 0;
     if (highResist && !state.combat.elapsedMs) {
@@ -1045,7 +1195,9 @@ export function stepGameState(
       hunterNextAttackMs: state.combat.hunterNextAttackMs - deltaMs,
       monsterNextAttackMs:
         state.combat.monsterNextAttackMs -
-        deltaMs * (state.combat.actPhase === 'dying' ? 1.12 : 1),
+        deltaMs *
+          (state.combat.actPhase === 'dying' ? 1.12 : 1) *
+          (state.combat.monsterCrown === 'gold_small' ? 1.06 : 1),
       npcNextAttackMs: state.combat.npcNextAttackMs - deltaMs,
       npcSkillCooldownMs: state.combat.npcSkillCooldownMs - deltaMs,
       palicoCooldownMs: state.combat.palicoCooldownMs - deltaMs,
@@ -1067,6 +1219,62 @@ export function stepGameState(
     }
 
     const hpRatio = combat.monsterHp / Math.max(1, combat.monsterMaxHp);
+
+    // Automatic Ecological Turf War (地盘争夺双龙乱入 — 100% pure idle spectacle!)
+    if (!combat.turfWarChecked && combat.elapsedMs >= 5500 && hpRatio > 0.32) {
+      combat.turfWarChecked = true;
+      const turfChance = weather === 'inclemency' ? 0.22 : 0.14;
+      const intruders = zone.monsterPool
+        .map((e) => MONSTERS[e.monsterId])
+        .filter((m): m is MonsterDefinition => Boolean(m) && m.id !== monster.id);
+      if (intruders.length > 0 && rng() < turfChance) {
+        const sortedIntruders = [...intruders].sort((a, b) => (b.isApex ? 1 : 0) - (a.isApex ? 1 : 0) || b.rank - a.rank);
+        const intruder = sortedIntruders[Math.floor(rng() * Math.min(3, sortedIntruders.length))];
+        const turfDmg = Math.max(80, Math.round(combat.monsterMaxHp * 0.2));
+        combat.monsterHp = Math.max(1, combat.monsterHp - turfDmg);
+        combat.downMs = Math.max(combat.downMs, 3200);
+        combat.bigAttackChargeMs = 0;
+
+        // Auto-drop a shiny Turf War reward straight into inventory!
+        const shinyMatId =
+          combat.difficulty === 'tempered'
+            ? rng() < 0.45
+              ? 'artian_part_r8'
+              : 'heavy_armor_sphere'
+            : combat.difficulty === 'high'
+              ? rng() < 0.45
+                ? 'orichalcite'
+                : 'armor_sphere_plus'
+              : 'armor_sphere';
+        const shinyQty = shinyMatId === 'artian_part_r8' ? 1 : 2;
+        state.materials = addMaterial(state.materials, shinyMatId, shinyQty);
+        const bonusLootText = `${MATERIALS[shinyMatId]?.name ?? shinyMatId}×${shinyQty}`;
+
+        combat.turfWar = {
+          intruderId: intruder.id,
+          intruderName: intruder.name,
+          damage: turfDmg,
+          bonusLootText,
+          triggeredAt: now,
+        };
+        floatingDamages.push({
+          id: makeId('turf'),
+          value: turfDmg,
+          isCrit: true,
+          isFocusStrike: true,
+          label: `⚡地盘争夺·${intruder.name}!`,
+          xPct: 62,
+          createdAt: now,
+        });
+        state.logs = pushLog(
+          state.logs,
+          'crit',
+          `⚡ 【生态地盘争夺！】${intruder.name} 突然空降乱入与 ${monster.name} 激战！轰掉 ${turfDmg} 血量并震落闪光掉落物【${bonusLootText}】！`,
+          now
+        );
+      }
+    }
+
     if (hpRatio <= 0.2) {
       combat.actPhase = 'dying';
       combat.dyingTimerMs = (combat.dyingTimerMs ?? 0) + deltaMs;
@@ -1312,7 +1520,16 @@ export function stepGameState(
         stats,
         monster,
         combat,
-        { weaponMotionMult, weaponElemMult, extraTag, shell, intervalMs: nextInterval, zone, ironShell: hasIronShell },
+        {
+          weaponMotionMult,
+          weaponElemMult,
+          extraTag,
+          shell,
+          intervalMs: nextInterval,
+          zone,
+          ironShell: hasIronShell,
+          researchDamageBonusPct: research.damageBonusPct,
+        },
         rng
       );
       combat.monsterHp = Math.max(0, combat.monsterHp - hit.damage);
@@ -1336,16 +1553,16 @@ export function stepGameState(
       // 溅射可磨损外壳，但只有斩击尾部才能主动断尾；攻头可独立触发破头/破角。
       // Build Part Break & Head Break
       combat.partBreakProgress +=
-        weapon.partBreakPower * (target === 'break' ? 1.45 : .7) * stats.partBreakMult * bonusPartMult * (hit.isCrit ? 1.15 : 1);
+        weapon.partBreakPower * (target === 'break' ? 1.45 : .7) * stats.partBreakMult * bonusPartMult * researchPartMult * (hit.isCrit ? 1.15 : 1);
       if ((target === 'head' || target === 'weak') && !combat.headBroken) {
         combat.headBreakProgress =
           (combat.headBreakProgress ?? 0) +
-          weapon.partBreakPower * 1.25 * stats.partBreakMult * bonusPartMult * (hit.isCrit ? 1.15 : 1);
+          weapon.partBreakPower * 1.25 * stats.partBreakMult * bonusPartMult * researchPartMult * (hit.isCrit ? 1.15 : 1);
       }
 
       // Build Tail Sever (SLASH weapons ONLY!)
       if (target === 'tail' && monster.canSeverTail && !combat.tailSevered && weapon.tailSeverPower > 0) {
-        combat.tailSeverProgress += weapon.tailSeverPower * 3.1 * stats.partBreakMult * bonusPartMult;
+        combat.tailSeverProgress += weapon.tailSeverPower * 3.1 * stats.partBreakMult * bonusPartMult * researchPartMult;
       }
 
       // Build KO Stun (BLUNT / Shield weapons!)
@@ -2121,8 +2338,9 @@ export function stepGameState(
       state.phaseDurationMs = RESTING_DURATION_MS;
 
       if (nextCarts >= combat.maxCarts) {
-        // 猫车上限任务失败！
+        // 猫车上限任务失败！中断连猎狂热
         state.combat = null;
+        state.huntStreak = 0;
         if (state.activeInvestigation) {
           const invTitle = state.activeInvestigation.contract.title;
           state.investigations = consumeInvestigationUse(state, state.activeInvestigation.contract.id);
@@ -2275,11 +2493,37 @@ export function computeOfflineProgress(
         tailSevers: 0,
         fastestMs: null,
       };
+      let smallestCm = prevRec.smallestCm ?? null;
+      let largestCm = prevRec.largestCm ?? null;
+      let hasSmallGold = Boolean(prevRec.hasSmallGold);
+      let hasLargeSilver = Boolean(prevRec.hasLargeSilver);
+      let hasLargeGold = Boolean(prevRec.hasLargeGold);
+      const rolls = Math.min(kills, 25);
+      for (let c = 0; c < rolls; c++) {
+        const enc = rollMonsterSizeEncounter(
+          monster.id,
+          state.difficulty,
+          'fallow',
+          false,
+          prevRec,
+          rng
+        );
+        if (smallestCm === null || enc.sizeCm < smallestCm) smallestCm = enc.sizeCm;
+        if (largestCm === null || enc.sizeCm > largestCm) largestCm = enc.sizeCm;
+        if (enc.crown === 'gold_small') hasSmallGold = true;
+        if (enc.crown === 'silver_large' || enc.crown === 'gold_large') hasLargeSilver = true;
+        if (enc.crown === 'gold_large') hasLargeGold = true;
+      }
       next.codex[monster.id] = {
         ...prevRec,
         kills: prevRec.kills + kills,
         highRankKills: prevRec.highRankKills + (state.difficulty === 'high' ? kills : 0),
         temperedKills: prevRec.temperedKills + (state.difficulty === 'tempered' ? kills : 0),
+        smallestCm,
+        largestCm,
+        hasSmallGold,
+        hasLargeSilver,
+        hasLargeGold,
       };
     }
   } else {

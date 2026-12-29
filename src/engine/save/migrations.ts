@@ -19,9 +19,11 @@ export function migrateSave(value: unknown, now: number): GameState | null {
   state.tactics = restoreTactics(saved.tactics);
 
   for (const key of ['hr', 'hrExp', 'zenny', 'guildPoints', 'potions', 'palicoLevel',
-    'totalGathers', 'totalEvents', 'totalKills', 'totalCarts'] as const) {
+    'totalGathers', 'totalEvents', 'totalKills', 'totalCarts',
+    'huntStreak', 'bestHuntStreak'] as const) {
     state[key] = count(saved[key], state[key]);
   }
+  if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
   for (const key of ['hunterHp', 'weatherTimerMs', 'sosFlareRegenMs', 'sosCooldownMs'] as const) {
     const n = saved[key];
     if (n !== undefined && Number.isFinite(n) && n >= 0) state[key] = n;
