@@ -1,5 +1,7 @@
 import { Flame, RotateCcw, Shield, Skull, Sparkles, Swords, Trophy, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { MONSTER_ICON_SPRITES, WEAPON_HUNTER_IMAGES } from '../data/visuals';
+import { resolveWeapon } from '../engine/artian';
 import { playBountyClaim, playCrownChime, playLootFanfare } from '../engine/soundFx';
 import type { SurvivorsRewardBundle, SurvivorsRunSummary } from '../engine/survivorsRewards';
 import type { GameState, HunterDerivedStats } from '../types/game';
@@ -105,6 +107,7 @@ const RUN_DURATION_SEC = 90;
 interface Enemy {
   id: number;
   kind: 'swarm' | 'shooter' | 'elite_dosha' | 'elite_rey' | 'boss_arkveld';
+  monsterId: string;
   name: string;
   x: number;
   y: number;
@@ -117,6 +120,7 @@ interface Enemy {
   hitFlash: number;
   shootCd: number;
   xpValue: number;
+  phase: number;
 }
 
 interface Bullet {
@@ -143,6 +147,7 @@ interface EnemyOrb {
   radius: number;
   color: string;
   life: number;
+  style: 'flame' | 'bolt' | 'chain';
 }
 
 interface XpGem {
@@ -235,6 +240,7 @@ export function SurvivorsMiniGame({
   const powerBonus = 1 + Math.min(1.6, Math.max(0, (stats.trueRaw - 90) / 170));
   const critChance = Math.min(0.65, 0.1 + stats.weaknessAffinity / 180);
   const playerMaxHpBase = Math.round(110 + Math.min(140, stats.defense * 0.28));
+  const weaponType = resolveWeapon(state, state.equippedWeaponId).type;
 
   const latestPropsRef = useRef({
     onFinishRun,
@@ -242,6 +248,7 @@ export function SurvivorsMiniGame({
     powerBonus,
     critChance,
     playerMaxHpBase,
+    weaponType,
   });
   useEffect(() => {
     latestPropsRef.current = {
@@ -250,6 +257,7 @@ export function SurvivorsMiniGame({
       powerBonus,
       critChance,
       playerMaxHpBase,
+      weaponType,
     };
   });
 
@@ -262,6 +270,73 @@ export function SurvivorsMiniGame({
     const runPowerBonus = latestPropsRef.current.powerBonus;
     const runCritChance = latestPropsRef.current.critChance;
     const runMaxHpBase = latestPropsRef.current.playerMaxHpBase;
+    const runWeaponType = latestPropsRef.current.weaponType;
+
+    // Preload real MH Wilds Hunter Weapon Portrait & Monster 2x2 Emblem Sheets (0 extra APK bytes!)
+    const imgCache: Record<string, HTMLImageElement> = {};
+    const loadImg = (src: string) => {
+      if (imgCache[src]) return imgCache[src];
+      const img = new Image();
+      img.src = src;
+      imgCache[src] = img;
+      return img;
+    };
+    const hunterImg = loadImg(WEAPON_HUNTER_IMAGES[runWeaponType]);
+    for (const mId of ['chatacabra', 'lala_barina', 'quematrice', 'doshaguma', 'rey_dau', 'arkveld']) {
+      const sp = MONSTER_ICON_SPRITES[mId];
+      if (sp) loadImg(sp.sheet);
+    }
+
+    const drawPolygonPath = (cx: number, cy: number, r: number, sides: number, rot = 0) => {
+      ctx.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const a = rot + (i * Math.PI * 2) / sides;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+
+    const drawStarPath = (cx: number, cy: number, outerR: number, innerR: number, points: number, rot = 0) => {
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const rad = i % 2 === 0 ? outerR : innerR;
+        const a = rot + (i * Math.PI) / points;
+        const px = cx + Math.cos(a) * rad;
+        const py = cy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+
+    const drawMonsterSpriteInClip = (monsterId: string, cx: number, cy: number, size: number) => {
+      const sp = MONSTER_ICON_SPRITES[monsterId];
+      if (!sp) return false;
+      const img = imgCache[sp.sheet];
+      if (!img || !img.complete || img.naturalWidth === 0) return false;
+      const halfW = img.naturalWidth / 2;
+      const halfH = img.naturalHeight / 2;
+      const sx = sp.pos.startsWith('100%') ? halfW : 0;
+      const sy = sp.pos.endsWith('100%') ? halfH : 0;
+      // Crop slightly inward (6%) to trim sheet edge borders cleanly
+      const padX = halfW * 0.06;
+      const padY = halfH * 0.06;
+      ctx.drawImage(
+        img,
+        sx + padX,
+        sy + padY,
+        halfW - padX * 2,
+        halfH - padY * 2,
+        cx - size,
+        cy - size,
+        size * 2,
+        size * 2
+      );
+      return true;
+    };
 
     let W = 390;
     let H = 640;
@@ -305,7 +380,17 @@ export function SurvivorsMiniGame({
       maxHp: runMaxHpBase,
       invuln: 0,
       orbitAngle: 0,
+      aimAngle: -Math.PI / 2,
+      walkPhase: 0,
     };
+
+    const dustMotes = Array.from({ length: 22 }, (_, i) => ({
+      x: ((i * 73) % 390),
+      y: ((i * 119) % 640),
+      vy: 8 + (i % 5) * 4,
+      sz: 1.2 + (i % 3) * 0.8,
+      alpha: 0.16 + (i % 4) * 0.08,
+    }));
 
     const enemies: Enemy[] = [];
     const bullets: Bullet[] = [];
@@ -440,22 +525,25 @@ export function SurvivorsMiniGame({
     const spawnEnemy = (kind: Enemy['kind']) => {
       const pos = spawnEdgePos();
       const waveMult = 1 + elapsed / 52;
+      const phase = Math.random() * Math.PI * 2;
       if (kind === 'elite_dosha') {
         enemies.push({
           id: nextId++,
           kind,
+          monsterId: 'doshaguma',
           name: '精英·辟兽',
           x: pos.x,
           y: pos.y,
           hp: Math.round(280 * runPowerBonus),
           maxHp: Math.round(280 * runPowerBonus),
           speed: 74,
-          radius: 22,
+          radius: 23,
           damage: 18,
           color: '#f59e0b',
           hitFlash: 0,
           shootCd: 99,
           xpValue: 26,
+          phase,
         });
         alertText = '⚠ 30s 精英【辟兽】冲锋来袭！击破掉落全屏磁铁！';
         alertTimer = 3.0;
@@ -465,18 +553,20 @@ export function SurvivorsMiniGame({
         enemies.push({
           id: nextId++,
           kind,
+          monsterId: 'rey_dau',
           name: '精英·煌雷龙',
           x: pos.x,
           y: pos.y,
           hp: Math.round(520 * runPowerBonus),
           maxHp: Math.round(520 * runPowerBonus),
           speed: 62,
-          radius: 25,
+          radius: 26,
           damage: 22,
           color: '#fde047',
           hitFlash: 0,
           shootCd: 1.8,
           xpValue: 40,
+          phase,
         });
         alertText = '⚡ 60s 霸主【煌雷龙】降临！注意躲避苍雷弹幕！';
         alertTimer = 3.2;
@@ -486,18 +576,20 @@ export function SurvivorsMiniGame({
         enemies.push({
           id: nextId++,
           kind,
+          monsterId: 'arkveld',
           name: '终局BOSS·锁刃龙',
           x: W / 2,
           y: -28,
           hp: Math.round(1100 * runPowerBonus),
           maxHp: Math.round(1100 * runPowerBonus),
           speed: 58,
-          radius: 30,
+          radius: 32,
           damage: 26,
           color: '#c084fc',
           hitFlash: 0,
           shootCd: 1.7,
           xpValue: 80,
+          phase,
         });
         alertText = '👑 终局 BOSS【锁刃龙】降临！击破或撑满 90s 拿 S 级宝玉大奖！';
         alertTimer = 3.8;
@@ -508,36 +600,41 @@ export function SurvivorsMiniGame({
         enemies.push({
           id: nextId++,
           kind,
+          monsterId: 'quematrice',
           name: '炎尾龙',
           x: pos.x,
           y: pos.y,
           hp: Math.round(42 * waveMult * runPowerBonus),
           maxHp: Math.round(42 * waveMult * runPowerBonus),
           speed: 48,
-          radius: 13,
+          radius: 15,
           damage: 12,
           color: '#fb7185',
           hitFlash: 0,
           shootCd: 2.2 + Math.random(),
           xpValue: 6,
+          phase,
         });
         return;
       }
+      const isSpiderWave = elapsed >= 35;
       enemies.push({
         id: nextId++,
         kind: 'swarm',
-        name: elapsed < 35 ? '缠蛙群' : '刺花蛛群',
+        monsterId: isSpiderWave ? 'lala_barina' : 'chatacabra',
+        name: isSpiderWave ? '刺花蛛群' : '缠蛙群',
         x: pos.x,
         y: pos.y,
         hp: Math.round(28 * waveMult * runPowerBonus),
         maxHp: Math.round(28 * waveMult * runPowerBonus),
         speed: 58 + Math.random() * 24 + elapsed * 0.25,
-        radius: 11,
+        radius: 13,
         damage: 10,
-        color: elapsed < 35 ? '#4ade80' : '#f43f5e',
+        color: isSpiderWave ? '#f43f5e' : '#4ade80',
         hitFlash: 0,
         shootCd: 99,
         xpValue: 4,
+        phase,
       });
     };
 
@@ -630,6 +727,12 @@ export function SurvivorsMiniGame({
         const moveSpeed = 165 * (1 + skills.magnet_vitality * 0.12);
         player.x = Math.max(18, Math.min(W - 18, player.x + mx * moveSpeed * dt));
         player.y = Math.max(54, Math.min(H - 22, player.y + my * moveSpeed * dt));
+        if (Math.hypot(mx, my) > 0.1) {
+          player.walkPhase += dt * 13;
+        }
+        for (const m of dustMotes) {
+          m.y = (m.y + m.vy * dt) % H;
+        }
 
         // 2. Wave Spawner
         spawnTimer -= dt;
@@ -670,6 +773,7 @@ export function SurvivorsMiniGame({
             }
           }
           const baseAng = Math.atan2(nearest.y - player.y, nearest.x - player.x);
+          player.aimAngle = baseAng;
           const count = lv;
           const spread = count === 1 ? 0 : 0.14;
           for (let i = 0; i < count; i++) {
@@ -864,6 +968,7 @@ export function SurvivorsMiniGame({
                     radius: 6,
                     color: '#d8b4fe',
                     life: 3.2,
+                    style: 'chain',
                   });
                 }
               } else if (e.kind === 'elite_rey') {
@@ -878,6 +983,7 @@ export function SurvivorsMiniGame({
                     radius: 5,
                     color: '#fde047',
                     life: 2.8,
+                    style: 'bolt',
                   });
                 }
               } else {
@@ -891,6 +997,7 @@ export function SurvivorsMiniGame({
                   radius: 5,
                   color: '#fb7185',
                   life: 2.6,
+                  style: 'flame',
                 });
               }
             }
@@ -997,86 +1104,225 @@ export function SurvivorsMiniGame({
         ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
       }
 
-      // Arena Background
-      const bg = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
-      bg.addColorStop(0, '#1e1b26');
-      bg.addColorStop(1, '#0c0d12');
+      // Arena Background (Moonlit Wilds Ruins Floor)
+      const bossPresent = enemies.some((e) => e.kind === 'boss_arkveld');
+      const bg = ctx.createRadialGradient(W / 2, H / 2, 36, W / 2, H / 2, Math.max(W, H) * 0.78);
+      bg.addColorStop(0, bossPresent ? '#261830' : '#1f1c26');
+      bg.addColorStop(0.65, '#13131b');
+      bg.addColorStop(1, '#0a0b10');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 
-      // Subtle tactical terrain grid
+      // Subtle weathered Guild Stone Tiles + Center Compass Crest
       ctx.strokeStyle = 'rgba(214, 163, 74, 0.06)';
       ctx.lineWidth = 1;
-      for (let gx = 0; gx < W; gx += 40) {
+      for (let gx = 0; gx < W; gx += 44) {
         ctx.beginPath();
         ctx.moveTo(gx, 0);
         ctx.lineTo(gx, H);
         ctx.stroke();
       }
-      for (let gy = 0; gy < H; gy += 40) {
+      for (let gy = 0; gy < H; gy += 44) {
         ctx.beginPath();
         ctx.moveTo(0, gy);
         ctx.lineTo(W, gy);
         ctx.stroke();
       }
+      // Ancient Guild Octagon Seal on Arena Floor
+      ctx.save();
+      ctx.strokeStyle = bossPresent ? 'rgba(192,132,252,0.14)' : 'rgba(214,163,74,0.11)';
+      ctx.lineWidth = 1.5;
+      drawPolygonPath(W / 2, H * 0.52, 86, 8, Math.PI / 8);
+      ctx.stroke();
+      drawPolygonPath(W / 2, H * 0.52, 62, 4, 0);
+      ctx.stroke();
+      ctx.restore();
 
-      // FX Rings (Fire Nova & Lightning Bolts)
+      // Ambient drifting moonlit embers / wyvern milk motes
+      for (const m of dustMotes) {
+        ctx.fillStyle = bossPresent
+          ? `rgba(216,180,254,${m.alpha})`
+          : `rgba(242,201,125,${m.alpha})`;
+        ctx.fillRect(m.x % W, m.y, m.sz, m.sz * 1.8);
+      }
+
+      // FX Rings (Jagged Fire Nova & Forked Rey Dau Lightning Strikes)
       for (const f of fxRings) {
         const alpha = Math.max(0, f.life / f.maxLife);
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = f.color;
-        ctx.lineWidth = f.kind === 'nova' ? 4 : 2.5;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.stroke();
-        if (f.kind === 'lightning') {
+        if (f.kind === 'nova') {
+          // Jagged flaming shockwave crown
+          ctx.lineWidth = 3.5;
+          drawStarPath(f.x, f.y, f.r, f.r * 0.84, 16, elapsed * 3);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(249,115,22,0.12)';
+          ctx.fill();
+        } else {
+          // Forked蒼雷天罰 bolt + impact starburst
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(f.x - 10, 0);
-          ctx.lineTo(f.x + 8, f.y * 0.45);
-          ctx.lineTo(f.x - 6, f.y * 0.75);
+          ctx.moveTo(f.x - 14, 0);
+          ctx.lineTo(f.x + 12, f.y * 0.32);
+          ctx.lineTo(f.x - 10, f.y * 0.64);
+          ctx.lineTo(f.x + 6, f.y * 0.82);
           ctx.lineTo(f.x, f.y);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          drawStarPath(f.x, f.y, f.r, f.r * 0.45, 8, elapsed * 5);
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2;
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // XP Gems
+      // XP Crystals (Faceted 6-sided Dragonvein Crystals & Golden Wyvern Gems)
       for (const g of gems) {
-        ctx.fillStyle = g.mega ? '#fde047' : '#38bdf8';
-        ctx.beginPath();
-        const sz = g.mega ? 6.5 : 4;
-        ctx.moveTo(g.x, g.y - sz);
-        ctx.lineTo(g.x + sz, g.y);
-        ctx.lineTo(g.x, g.y + sz);
-        ctx.lineTo(g.x - sz, g.y);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Enemies
-      for (const e of enemies) {
         ctx.save();
-        ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.color;
-        ctx.beginPath();
-        ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = e.kind === 'boss_arkveld' ? '#f5d0fe' : 'rgba(0,0,0,0.55)';
-        ctx.lineWidth = e.kind === 'boss_arkveld' ? 3 : 1.5;
-        ctx.stroke();
-
-        // Elite / Boss mini HP bar
-        if (e.kind !== 'swarm') {
-          const bw = e.radius * 2;
-          ctx.fillStyle = 'rgba(0,0,0,0.65)';
-          ctx.fillRect(e.x - bw / 2, e.y - e.radius - 8, bw, 4);
-          ctx.fillStyle = e.kind === 'boss_arkveld' ? '#c084fc' : '#fbbf24';
-          ctx.fillRect(e.x - bw / 2, e.y - e.radius - 8, bw * Math.max(0, e.hp / e.maxHp), 4);
+        ctx.translate(g.x, g.y);
+        if (g.mega) {
+          // Pulsing Golden Wyvern Gem Star
+          const pulse = 1 + Math.sin(elapsed * 10) * 0.14;
+          ctx.scale(pulse, pulse);
+          drawStarPath(0, 0, 10, 4.8, 6, elapsed * 2);
+          ctx.fillStyle = '#fde047';
+          ctx.fill();
+          ctx.strokeStyle = '#fffbeb';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else {
+          // Faceted Hex Crystal Shard
+          ctx.beginPath();
+          ctx.moveTo(0, -6.5);
+          ctx.lineTo(4.2, -2);
+          ctx.lineTo(4.2, 2.5);
+          ctx.lineTo(0, 6.5);
+          ctx.lineTo(-4.2, 2.5);
+          ctx.lineTo(-4.2, -2);
+          ctx.closePath();
+          ctx.fillStyle = '#38bdf8';
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.beginPath();
+          ctx.moveTo(0, -5.5);
+          ctx.lineTo(2.4, -1.5);
+          ctx.lineTo(0, 0.5);
+          ctx.lineTo(-2.4, -1.5);
+          ctx.closePath();
+          ctx.fill();
         }
         ctx.restore();
       }
 
-      // Orbiting Kinsect Blades
+      // Enemies (Real MH Wilds Tribal Monster Emblems inside Custom Crest Silhouettes!)
+      for (const e of enemies) {
+        ctx.save();
+        const bob = Math.sin(elapsed * 7 + e.phase) * (e.kind === 'swarm' ? 1.8 : 2.5);
+        const cx = e.x;
+        const cy = e.y + bob;
+
+        // Ground shadow ellipse
+        ctx.fillStyle = 'rgba(0,0,0,0.42)';
+        ctx.beginPath();
+        ctx.ellipse(e.x, e.y + e.radius * 0.85, e.radius * 0.8, e.radius * 0.34, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Boss Arkveld swirling twin chain-whip aura behind crest
+        if (e.kind === 'boss_arkveld') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(216,180,254,0.75)';
+          ctx.lineWidth = 2.5;
+          drawStarPath(cx, cy, e.radius + 9, e.radius + 2, 10, elapsed * 1.8);
+          ctx.stroke();
+          ctx.restore();
+        } else if (e.kind === 'elite_rey') {
+          // Rey Dau crackling electric horns aura
+          ctx.save();
+          ctx.strokeStyle = 'rgba(253,224,71,0.8)';
+          ctx.lineWidth = 2;
+          drawStarPath(cx, cy, e.radius + 7, e.radius + 1, 8, -elapsed * 2.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Distinct non-circle crest frame per monster tier!
+        const defineEnemyShape = () => {
+          if (e.kind === 'boss_arkveld') {
+            drawPolygonPath(cx, cy, e.radius + 2, 8, Math.PI / 8);
+          } else if (e.kind === 'elite_rey' || e.kind === 'elite_dosha') {
+            drawPolygonPath(cx, cy, e.radius + 1, 6, -Math.PI / 2);
+          } else if (e.kind === 'shooter') {
+            // Angular flame diamond-shield
+            drawPolygonPath(cx, cy, e.radius + 2, 5, -Math.PI / 2);
+          } else {
+            // Rounded square tribal guild tile
+            const s = e.radius;
+            const r = 4.5;
+            ctx.beginPath();
+            ctx.moveTo(cx - s + r, cy - s);
+            ctx.lineTo(cx + s - r, cy - s);
+            ctx.quadraticCurveTo(cx + s, cy - s, cx + s, cy - s + r);
+            ctx.lineTo(cx + s, cy + s - r);
+            ctx.quadraticCurveTo(cx + s, cy + s, cx + s - r, cy + s);
+            ctx.lineTo(cx - s + r, cy + s);
+            ctx.quadraticCurveTo(cx - s, cy + s, cx - s, cy + s - r);
+            ctx.lineTo(cx - s, cy - s + r);
+            ctx.quadraticCurveTo(cx - s, cy - s, cx - s + r, cy - s);
+            ctx.closePath();
+          }
+        };
+
+        // Clipped Monster Portrait
+        ctx.save();
+        defineEnemyShape();
+        ctx.fillStyle = '#12131a';
+        ctx.fill();
+        ctx.clip();
+        const drewSprite = drawMonsterSpriteInClip(e.monsterId, cx, cy, e.radius + 2);
+        if (!drewSprite) {
+          // Crisp geometric monster fangs fallback if image still loading
+          ctx.fillStyle = e.color;
+          ctx.fill();
+        }
+        if (e.hitFlash > 0) {
+          ctx.fillStyle = 'rgba(255,255,255,0.72)';
+          ctx.fillRect(cx - e.radius - 4, cy - e.radius - 4, (e.radius + 4) * 2, (e.radius + 4) * 2);
+        }
+        ctx.restore();
+
+        // Crisp colored border frame
+        defineEnemyShape();
+        ctx.strokeStyle =
+          e.hitFlash > 0
+            ? '#ffffff'
+            : e.kind === 'boss_arkveld'
+              ? '#e879f9'
+              : e.kind === 'elite_rey'
+                ? '#fde047'
+                : e.kind === 'elite_dosha'
+                  ? '#f59e0b'
+                  : e.kind === 'shooter'
+                    ? '#fb7185'
+                    : e.color;
+        ctx.lineWidth = e.kind === 'boss_arkveld' ? 3 : e.kind === 'swarm' ? 1.8 : 2.4;
+        ctx.stroke();
+
+        // Elite / Boss crown tag + HP bar
+        if (e.kind !== 'swarm') {
+          const bw = e.radius * 2.1;
+          ctx.fillStyle = 'rgba(0,0,0,0.72)';
+          ctx.fillRect(cx - bw / 2, cy - e.radius - 10, bw, 4.5);
+          ctx.fillStyle = e.kind === 'boss_arkveld' ? '#e879f9' : '#fbbf24';
+          ctx.fillRect(cx - bw / 2, cy - e.radius - 10, bw * Math.max(0, e.hp / e.maxHp), 4.5);
+        }
+        ctx.restore();
+      }
+
+      // Orbiting Kinsect Blades (Winged MH Beetle/Dragonfly Silhouettes!)
       if (skills.kinsect > 0) {
         const kCount = skills.kinsect + 1;
         const orbitR = 54 + skills.kinsect * 5;
@@ -1084,52 +1330,178 @@ export function SurvivorsMiniGame({
           const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
           const kx = player.x + Math.cos(ang) * orbitR;
           const ky = player.y + Math.sin(ang) * orbitR;
-          ctx.fillStyle = i % 3 === 0 ? '#fb7185' : i % 3 === 1 ? '#f8fafc' : '#34d399';
+          const kColor = i % 3 === 0 ? '#fb7185' : i % 3 === 1 ? '#f8fafc' : '#34d399';
+          const flap = Math.sin(elapsed * 28 + i) * 0.28;
+          ctx.save();
+          ctx.translate(kx, ky);
+          ctx.rotate(ang + Math.PI / 2);
+          // Translucent Kinsect Wings
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
           ctx.beginPath();
-          ctx.arc(kx, ky, 7, 0, Math.PI * 2);
+          ctx.ellipse(-6.5, -1, 6.5, 2.6, -0.45 + flap, 0, Math.PI * 2);
+          ctx.ellipse(6.5, -1, 6.5, 2.6, 0.45 - flap, 0, Math.PI * 2);
+          ctx.fill();
+          // Pointed Insect Carapace Body
+          ctx.fillStyle = kColor;
+          ctx.beginPath();
+          ctx.moveTo(0, -10);
+          ctx.lineTo(4.2, 0);
+          ctx.lineTo(0, 8);
+          ctx.lineTo(-4.2, 0);
+          ctx.closePath();
           ctx.fill();
           ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
+          ctx.restore();
         }
       }
 
-      // Player Hunter
+      // Player Hunter (Real Equipped Weapon Hunter Art inside Golden Octagonal Guild Emblem + Aim Chevron!)
       ctx.save();
+      const hBob = Math.sin(player.walkPhase) * 2;
+      const hx = player.x;
+      const hy = player.y + hBob;
+      const hR = 19;
       ctx.globalAlpha = player.invuln > 0 ? 0.55 : 1;
-      ctx.fillStyle = '#f2c97d';
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
-      ctx.arc(player.x, player.y, 13, 0, Math.PI * 2);
+      ctx.ellipse(player.x, player.y + hR * 0.88, 15, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#fffbeb';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      // Inner Hunter Crest dot
-      ctx.fillStyle = '#1b1408';
+
+      // Aiming Directional Chevron pointing toward nearest monster!
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(player.aimAngle);
+      ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.arc(player.x, player.y, 5, 0, Math.PI * 2);
+      ctx.moveTo(hR + 10, 0);
+      ctx.lineTo(hR + 2, -5.5);
+      ctx.lineTo(hR + 4.5, 0);
+      ctx.lineTo(hR + 2, 5.5);
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // Player Bullets
+      // Warm Golden Spotlight Aura so Hunter always stands out clearly in dense swarms
+      const halo = ctx.createRadialGradient(hx, hy, hR * 0.4, hx, hy, hR + 14);
+      halo.addColorStop(0, 'rgba(253, 224, 71, 0.42)');
+      halo.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(hx, hy, hR + 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Clipped Hunter Weapon Portrait in Octagonal Crest (tight upper-body zoom for crisp visibility)
+      ctx.save();
+      drawPolygonPath(hx, hy, hR, 8, Math.PI / 8);
+      ctx.fillStyle = '#261e12';
+      ctx.fill();
+      ctx.clip();
+      if (hunterImg.complete && hunterImg.naturalWidth > 0) {
+        const iw = hunterImg.naturalWidth;
+        const ih = hunterImg.naturalHeight;
+        const cropSize = Math.min(iw, ih) * 0.72;
+        const sx = (iw - cropSize) * 0.5;
+        const sy = Math.max(0, (ih - cropSize) * 0.22);
+        ctx.drawImage(hunterImg, sx, sy, cropSize, cropSize, hx - hR, hy - hR, hR * 2, hR * 2);
+      } else {
+        ctx.fillStyle = '#d6a34a';
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Double Guild Gold Bevel Border
+      drawPolygonPath(hx, hy, hR, 8, Math.PI / 8);
+      ctx.strokeStyle = player.invuln > 0 ? '#fb7185' : '#fde047';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // Player Bullets (Piercing Bowgun Tracer Bolts & Spinning Arkveld Crescent Chainblades!)
       for (const b of bullets) {
         ctx.save();
-        ctx.fillStyle = b.color;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.translate(b.x, b.y);
+        if (b.kind === 'chainblade') {
+          // Spinning twin-crescent Arkveld Chainblade shuriken
+          ctx.rotate(b.age * 16);
+          ctx.fillStyle = '#c084fc';
+          ctx.strokeStyle = '#f5d0fe';
+          ctx.lineWidth = 1.6;
+          for (let side = 0; side < 2; side++) {
+            ctx.rotate(Math.PI);
+            ctx.beginPath();
+            ctx.moveTo(0, -3);
+            ctx.quadraticCurveTo(13, -12, 15, 2);
+            ctx.quadraticCurveTo(6, -2, 0, 3);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#fff';
+          drawPolygonPath(0, 0, 3.2, 4, Math.PI / 4);
+          ctx.fill();
+        } else {
+          // Elongated Piercing Bowgun Bolt with Glowing Tail
+          const ang = Math.atan2(b.vy, b.vx);
+          ctx.rotate(ang);
+          const grad = ctx.createLinearGradient(-16, 0, 9, 0);
+          grad.addColorStop(0, 'rgba(251,191,36,0)');
+          grad.addColorStop(0.55, b.color);
+          grad.addColorStop(1, '#ffffff');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(1, -3.6);
+          ctx.lineTo(-16, 0);
+          ctx.lineTo(1, 3.6);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
 
-      // Enemy Orbs
+      // Enemy Projectiles (Flame Arrowheads, Jagged Thunder Shards, Violet Chain-Daggers!)
       for (const o of enemyOrbs) {
+        ctx.save();
+        ctx.translate(o.x, o.y);
+        ctx.rotate(Math.atan2(o.vy, o.vx));
         ctx.fillStyle = o.color;
-        ctx.beginPath();
-        ctx.arc(o.x, o.y, o.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        if (o.style === 'chain') {
+          // Arkveld violet diamond dagger
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(0, -4.5);
+          ctx.lineTo(-8, 0);
+          ctx.lineTo(0, 4.5);
+          ctx.closePath();
+        } else if (o.style === 'bolt') {
+          // Rey Dau zigzag lightning spear
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(1, -4.5);
+          ctx.lineTo(2, -1);
+          ctx.lineTo(-9, -3);
+          ctx.lineTo(-2, 1);
+          ctx.lineTo(-9, 4);
+          ctx.lineTo(2, 3.5);
+          ctx.closePath();
+        } else {
+          // Quematrice flame teardrop dart
+          ctx.beginPath();
+          ctx.moveTo(8, 0);
+          ctx.lineTo(-2, -4.2);
+          ctx.lineTo(-8, 0);
+          ctx.lineTo(-2, 4.2);
+          ctx.closePath();
+        }
         ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.restore();
       }
 
       // Floating Damage Numbers
