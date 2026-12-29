@@ -54,16 +54,16 @@ const SURVIVOR_SKILLS: Record<SkillKey, SkillMeta> = {
   kinsect: {
     id: 'kinsect',
     icon: '🦟',
-    name: '三灯环绕猎虫',
+    name: '三灯追击猎虫',
     evoName: '🦋 苍空爆破粉尘风暴',
     color: '#34d399',
     maxLv: 6,
     desc: (lv) =>
       lv === 1
-        ? '召唤 2 只三灯猎虫绕身高速切割击退怪群'
+        ? '放出 2 只三灯猎虫自动满场索敌追击怪物（继承异常特效）'
         : lv < 6
-          ? `猎虫增至 ${lv + 1} 只，旋转提速且伤害大涨`
-          : '★超武觉醒：7只疾风猎虫高速环绕，命中引爆爆破粉尘范围轰炸！',
+          ? `猎虫增至 ${lv + 1} 只，满场高速扑杀且伤害大涨`
+          : '★超武觉醒：7只疾风猎虫全屏高速索敌，每次撞击引爆爆破粉尘！',
   },
   lightning: {
     id: 'lightning',
@@ -194,6 +194,19 @@ interface ArenaPickup {
   x: number;
   y: number;
   life: number;
+}
+
+interface KinsectUnit {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  color: string;
+  targetId: number | null;
+  hitCd: number;
+  trail: Array<{ x: number; y: number }>;
 }
 
 interface EnemyOrb {
@@ -474,6 +487,7 @@ export function SurvivorsMiniGame({
     const enemyOrbs: EnemyOrb[] = [];
     const gems: XpGem[] = [];
     const pickups: ArenaPickup[] = [];
+    const kinsects: KinsectUnit[] = [];
     const fxRings: FxRing[] = [];
     const floatNums: FloatNum[] = [];
 
@@ -1110,38 +1124,115 @@ export function SurvivorsMiniGame({
           }
         }
 
-        // 3B. Orbiting Kinsect Blades (Lv.6 Evolved: 7 Blazing Kinsects + Powder Explosions!)
+        // 3B. Autonomous Hunter-Killer Kinsects (Full-Arena Target-Seeking & Diving Strikes!)
         if (skills.kinsect > 0) {
           const kLv = skills.kinsect;
           const isEvo = kLv >= 6;
-          const kCount = isEvo ? 7 : kLv + 1;
-          const orbitR = isEvo ? 82 : 54 + kLv * 5;
-          player.orbitAngle += dt * (isEvo ? 5.6 : 3.1 + kLv * 0.35);
-          for (let i = 0; i < kCount; i++) {
-            const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
-            const kx = player.x + Math.cos(ang) * orbitR;
-            const ky = player.y + Math.sin(ang) * orbitR;
-            for (const e of enemies) {
-              if (e.hp > 0 && e.hitFlash <= 0 && Math.hypot(e.x - kx, e.y - ky) < e.radius + (isEvo ? 14 : 11)) {
-                const pushAng = Math.atan2(e.y - player.y, e.x - player.x);
-                const kDmg = Math.round((18 + kLv * 8.5 + (isEvo ? 12 : 0)) * runPowerBonus);
-                damageEnemy(e, kDmg, Math.cos(pushAng) * 16, Math.sin(pushAng) * 16, { applyStatus: true });
-                if (isEvo) {
-                  fxRings.push({
-                    x: kx,
-                    y: ky,
-                    r: 6,
-                    maxR: 48,
-                    color: '#34d399',
-                    life: 0.22,
-                    maxLife: 0.22,
-                    kind: 'nova',
-                  });
-                  for (const splash of enemies) {
-                    if (splash.id !== e.id && splash.hp > 0 && Math.hypot(splash.x - kx, splash.y - ky) <= 48) {
-                      damageEnemy(splash, Math.round(kDmg * 0.65), 0, 0, { isChainBlast: true, labelColor: '#34d399' });
+          const desiredCount = isEvo ? 7 : kLv + 1;
+          while (kinsects.length < desiredCount) {
+            const idx = kinsects.length;
+            const spawnAng = (idx * Math.PI * 2) / desiredCount;
+            kinsects.push({
+              id: nextId++,
+              x: player.x + Math.cos(spawnAng) * 26,
+              y: player.y + Math.sin(spawnAng) * 26,
+              vx: Math.cos(spawnAng) * 180,
+              vy: Math.sin(spawnAng) * 180,
+              angle: spawnAng,
+              color: idx % 3 === 0 ? '#fb7185' : idx % 3 === 1 ? '#f8fafc' : '#34d399',
+              targetId: null,
+              hitCd: 0,
+              trail: [],
+            });
+          }
+
+          const kSpeed = isEvo ? 430 : 255 + kLv * 28;
+          const steerRate = isEvo ? 11.5 : 8.5;
+          const assignedIds = new Set<number>();
+          for (const k of kinsects) {
+            if (k.targetId !== null) {
+              const curT = enemies.find((e) => e.id === k.targetId && e.hp > 0);
+              if (curT) assignedIds.add(curT.id);
+              else k.targetId = null;
+            }
+          }
+
+          for (const k of kinsects) {
+            if (k.hitCd > 0) k.hitCd = Math.max(0, k.hitCd - dt);
+
+            // Pick a live monster to hunt (spread across targets so Kinsects swarm the field!)
+            let target = k.targetId !== null ? enemies.find((e) => e.id === k.targetId && e.hp > 0) : undefined;
+            if (!target && enemies.length > 0) {
+              let best: Enemy | undefined;
+              let bestScore = Infinity;
+              for (const e of enemies) {
+                if (e.hp <= 0) continue;
+                const d = Math.hypot(e.x - k.x, e.y - k.y);
+                const crowdPenalty = assignedIds.has(e.id) ? 140 : 0;
+                const bossBonus = e.kind === 'boss_arkveld' || e.kind === 'elite_rey' || e.kind === 'elite_dosha' ? -70 : 0;
+                const sc = d + crowdPenalty + bossBonus;
+                if (sc < bestScore) {
+                  bestScore = sc;
+                  best = e;
+                }
+              }
+              if (best) {
+                target = best;
+                k.targetId = best.id;
+                assignedIds.add(best.id);
+              }
+            }
+
+            // Fly toward target monster (or rally back near hunter when arena is clear)
+            const goalX = target ? target.x : player.x + Math.cos(elapsed * 2.5 + k.id) * 44;
+            const goalY = target ? target.y : player.y + Math.sin(elapsed * 2.5 + k.id) * 44;
+            const dx = goalX - k.x;
+            const dy = goalY - k.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            const desVx = (dx / dist) * kSpeed;
+            const desVy = (dy / dist) * kSpeed;
+            const blend = Math.min(1, dt * steerRate);
+            k.vx += (desVx - k.vx) * blend;
+            k.vy += (desVy - k.vy) * blend;
+            k.x = Math.max(8, Math.min(W - 8, k.x + k.vx * dt));
+            k.y = Math.max(46, Math.min(H - 12, k.y + k.vy * dt));
+            k.angle = Math.atan2(k.vy, k.vx);
+
+            // Record sleek flight trail
+            k.trail.push({ x: k.x, y: k.y });
+            if (k.trail.length > 6) k.trail.shift();
+
+            // Strike any enemy collided with on the dive!
+            if (k.hitCd <= 0) {
+              for (const e of enemies) {
+                if (e.hp > 0 && Math.hypot(e.x - k.x, e.y - k.y) < e.radius + (isEvo ? 15 : 12)) {
+                  k.hitCd = isEvo ? 0.16 : 0.24;
+                  const kDmg = Math.round((20 + kLv * 9 + (isEvo ? 14 : 0)) * runPowerBonus);
+                  const pushAng = Math.atan2(k.vy, k.vx);
+                  damageEnemy(e, kDmg, Math.cos(pushAng) * 14, Math.sin(pushAng) * 14, { applyStatus: true });
+                  // Swoop bounce slightly past target & switch if target died
+                  k.vx = Math.cos(pushAng + 0.55) * kSpeed * 0.9;
+                  k.vy = Math.sin(pushAng + 0.55) * kSpeed * 0.9;
+                  if (e.hp <= 0) k.targetId = null;
+
+                  if (isEvo) {
+                    fxRings.push({
+                      x: k.x,
+                      y: k.y,
+                      r: 6,
+                      maxR: 52,
+                      color: '#34d399',
+                      life: 0.22,
+                      maxLife: 0.22,
+                      kind: 'nova',
+                    });
+                    for (const splash of enemies) {
+                      if (splash.id !== e.id && splash.hp > 0 && Math.hypot(splash.x - k.x, splash.y - k.y) <= 52) {
+                        damageEnemy(splash, Math.round(kDmg * 0.65), 0, 0, { isChainBlast: true, labelColor: '#34d399' });
+                      }
                     }
                   }
+                  break;
                 }
               }
             }
@@ -1813,40 +1904,46 @@ export function SurvivorsMiniGame({
         ctx.restore();
       }
 
-      // Orbiting Kinsect Blades (Winged MH Beetle/Dragonfly Silhouettes!)
-      if (skills.kinsect > 0) {
-        const isEvoK = skills.kinsect >= 6;
-        const kCount = isEvoK ? 7 : skills.kinsect + 1;
-        const orbitR = isEvoK ? 82 : 54 + skills.kinsect * 5;
-        for (let i = 0; i < kCount; i++) {
-          const ang = player.orbitAngle + (i * Math.PI * 2) / kCount;
-          const kx = player.x + Math.cos(ang) * orbitR;
-          const ky = player.y + Math.sin(ang) * orbitR;
-          const kColor = i % 3 === 0 ? '#fb7185' : i % 3 === 1 ? '#f8fafc' : '#34d399';
-          const flap = Math.sin(elapsed * 28 + i) * 0.28;
+      // Autonomous Hunter-Killer Kinsects (Winged MH Beetle/Dragonfly Silhouettes + Essence Trail!)
+      for (const k of kinsects) {
+        // Glowing flight trail
+        if (k.trail.length > 1) {
           ctx.save();
-          ctx.translate(kx, ky);
-          ctx.rotate(ang + Math.PI / 2);
-          // Translucent Kinsect Wings
-          ctx.fillStyle = 'rgba(255,255,255,0.55)';
-          ctx.beginPath();
-          ctx.ellipse(-6.5, -1, 6.5, 2.6, -0.45 + flap, 0, Math.PI * 2);
-          ctx.ellipse(6.5, -1, 6.5, 2.6, 0.45 - flap, 0, Math.PI * 2);
-          ctx.fill();
-          // Pointed Insect Carapace Body
-          ctx.fillStyle = kColor;
-          ctx.beginPath();
-          ctx.moveTo(0, -10);
-          ctx.lineTo(4.2, 0);
-          ctx.lineTo(0, 8);
-          ctx.lineTo(-4.2, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
+          ctx.strokeStyle = k.color;
+          ctx.lineCap = 'round';
+          for (let t = 1; t < k.trail.length; t++) {
+            ctx.globalAlpha = (t / k.trail.length) * 0.48;
+            ctx.lineWidth = (t / k.trail.length) * 3.5;
+            ctx.beginPath();
+            ctx.moveTo(k.trail[t - 1].x, k.trail[t - 1].y);
+            ctx.lineTo(k.trail[t].x, k.trail[t].y);
+            ctx.stroke();
+          }
           ctx.restore();
         }
+        const flap = Math.sin(elapsed * 32 + k.id) * 0.32;
+        ctx.save();
+        ctx.translate(k.x, k.y);
+        ctx.rotate(k.angle + Math.PI / 2);
+        // Translucent Kinsect Wings
+        ctx.fillStyle = 'rgba(255,255,255,0.62)';
+        ctx.beginPath();
+        ctx.ellipse(-6.5, -1, 6.8, 2.7, -0.45 + flap, 0, Math.PI * 2);
+        ctx.ellipse(6.5, -1, 6.8, 2.7, 0.45 - flap, 0, Math.PI * 2);
+        ctx.fill();
+        // Pointed Insect Carapace Body
+        ctx.fillStyle = k.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -10.5);
+        ctx.lineTo(4.4, 0);
+        ctx.lineTo(0, 8.5);
+        ctx.lineTo(-4.4, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.restore();
       }
 
       // Player Hunter (Real Equipped Weapon Hunter Art inside Golden Octagonal Guild Emblem + Aim Chevron!)

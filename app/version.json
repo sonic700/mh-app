@@ -1,9 +1,9 @@
 {
-    "versionCode":  35,
-    "versionName":  "2.8.4",
-    "apkFile":  "app/MHWildsIdle-v2.8.4.apk",
+    "versionCode":  36,
+    "versionName":  "2.8.5",
+    "apkFile":  "app/MHWildsIdle-v2.8.5.apk",
     "sizeBytes":  3503948,
-    "sha256":  "e25d21f0721cb5a1a7ec5e02edb335f6d26e9b0552618d76c0648b276686cbdf",
-    "updatedAt":  "2026-12-29T23:28:25+08:00",
-    "changelog":  "v2.8.4: 工坊装备分级自动置顶当前最高可打造阶位！打开工坊默认直接定位到当前 HR 最高已解锁稀有度，且列表与全部视图按「已解锁最高阶位优先置顶、未解锁垫底」倒序排列，打开即见最新可做强装"
+    "sha256":  "82b0907497f9e45af7383831c7afec719649cbc866c4ed9270a56f20716a350c",
+    "updatedAt":  "2026-12-30T01:03:44+08:00",
+    "changelog":  "v2.8.5: 重做「百兽夜行」操虫棍猎虫 AI！告别绕身转圈，改为真正《怪猎》满场自主索敌追击猎虫（带红/白/绿三灯飞行尾迹、自动分散扑杀不同怪物与优先锁精英/BOSS、命中继承异常特效与 Lv.6 爆破粉尘爆炸）"
 }
