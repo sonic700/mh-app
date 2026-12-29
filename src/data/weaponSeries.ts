@@ -57,38 +57,41 @@ export const WEAPON_TYPE_META: Record<
   bow: { name: '弓', damageType: 'ammo', tag: '蓄力', styleDesc: '以追踪箭标记目标，蓄满射出龙之箭' },
 };
 
-// 每一行代表同一怪物系列：全部30套均含【下位】（下位主线通关白炽龙前锻造）与【上位】（击败下位白炽龙解锁，消耗上位专属解包素材）双阶位！
+// 三轨数值预算（对齐《怪猎》正统取舍）：
+// 1. 纯物理（缠蛙/辟兽/护辟/暗器蛸）：同阶最高面板(+20~+38 Raw)，无抗性短板；
+// 2. 异常状态（毒/麻痹/爆破/睡眠）：牺牲基础面板(-12~-24 Raw)换取控场/固伤/2×眠斩；
+// 3. 五属性（火/水/雷/冰/龙）：中高面板+属性特化，克制弱点倍率爆发、打高抗吃亏。
 type Series = [prefix: string, raw: number, affinity: number, element: ElementType, value: number,
   main: string, secondary: string, skill: SkillId, defense: number];
 const series: Record<string, Series> = {
   hope: ['希望', 88, 0, 'none', 0, 'earth_crystal', 'monster_bone_s', 'attack_boost', 6],
-  chatacabra: ['缠蛙砂岩', 116, 0, 'none', 0, 'chatacabra_hide', 'chatacabra_jaw', 'defense_boost', 18],
+  chatacabra: ['缠蛙砂岩', 124, 0, 'none', 0, 'chatacabra_hide', 'chatacabra_jaw', 'defense_boost', 18],
   quematrice: ['炎尾烈焰', 114, 5, 'fire', 160, 'quematrice_scale', 'quematrice_igniter', 'attack_boost', 22],
   balahara: ['沙海涡流', 126, 5, 'water', 195, 'balahara_shell', 'balahara_pearl', 'element_boost', 28],
-  doshaguma: ['辟兽刚颚', 142, 0, 'none', 0, 'doshaguma_fur', 'doshaguma_fang', 'counterstrike', 36],
-  lala_barina: ['刺花蔷薇', 128, 20, 'none', 0, 'lala_barina_floret', 'scarlet_amber', 'critical_eye', 34],
+  doshaguma: ['辟兽刚颚', 158, -5, 'none', 0, 'doshaguma_fur', 'doshaguma_fang', 'counterstrike', 36],
+  lala_barina: ['刺花蔷薇', 120, 20, 'none', 0, 'lala_barina_floret', 'scarlet_amber', 'critical_eye', 34],
   rey_dau: ['煌雷苍鸣', 152, 10, 'thunder', 260, 'rey_dau_scale', 'rey_dau_plate', 'crit_element', 44],
-  rompopolo: ['沼喷蚀雾', 162, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 46],
+  rompopolo: ['沼喷蚀雾', 148, 5, 'none', 0, 'rompopolo_hide', 'dragonite_ore', 'burst', 46],
   uth_duna: ['波衣激流', 158, 5, 'water', 290, 'uth_duna_scale', 'uth_duna_gem', 'element_boost', 50],
-  ajarakan: ['赫猿熔拳', 170, 0, 'none', 0, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 52],
+  ajarakan: ['赫猿熔拳', 156, 5, 'none', 0, 'ajarakan_carapace', 'oil_sludge_core', 'partbreaker', 52],
   nu_udra: ['狱焰黑炎', 168, 5, 'fire', 330, 'nu_udra_tentacle', 'nu_udra_gem', 'resentment', 55],
   hirabami: ['风铗寒羽', 170, 15, 'ice', 270, 'hirabami_membrane', 'frost_crystal', 'focus', 56],
   gore: ['黑蚀黯影', 178, 25, 'dragon', 280, 'gore_scale', 'gore_feeler', 'critical_boost', 59],
   jin_dahaad: ['冻峰绝寒', 186, 0, 'ice', 360, 'jin_dahaad_plate', 'jin_dahaad_gem', 'agitator', 63],
   arkveld: ['锁刃孤影', 192, 5, 'dragon', 320, 'arkveld_chainblade', 'arkveld_gem', 'flayer', 65],
-  congalala: ['桃毛狂野', 124, 5, 'none', 0, 'congalala_pelt', 'congalala_claw', 'health_boost', 26],
-  gypceros: ['毒怪闪光', 128, 5, 'none', 0, 'gypceros_hide', 'gypceros_crest', 'defense_boost', 28],
+  congalala: ['桃毛狂野', 116, 5, 'none', 0, 'congalala_pelt', 'congalala_claw', 'health_boost', 26],
+  gypceros: ['毒怪闪光', 118, 5, 'none', 0, 'gypceros_hide', 'gypceros_crest', 'defense_boost', 28],
   yian_kut_ku: ['怪鸟烈焰', 136, 5, 'fire', 200, 'kut_ku_scale', 'kut_ku_ear', 'element_boost', 34],
-  rathian: ['雌火翠毒', 142, 10, 'none', 0, 'rathian_scale', 'rathian_spike', 'health_boost', 38],
-  nerscylla: ['影蛛寒螯', 148, 20, 'none', 0, 'nerscylla_shell', 'nerscylla_claw', 'critical_eye', 42],
+  rathian: ['雌火翠毒', 132, 10, 'none', 0, 'rathian_scale', 'rathian_spike', 'health_boost', 38],
+  nerscylla: ['影蛛寒螯', 138, 20, 'none', 0, 'nerscylla_shell', 'nerscylla_claw', 'critical_eye', 42],
   rathalos: ['火龙苍炎', 166, 15, 'fire', 300, 'rathalos_scale', 'rathalos_ruby', 'critical_boost', 52],
-  gravios: ['铠龙熔岩', 174, -5, 'none', 0, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 58],
+  gravios: ['铠龙熔岩', 166, -10, 'none', 0, 'gravios_carapace', 'gravios_medulla', 'defense_boost', 58],
   blangonga: ['雪狮冰牙', 172, 5, 'ice', 310, 'blangonga_pelt', 'blangonga_fang', 'agitator', 55],
-  guardian_doshaguma: ['护辟苍力', 164, 0, 'none', 0, 'g_doshaguma_fur', 'g_doshaguma_fang', 'counterstrike', 52],
+  guardian_doshaguma: ['护辟苍力', 186, -5, 'none', 0, 'g_doshaguma_fur', 'g_doshaguma_fang', 'counterstrike', 52],
   guardian_rathalos: ['护火白炎', 172, 15, 'fire', 320, 'g_rathalos_scale', 'g_rathalos_plate', 'weakness_exploit', 56],
   guardian_ebony_odogaron: ['护凶暗爪', 176, 20, 'dragon', 300, 'g_ebony_sinew', 'g_ebony_gem', 'burst', 58],
   guardian_fulgur_anjanath: ['护雷苍颚', 180, 15, 'thunder', 320, 'g_fulgur_pelt', 'g_fulgur_gem', 'maximum_might', 60],
-  xu_wu: ['暗器金刃', 182, 15, 'none', 0, 'xu_wu_hide', 'xu_wu_fang', 'attack_boost', 60],
+  xu_wu: ['暗器金刃', 202, 15, 'none', 0, 'xu_wu_hide', 'xu_wu_fang', 'attack_boost', 60],
   guardian_arkveld: ['护锁白垩', 190, 5, 'dragon', 340, 'g_arkveld_scale', 'g_arkveld_gem', 'flayer', 64],
   zoh_shia: ['白炽圣光', 198, 10, 'dragon', 360, 'zoh_shia_crystal', 'zoh_shia_gem', 'agitator', 68],
 };

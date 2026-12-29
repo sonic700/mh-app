@@ -923,6 +923,14 @@ it('怪猎经典4大异常状态（毒/麻痹/爆破/睡眠）：武器专属异
   expect(WEAPONS.ajarakan_glaive.status).toBe('blast');
   expect(WEAPONS.gravios_glaive.status).toBe('blast');
   expect(WEAPONS.nerscylla_glaive.status).toBe('sleep');
+  // Pure-physical raw weapons must have decisively higher True Raw than same-tier status weapons!
+  expect(WEAPONS.guardian_doshaguma_glaive.trueRaw).toBeGreaterThanOrEqual(
+    WEAPONS.rompopolo_glaive.trueRaw + 30
+  );
+  expect(WEAPONS.doshaguma_glaive.trueRaw).toBeGreaterThanOrEqual(
+    WEAPONS.rathian_glaive.trueRaw + 20
+  );
+  expect(WEAPONS.xu_wu_glaive.trueRaw).toBeGreaterThan(WEAPONS.arkveld_glaive.trueRaw);
 
   const makeCombatState = (weaponId: string): GameState => {
     const base = createInitialGameState(1000);
