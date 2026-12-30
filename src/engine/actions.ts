@@ -59,6 +59,7 @@ import {
   buildRecommendedLoadout,
   META_BUILD_TEMPLATES,
   optimizeDecorationsForGear,
+  type DesiredSkillBuildOptions,
   type SmartLoadoutMode,
 } from './loadouts';
 import {
@@ -422,10 +423,22 @@ export function applyAutoSocketDecorations(
 export function applyDesiredSkillsLoadout(
   state: GameState,
   desiredSkills: Partial<Record<SkillId, number>>,
-  options?: { keepWeapon?: boolean; lockCharmId?: string | null }
+  options?: DesiredSkillBuildOptions & { craftCharmIfNeeded?: boolean }
 ): GameState {
-  const res = buildLoadoutForDesiredSkills(state, desiredSkills, options);
-  const snapped = applyGearSnapshot(state, res.weaponId, res.equippedArmor, res.summary);
+  const allowCraft = options?.allowCraftableCharms !== false && Boolean(options?.craftCharmIfNeeded);
+  const res = buildLoadoutForDesiredSkills(state, desiredSkills, {
+    keepWeapon: options?.keepWeapon,
+    lockCharmId: options?.lockCharmId,
+    preferHighestGearLevel: options?.preferHighestGearLevel,
+    allowCraftableCharms: allowCraft,
+  });
+
+  let baseState = state;
+  if (allowCraft && res.craftableCharmId && !state.ownedArmorIds.includes(res.craftableCharmId)) {
+    baseState = craftOrEquipArmor(state, res.craftableCharmId);
+  }
+
+  const snapped = applyGearSnapshot(baseState, res.weaponId, res.equippedArmor, res.summary);
   const nextState: GameState = {
     ...snapped,
     armorDecorations: res.armorDecorations,

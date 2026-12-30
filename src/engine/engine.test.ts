@@ -34,6 +34,7 @@ import {
   unlockWeaponTalent,
 } from './actions';
 import { resolveWeapon } from './artian';
+import { buildLoadoutForDesiredSkills } from './loadouts';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from './weaponTalents';
 import { computeReactionRates } from './tactics';
 import { computeCrownSummary, getMonsterResearchInfo, rollMonsterSizeEncounter } from './crowns';
@@ -1221,4 +1222,79 @@ it('指定技能自动配装器 + 技能溢出检测与防溢出自动填孔：�
   expect(pStats.skills.element_boost).toBe(3);
   expect(pStats.skills.attack_boost ?? 0).toBeGreaterThanOrEqual(4);
   expect(Object.values(pStats.skillOverflows ?? {}).reduce((a, b) => a + (b ?? 0), 0)).toBe(0);
+});
+
+it('指定技能自动配装：默认优先最高装等防具 & 发现材料充足的未锻造护石时提示确认并支持一键锻造穿戴', () => {
+  const base = createInitialGameState(1000);
+  const state: GameState = {
+    ...base,
+    hr: 10,
+    zenny: 20000,
+    codex: {
+      ...base.codex,
+      zoh_shia: {
+        kills: 1,
+        highRankKills: 0,
+        temperedKills: 0,
+        partBreaks: 0,
+        tailSevers: 0,
+        fastestMs: null,
+      },
+    }, // High Rank unlocked
+    ownedWeaponIds: ['hope_longsword', 'arkveld_hr_longsword'],
+    equippedWeaponId: 'arkveld_hr_longsword',
+    // Mix of low-rank starter pieces (R1) + high-rank top-tier pieces (R6) — NO charm_crit owned yet!
+    ownedArmorIds: [
+      'hope_helm', 'hope_chest', 'hope_arms', 'hope_waist', 'hope_legs',
+      'chatacabra_helm', 'chatacabra_chest',
+      'arkveld_hr_helm', 'arkveld_hr_chest', 'arkveld_hr_arms', 'arkveld_hr_waist', 'arkveld_hr_legs',
+      'charm_botanist',
+    ],
+    equippedArmor: {
+      helm: 'hope_helm',
+      chest: 'hope_chest',
+      arms: 'hope_arms',
+      waist: 'hope_waist',
+      legs: 'hope_legs',
+      charm: 'charm_botanist',
+    },
+    materials: {
+      ...base.materials,
+      gore_scale_hr: 5,
+      rey_dau_scale_hr: 5,
+      ancient_wyvern_coin: 5,
+    },
+  };
+
+  // 1. Solver defaults to preferHighestGearLevel=true AND allowCraftableCharms=true:
+  //    Should upgrade all 5 armor slots to High Rank R6 Arkveld pieces AND recommend craftable `charm_crit`!
+  const preview = buildLoadoutForDesiredSkills(state, { weakness_exploit: 5, critical_boost: 3 });
+  expect(preview.equippedArmor.helm).toBe('arkveld_hr_helm');
+  expect(preview.equippedArmor.chest).toBe('arkveld_hr_chest');
+  expect(preview.equippedArmor.arms).toBe('arkveld_hr_arms');
+  expect(preview.equippedArmor.waist).toBe('arkveld_hr_waist');
+  expect(preview.equippedArmor.legs).toBe('arkveld_hr_legs');
+  expect(preview.craftableCharmId).toBe('charm_crit');
+
+  // 2. Applying WITHOUT crafting confirmation must NOT spend materials or equip unowned charm_crit
+  const noCraft = applyDesiredSkillsLoadout(
+    state,
+    { weakness_exploit: 5, critical_boost: 3 },
+    { keepWeapon: true, preferHighestGearLevel: true, allowCraftableCharms: false, craftCharmIfNeeded: false }
+  );
+  expect(noCraft.ownedArmorIds.includes('charm_crit')).toBe(false);
+  expect(noCraft.zenny).toBe(20000);
+  expect(noCraft.equippedArmor.helm).toBe('arkveld_hr_helm');
+
+  // 3. Applying WITH crafting confirmation atomically crafts charm_crit, deducts materials/zenny, and equips the build!
+  const crafted = applyDesiredSkillsLoadout(
+    state,
+    { weakness_exploit: 5, critical_boost: 3 },
+    { keepWeapon: true, preferHighestGearLevel: true, allowCraftableCharms: true, craftCharmIfNeeded: true }
+  );
+  expect(crafted.ownedArmorIds.includes('charm_crit')).toBe(true);
+  expect(crafted.equippedArmor.charm).toBe('charm_crit');
+  expect(crafted.zenny).toBe(20000 - 3400);
+  expect(crafted.materials.gore_scale_hr).toBe(2);
+  expect(computeHunterStats(crafted).skills.critical_boost).toBeGreaterThanOrEqual(2);
 });

@@ -1,13 +1,17 @@
-import { Check, Gem, Lock, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
+import { Check, Gem, Hammer, Lock, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
+import { ARMORS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SKILLS } from '../data/skills';
 import { canAfford } from '../engine/actions';
 import { resolveWeapon } from '../engine/artian';
 import { resolveArmor } from '../engine/charms';
-import { buildLoadoutForDesiredSkills } from '../engine/loadouts';
+import {
+  buildLoadoutForDesiredSkills,
+  type DesiredSkillBuildOptions,
+} from '../engine/loadouts';
 import { computeHunterStats, targetDps } from '../engine/stats';
 import type { ArmorSlot, GameState, SkillId } from '../types/game';
 
@@ -15,7 +19,7 @@ interface SkillBuildPlannerModalProps {
   state: GameState;
   onApplyDesiredBuild: (
     desiredSkills: Partial<Record<SkillId, number>>,
-    options: { keepWeapon: boolean; lockCharmId: string | null }
+    options: DesiredSkillBuildOptions & { craftCharmIfNeeded?: boolean }
   ) => void;
   onCraftDecoration: (decoId: string) => void;
   onInspectMaterial: (matId: string, neededQty?: number) => void;
@@ -96,7 +100,9 @@ export function SkillBuildPlannerModal({
     weakness_exploit: 5,
   });
   const [keepWeapon, setKeepWeapon] = useState(true);
+  const [preferHighestGearLevel, setPreferHighestGearLevel] = useState(true);
   const [lockCurrentCharm, setLockCurrentCharm] = useState(false);
+  const [confirmCraftCharmId, setConfirmCraftCharmId] = useState<string | null>(null);
 
   const selectedEntries = (Object.entries(desired) as Array<[SkillId, number]>).filter(
     ([, lv]) => lv > 0
@@ -107,8 +113,19 @@ export function SkillBuildPlannerModal({
     return buildLoadoutForDesiredSkills(state, desired, {
       keepWeapon,
       lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
+      preferHighestGearLevel,
+      allowCraftableCharms: true,
     });
-  }, [state, desired, keepWeapon, lockCurrentCharm, selectedEntries.length]);
+  }, [
+    state,
+    desired,
+    keepWeapon,
+    lockCurrentCharm,
+    preferHighestGearLevel,
+    selectedEntries.length,
+  ]);
+
+  const craftableCharm = preview?.craftableCharmId ? ARMORS[preview.craftableCharmId] ?? null : null;
 
   const previewStats = useMemo(() => {
     if (!preview) return null;
@@ -235,7 +252,15 @@ export function SkillBuildPlannerModal({
           </div>
 
           {/* Options */}
-          <div className="flex items-center gap-3 text-[10px] text-[#dfd5c1] px-0.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#dfd5c1] px-0.5">
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={preferHighestGearLevel}
+                onChange={(e) => setPreferHighestGearLevel(e.target.checked)}
+              />
+              优先最高装等
+            </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -359,13 +384,27 @@ export function SkillBuildPlannerModal({
               <div className="grid grid-cols-3 gap-1 text-[9px]">
                 {(['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const).map((slot) => {
                   const piece = resolveArmor(state, preview.equippedArmor[slot]);
+                  const needsCraft =
+                    slot === 'charm' &&
+                    Boolean(preview.craftableCharmId && piece?.id === preview.craftableCharmId);
                   return (
                     <div
                       key={slot}
-                      className="px-1.5 py-1 rounded bg-white/5 border border-white/6 truncate"
+                      className={`px-1.5 py-1 rounded border truncate ${
+                        needsCraft
+                          ? 'bg-amber-500/18 border-amber-400/60'
+                          : 'bg-white/5 border-white/6'
+                      }`}
                     >
-                      <span className="text-[#9b9589] mr-1">{SLOT_SHORT[slot]}</span>
-                      <span className="text-[#f4ead6] font-semibold">
+                      <span className="text-[#9b9589] mr-1">
+                        {SLOT_SHORT[slot]}
+                        {needsCraft ? '🔨' : ''}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          needsCraft ? 'text-amber-200' : 'text-[#f4ead6]'
+                        }`}
+                      >
                         {piece ? piece.name.replace('α', '') : '空'}
                       </span>
                     </div>
@@ -373,16 +412,30 @@ export function SkillBuildPlannerModal({
                 })}
               </div>
 
+              {craftableCharm && (
+                <div className="px-2 py-1.5 rounded-lg bg-amber-500/14 border border-amber-400/45 text-[9.5px] text-amber-100 leading-snug flex items-start gap-1.5">
+                  <Hammer className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                  <span>
+                    此方案包含未锻造护石 <strong className="text-[#fff2cf]">【{craftableCharm.name}】</strong>
+                    （
+                    {(Object.entries(craftableCharm.skills) as Array<[SkillId, number]>)
+                      .map(([sid, lv]) => `${SKILLS[sid].name}+${lv}`)
+                      .join(' · ')}
+                    ），背包材料已充足！点击下方应用会弹窗询问是否锻造。
+                  </span>
+                </div>
+              )}
+
               {/* Socketed Jewels Breakdown (Shows exact skill on each jewel!) */}
               {previewSocketSummary.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
-                  <span className="text-[9px] text-sky-300 font-bold self-center">已自动嵌珠：</span>
+                  <span className="text-[9px] text-sky-300 font-bold self-center">已嵌珠技能：</span>
                   {previewSocketSummary.map(({ deco, qty }) => (
                     <span
                       key={deco.id}
                       className="px-1.5 py-0.5 rounded bg-sky-500/14 border border-sky-400/35 text-[9px] text-sky-100 font-semibold tabular-nums"
                     >
-                      {deco.name.replace(/【\d】/, '')}({SKILLS[deco.skillId].name}+{deco.skillLevel})×{qty}
+                      {SKILLS[deco.skillId].name}+{deco.skillLevel * qty} ({deco.name.replace(/【\d】/, '')}×{qty})
                     </span>
                   ))}
                 </div>
@@ -507,9 +560,17 @@ export function SkillBuildPlannerModal({
             type="button"
             disabled={!preview}
             onClick={() => {
+              if (!preview) return;
+              if (preview.craftableCharmId && ARMORS[preview.craftableCharmId]) {
+                setConfirmCraftCharmId(preview.craftableCharmId);
+                return;
+              }
               onApplyDesiredBuild(desired, {
                 keepWeapon,
                 lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
+                preferHighestGearLevel,
+                allowCraftableCharms: false,
+                craftCharmIfNeeded: false,
               });
               onClose();
             }}
@@ -518,9 +579,109 @@ export function SkillBuildPlannerModal({
             <Check className="w-4 h-4" />
             {selectedEntries.length === 0
               ? '请先选择至少 1 个目标技能'
-              : '⚡ 一键应用配装并自动防溢出填孔'}
+              : craftableCharm
+                ? `🔨 一键应用配装（含待锻造护石：${craftableCharm.name}）`
+                : '⚡ 一键应用配装并自动防溢出填孔'}
           </button>
         </div>
+
+        {/* Confirm Crafting Required Charm Modal */}
+        {confirmCraftCharmId && ARMORS[confirmCraftCharmId] && (() => {
+          const targetCharm = ARMORS[confirmCraftCharmId];
+          return (
+            <div
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
+              onClick={() => setConfirmCraftCharmId(null)}
+            >
+              <div
+                className="w-full max-w-[348px] rounded-2xl bg-gradient-to-b from-[#251d14] via-[#171820] to-[#121319] border border-[#f2c97d]/65 p-4 shadow-[0_0_28px_rgba(242,201,125,0.35)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center gap-1.5 text-sm font-black text-[#fff3d6]">
+                  <Hammer className="w-4 h-4 text-amber-300 shrink-0" />
+                  是否锻造配装所需护石？
+                </div>
+                <p className="mt-1.5 text-[11px] text-[#dfd5c1] leading-relaxed">
+                  当前最优配装需要尚未打造的{' '}
+                  <strong className="text-[#f7dca0]">【{targetCharm.name}】</strong>（R{targetCharm.rarity}），你背包里的素材和金钱已足够！是否直接打造并穿上？
+                </p>
+
+                <div className="mt-2.5 p-2.5 rounded-xl bg-black/45 border border-white/10 flex flex-col gap-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {(Object.entries(targetCharm.skills) as Array<[SkillId, number]>).map(
+                      ([sid, lv]) => (
+                        <span
+                          key={sid}
+                          className="px-1.5 py-0.5 rounded bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[10px] font-bold text-[#fde6a4]"
+                        >
+                          {SKILLS[sid].name} Lv.{lv}
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
+                      {targetCharm.craftCost.zenny}z
+                    </span>
+                    {Object.entries(targetCharm.craftCost.materials).map(([matId, need]) => (
+                      <span
+                        key={matId}
+                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold"
+                      >
+                        {MATERIALS[matId]?.name ?? matId} {state.materials[matId] ?? 0}/{need}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyDesiredBuild(desired, {
+                        keepWeapon,
+                        lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
+                        preferHighestGearLevel,
+                        allowCraftableCharms: true,
+                        craftCharmIfNeeded: true,
+                      });
+                      setConfirmCraftCharmId(null);
+                      onClose();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#d6a34a] to-[#f2c97d] text-[#141008] text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Hammer className="w-3.5 h-3.5" />
+                    确认锻造【{targetCharm.name}】并应用配装
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyDesiredBuild(desired, {
+                        keepWeapon,
+                        lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
+                        preferHighestGearLevel,
+                        allowCraftableCharms: false,
+                        craftCharmIfNeeded: false,
+                      });
+                      setConfirmCraftCharmId(null);
+                      onClose();
+                    }}
+                    className="w-full py-2 rounded-xl bg-white/10 border border-white/15 text-[#eee5d2] text-[11px] font-bold active:scale-95 transition"
+                  >
+                    暂不锻造（仅用已有装备配装）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCraftCharmId(null)}
+                    className="w-full py-1.5 rounded-xl text-[#9b9589] text-[11px] font-semibold"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

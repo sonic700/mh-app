@@ -365,7 +365,7 @@ export function CharmMeldingPanel({
                           >
                             {SLOT_ICON[slotSize]}{' '}
                             {sockDeco
-                              ? `${sockDeco.name.replace(/【\d】/, '')}·${SKILLS[sockDeco.skillId].name}+${sockDeco.skillLevel}`
+                              ? `${SKILLS[sockDeco.skillId].name}+${sockDeco.skillLevel} (${sockDeco.name.replace(/【\d】/, '')})`
                               : '空孔'}
                           </button>
                         );

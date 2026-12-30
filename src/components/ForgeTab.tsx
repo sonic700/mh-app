@@ -257,12 +257,27 @@ export function ForgeTab({
   const hasWindSet = stats.activeSetBonuses.some((s) => s.id === 'hirabami' && s.pieces >= 4);
   const reactionRates = computeReactionRates(state, equippedWeapon.type, hasWindSet);
 
+  const summarizeDecoSkills = (decoIds: Array<string | null> | undefined): string[] => {
+    if (!decoIds || decoIds.length === 0) return [];
+    const counts = new Map<string, number>();
+    for (const did of decoIds) {
+      if (!did) continue;
+      const d = DECORATIONS[did];
+      if (!d) continue;
+      const skName = SKILLS[d.skillId]?.name ?? d.name;
+      counts.set(skName, (counts.get(skName) ?? 0) + d.skillLevel);
+    }
+    return Array.from(counts.entries()).map(([name, lv]) => `${name}+${lv}`);
+  };
+
+  const equippedWeaponDecoSkills = summarizeDecoSkills(state.weaponDecorations?.[equippedWeapon.id]);
+
   const renderSlotChip = (slot: ArmorSlot) => {
     const id = state.equippedArmor[slot];
     const item = resolveArmor(state, id);
     const armEnh = item && item.slot !== 'charm' ? (state.armorEnhanceLevels?.[item.id] ?? 0) : 0;
     const totalDef = item ? item.defense + (item.slot !== 'charm' ? armorDefenseBonus(item.rarity, armEnh) : 0) : 0;
-    const socketedCnt = item ? (state.armorDecorations?.[item.id]?.filter(Boolean).length ?? 0) : 0;
+    const socketSkills = item ? summarizeDecoSkills(state.armorDecorations?.[item.id]) : [];
     const accent = item ? (SET_ACCENT_COLOR[item.setKey] ?? '#d6a34a') : '#524e47';
     return (
       <button
@@ -283,12 +298,20 @@ export function ForgeTab({
             {armEnh > 0 ? `+${armEnh}` : ''}
           </span>
           <span className="text-[#8e887b] tabular-nums">
-            {item ? `防${totalDef}${socketedCnt > 0 ? `·💎${socketedCnt}` : ''}` : '--'}
+            {item ? `防${totalDef}` : '--'}
           </span>
         </div>
         <div className="text-[10px] font-semibold text-[#eee5d2] truncate mt-0.5">
           {item ? item.name.replace('α', '') : '未穿戴'}
         </div>
+        {socketSkills.length > 0 && (
+          <div
+            className="text-[8px] font-bold text-sky-300 truncate mt-0.5 leading-tight"
+            title={`已嵌技能：${socketSkills.join(' · ')}`}
+          >
+            💎 {socketSkills.join('·')}
+          </div>
+        )}
       </button>
     );
   };
@@ -467,6 +490,14 @@ export function ForgeTab({
                 <div className="text-[8px] text-[#a8a194] truncate leading-tight">
                   {equippedWeapon.isArtian ? 'R8机械' : WEAPON_TYPE_META[equippedWeapon.type].name} · {SHARPNESS_META[equippedWeapon.sharpness].label}
                 </div>
+                {equippedWeaponDecoSkills.length > 0 && (
+                  <div
+                    className="text-[7.5px] font-bold text-sky-300 truncate leading-tight mt-0.5"
+                    title={`武器嵌石技能：${equippedWeaponDecoSkills.join(' · ')}`}
+                  >
+                    💎 {equippedWeaponDecoSkills.join('·')}
+                  </div>
+                )}
               </div>
             </button>
           </div>
@@ -1470,7 +1501,7 @@ export function ForgeTab({
                             >
                               {SLOT_ICON[slotSize]}{' '}
                               {sockDeco
-                                ? `${sockDeco.name.replace(/【\d】/, '')}·${SKILLS[sockDeco.skillId].name}+${sockDeco.skillLevel}`
+                                ? `${SKILLS[sockDeco.skillId].name}+${sockDeco.skillLevel} (${sockDeco.name.replace(/【\d】/, '')})`
                                 : '空孔位'}
                             </button>
                           );
