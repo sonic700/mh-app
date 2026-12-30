@@ -26,7 +26,6 @@ import { MAX_MELDED_CHARMS } from '../charms';
 import {
   getMasteryLevelForExp,
   getTotalTalentPointsForLevel,
-  TIER_SPENT_REQUIREMENTS,
 } from '../weaponTalents';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -355,12 +354,20 @@ export function restoreWeaponTalents(
         .sort((a, b) => a.tier - b.tier);
 
       const clean: string[] = [];
+      const usedChoiceGroups = new Set<string>();
       let spent = 0;
       for (const node of uniqueNodes) {
         if (node.tier > 0 && rootNode && !clean.includes(rootNode.id)) continue;
-        if (spent < TIER_SPENT_REQUIREMENTS[node.tier]) continue;
+        if (node.tier >= 2) {
+          const hasPrev = tree.nodes.some(
+            (n) => n.branch === node.branch && n.tier === node.tier - 1 && clean.includes(n.id)
+          );
+          if (!hasPrev) continue;
+        }
+        if (node.choiceGroup && usedChoiceGroups.has(node.choiceGroup)) continue;
         if (spent + node.cost > maxPoints) continue;
         clean.push(node.id);
+        if (node.choiceGroup) usedChoiceGroups.add(node.choiceGroup);
         spent += node.cost;
       }
       if (clean.length > 0) weaponTalents[type] = clean;

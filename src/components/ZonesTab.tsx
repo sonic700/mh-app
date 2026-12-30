@@ -22,7 +22,8 @@ import { ZONE_ORDER, ZONES } from '../data/zones';
 import { resolveWeapon } from '../engine/artian';
 import { computeCrownSummary, getMonsterResearchInfo } from '../engine/crowns';
 import { INVESTIGATION_MODIFIER_META, INVESTIGATION_REFRESH_COST } from '../engine/investigations';
-import { computeHunterStats, DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, matchText, recommendedDefense } from '../engine/stats';
+import { diagnoseMonsterMatchup, formatDurationSec } from '../engine/matchupDiagnosis';
+import { bossWallProfile, computeHunterStats, DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, matchText, recommendedDefense } from '../engine/stats';
 import type { GameState, HuntDifficulty, ZoneId } from '../types/game';
 import { MonsterIcon } from './sprites/ArtSprites';
 
@@ -496,10 +497,12 @@ export function ZonesTab({
 
           const immunities = immuneElements(m);
           const resisted = weapon.element !== 'none' && (m.elemHitzones[weapon.element] ?? 0) === 0;
-          const scaledHp = Math.round(m.maxHp * diffMeta.hpMult);
+          const bossWall = bossWallProfile(m);
+          const scaledHp = Math.round(m.maxHp * diffMeta.hpMult * bossWall.hpBonusMult);
           const scaledZenny = Math.round(m.zennyReward * diffMeta.rewardMult);
           const recDef = recommendedDefense(m, state.difficulty);
           const underGeared = stats.defense < recDef;
+          const diag = diagnoseMonsterMatchup(state, m.id, state.difficulty);
 
           return (
             <div
@@ -534,6 +537,28 @@ export function ZonesTab({
                     <span className="text-[10px] text-[#eab85c] font-bold tabular-nums shrink-0">
                       +{scaledZenny}z
                     </span>
+                  </div>
+
+                  {/* Live Win-Rate + Estimated Kill Time + Boss Shell Pill */}
+                  <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[9.5px] tabular-nums">
+                    <span
+                      className="px-1.5 py-[1px] rounded font-black"
+                      style={{
+                        color: diag.verdictColor,
+                        backgroundColor: `${diag.verdictColor}20`,
+                        border: `1px solid ${diag.verdictColor}50`,
+                      }}
+                    >
+                      胜算 {diag.winChancePct}% · {diag.verdictLabel}
+                    </span>
+                    <span className="text-[#c5bdb0]">
+                      预计 {formatDurationSec(diag.estKillSec)} · 挨打 {diag.avgHitTaken}
+                    </span>
+                    {bossWall.shellLabel && (
+                      <span className="px-1 py-[0.5px] rounded bg-purple-500/20 text-purple-200 font-bold text-[8.5px]">
+                        🪨 破位前{bossWall.shellLabel}
+                      </span>
+                    )}
                   </div>
 
                   {/* Exact Datamined Physical & Per-Part Hitzones */}

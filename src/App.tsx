@@ -61,6 +61,12 @@ import {
   resolveRandomEventChoice,
   stepGameState,
 } from './engine/simulation';
+import { resolveWeapon } from './engine/artian';
+import {
+  diagnoseMonsterMatchup,
+  formatDurationSec,
+  type DiagnosisActionTarget,
+} from './engine/matchupDiagnosis';
 import { playCrownChime, playLootFanfare, playTurfWarRoar } from './engine/soundFx';
 import { computeHunterStats } from './engine/stats';
 import { clearGameState, importSaveCode, loadGameState, saveGameState } from './engine/storage';
@@ -92,6 +98,74 @@ export function App() {
     materialId: string;
     neededQty?: number;
   } | null>(null);
+  const [powerToast, setPowerToast] = useState<{
+    id: number;
+    monsterName: string;
+    winBefore: number;
+    winAfter: number;
+    secBefore: number;
+    secAfter: number;
+    hitBefore: number;
+    hitAfter: number;
+    dpsBefore: number;
+    dpsAfter: number;
+    brokeDefenseWall: boolean;
+  } | null>(null);
+  const powerToastTimerRef = useRef<number | null>(null);
+
+  const applyWithPowerFeedback = (updater: (prev: GameState) => GameState) => {
+    setState((prev) => {
+      const targetId = prev.combat?.monsterId ?? prev.targetMonsterId ?? 'chatacabra';
+      const diff = prev.combat?.difficulty ?? prev.difficulty;
+      const before = diagnoseMonsterMatchup(prev, targetId, diff);
+      const next = updater(prev);
+      if (next === prev) return prev;
+      const after = diagnoseMonsterMatchup(next, targetId, next.combat?.difficulty ?? next.difficulty);
+      const changed =
+        after.winChancePct !== before.winChancePct ||
+        Math.abs(after.estKillSec - before.estKillSec) >= 2 ||
+        Math.abs(after.avgHitTaken - before.avgHitTaken) >= 2 ||
+        Math.abs(after.effectiveDps - before.effectiveDps) >= 3;
+      if (changed) {
+        const brokeDefenseWall = before.tierGapMult > 1.05 && after.tierGapMult <= 1.01;
+        window.setTimeout(() => {
+          setPowerToast({
+            id: Date.now(),
+            monsterName: after.monsterName,
+            winBefore: before.winChancePct,
+            winAfter: after.winChancePct,
+            secBefore: before.estKillSec,
+            secAfter: after.estKillSec,
+            hitBefore: before.avgHitTaken,
+            hitAfter: after.avgHitTaken,
+            dpsBefore: Math.round(before.effectiveDps),
+            dpsAfter: Math.round(after.effectiveDps),
+            brokeDefenseWall,
+          });
+          if (powerToastTimerRef.current !== null) {
+            window.clearTimeout(powerToastTimerRef.current);
+          }
+          powerToastTimerRef.current = window.setTimeout(() => {
+            setPowerToast(null);
+          }, 4600);
+        }, 0);
+      }
+      return next;
+    });
+  };
+
+  const handleDiagnosisAction = (target: DiagnosisActionTarget) => {
+    if (target === 'forge_armor' || target === 'forge_weapon') {
+      setActiveTab('forge');
+    } else if (target === 'skill_planner') {
+      setActiveTab('forge');
+      setSkillPlannerOpen(true);
+    } else if (target === 'talent_tree') {
+      setTalentModalWeapon(resolveWeapon(stateRef.current, stateRef.current.equippedWeaponId).type);
+    } else if (target === 'npcs') {
+      setActiveTab('npcs');
+    }
+  };
   const nightParadeOpenRef = useRef(nightParadeOpen);
   useEffect(() => {
     nightParadeOpenRef.current = nightParadeOpen;
@@ -311,6 +385,63 @@ export function App() {
           </div>
         )}
 
+        {/* Live Power-Up Delta Toast (Instant Combat Feedback on Any Gear/Talent/Jewel Upgrade!) */}
+        {powerToast && (() => {
+          const winDelta = powerToast.winAfter - powerToast.winBefore;
+          const secDelta = powerToast.secAfter - powerToast.secBefore;
+          const hitDelta = powerToast.hitAfter - powerToast.hitBefore;
+          const improved = winDelta > 0 || secDelta < 0 || hitDelta < 0 || powerToast.dpsAfter > powerToast.dpsBefore;
+          return (
+            <button
+              type="button"
+              onClick={() => setPowerToast(null)}
+              className={`shrink-0 mx-2.5 mt-1.5 px-2.5 py-1.5 rounded-xl border text-left transition active:scale-[0.98] ${
+                improved
+                  ? 'bg-gradient-to-r from-emerald-950/90 via-[#1a221d] to-amber-950/85 border-emerald-400/60 shadow-[0_0_16px_rgba(52,211,153,0.25)]'
+                  : 'bg-[#1c1816]/95 border-amber-400/45'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5 text-[10px] tabular-nums">
+                <span className={`font-black ${improved ? 'text-emerald-300' : 'text-amber-200'}`}>
+                  {improved ? '⬆ 实战变强' : '📊 实战变动'} · 对【{powerToast.monsterName}】
+                </span>
+                {powerToast.brokeDefenseWall && (
+                  <span className="px-1.5 py-[0.5px] rounded bg-amber-400 text-[#181004] text-[8.5px] font-black">
+                    🛡 破除越阶重伤!
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] tabular-nums text-[#eee5d2]">
+                <span>
+                  胜算 {powerToast.winBefore}% →{' '}
+                  <strong className={winDelta > 0 ? 'text-emerald-300' : winDelta < 0 ? 'text-rose-300' : ''}>
+                    {powerToast.winAfter}%
+                  </strong>
+                  {winDelta !== 0 && (
+                    <span className={winDelta > 0 ? 'text-emerald-300 ml-0.5' : 'text-rose-300 ml-0.5'}>
+                      ({winDelta > 0 ? `+${winDelta}%` : `${winDelta}%`})
+                    </span>
+                  )}
+                </span>
+                <span>
+                  击杀 {formatDurationSec(powerToast.secBefore)} →{' '}
+                  <strong className={secDelta < 0 ? 'text-emerald-300' : secDelta > 0 ? 'text-rose-300' : ''}>
+                    {formatDurationSec(powerToast.secAfter)}
+                  </strong>
+                </span>
+                {hitDelta !== 0 && (
+                  <span>
+                    挨打 {powerToast.hitBefore} →{' '}
+                    <strong className={hitDelta < 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                      {powerToast.hitAfter}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })()}
+
         {/* Scrollable Viewport Body */}
         <main className="flex-1 overflow-y-auto wilds-scroll bg-[#0d0e11]">
           {activeTab === 'hunt' && (
@@ -324,6 +455,8 @@ export function App() {
               onSetDifficulty={(d) => setState((prev) => setHuntDifficulty(prev, d))}
               onUsePotion={() => setState((prev) => manualUsePotion(prev))}
               onDismissVictory={() => setState((prev) => ({ ...prev, lastVictory: null }))}
+              onDismissDefeat={() => setState((prev) => ({ ...prev, lastDefeat: null }))}
+              onDiagnosisAction={handleDiagnosisAction}
               onFireSos={() => setState((prev) => fireSosFlare(prev))}
               onToggleAutoSos={() =>
                 setState((prev) => ({ ...prev, autoSosOnDanger: !prev.autoSosOnDanger }))
@@ -370,36 +503,38 @@ export function App() {
             <ForgeTab
               state={state}
               stats={stats}
-              onCraftOrEquipWeapon={(wid) => setState((prev) => craftOrEquipWeapon(prev, wid))}
-              onEnhanceWeapon={(wid) => setState((prev) => enhanceEquippedWeapon(prev, wid))}
-              onEnhanceArmor={(aid) => setState((prev) => enhanceArmor(prev, aid))}
+              onCraftOrEquipWeapon={(wid) => applyWithPowerFeedback((prev) => craftOrEquipWeapon(prev, wid))}
+              onEnhanceWeapon={(wid) => applyWithPowerFeedback((prev) => enhanceEquippedWeapon(prev, wid))}
+              onEnhanceArmor={(aid) => applyWithPowerFeedback((prev) => enhanceArmor(prev, aid))}
               onCraftDecoration={(did) => setState((prev) => craftDecoration(prev, did))}
               onSocketDecoration={(aid, slotIdx, did) =>
-                setState((prev) => socketDecoration(prev, aid, slotIdx, did))
+                applyWithPowerFeedback((prev) => socketDecoration(prev, aid, slotIdx, did))
               }
-              onUnequip={(slot) => setState(prev => unequipArmorSlot(prev, slot))}
-              onCraftOrEquipArmor={(aid) => setState((prev) => craftOrEquipArmor(prev, aid))}
+              onUnequip={(slot) => applyWithPowerFeedback((prev) => unequipArmorSlot(prev, slot))}
+              onCraftOrEquipArmor={(aid) => applyWithPowerFeedback((prev) => craftOrEquipArmor(prev, aid))}
               onSaveLoadout={(name, overwriteId) =>
                 setState((prev) => saveEquipmentLoadout(prev, name, overwriteId))
               }
-              onApplyLoadout={(id) => setState((prev) => applyEquipmentLoadout(prev, id))}
+              onApplyLoadout={(id) => applyWithPowerFeedback((prev) => applyEquipmentLoadout(prev, id))}
               onDeleteLoadout={(id) => setState((prev) => deleteEquipmentLoadout(prev, id))}
               onApplyRecommended={(mode, opts) =>
-                setState((prev) => applyRecommendedLoadout(prev, mode, opts))
+                applyWithPowerFeedback((prev) => applyRecommendedLoadout(prev, mode, opts))
               }
               onAutoSocketDecorations={() =>
-                setState((prev) => applyAutoSocketDecorations(prev, 'target_dps'))
+                applyWithPowerFeedback((prev) => applyAutoSocketDecorations(prev, 'target_dps'))
               }
               onOpenSkillPlanner={() => setSkillPlannerOpen(true)}
-              onApplyMetaTemplate={(tplId) => setState((prev) => applyMetaBuildTemplate(prev, tplId))}
+              onApplyMetaTemplate={(tplId) =>
+                applyWithPowerFeedback((prev) => applyMetaBuildTemplate(prev, tplId))
+              }
               onCraftArtian={(type, element, partBonus, customName) =>
                 setState((prev) => craftArtianWeapon(prev, type, element, partBonus, customName))
               }
-              onReinforceArtian={(aid) => setState((prev) => reinforceArtianWeapon(prev, aid))}
-              onResetArtianRolls={(aid) => setState((prev) => resetArtianRolls(prev, aid))}
+              onReinforceArtian={(aid) => applyWithPowerFeedback((prev) => reinforceArtianWeapon(prev, aid))}
+              onResetArtianRolls={(aid) => applyWithPowerFeedback((prev) => resetArtianRolls(prev, aid))}
               onDismantleArtian={(aid) => setState((prev) => dismantleArtianWeapon(prev, aid))}
               onSocketWeaponDecoration={(wid, slotIdx, did) =>
-                setState((prev) => socketWeaponDecoration(prev, wid, slotIdx, did))
+                applyWithPowerFeedback((prev) => socketWeaponDecoration(prev, wid, slotIdx, did))
               }
               onMeldCharms={(tier, count) => setState((prev) => meldCharms(prev, tier, count))}
               onToggleCharmLock={(cid) => setState((prev) => toggleCharmLock(prev, cid))}
@@ -415,7 +550,7 @@ export function App() {
           {activeTab === 'npcs' && (
             <NpcsTab
               state={state}
-              onSelectNpc={(nid) => setState((prev) => selectSupportNpc(prev, nid))}
+              onSelectNpc={(nid) => applyWithPowerFeedback((prev) => selectSupportNpc(prev, nid))}
             />
           )}
 
@@ -522,13 +657,15 @@ export function App() {
           />
         )}
 
-        {/* 14-Weapon 3-Branch Talent Tree Modal */}
+        {/* 14-Weapon Wide Diamond 2-Choice Talent Tree Modal */}
         {talentModalWeapon && (
           <WeaponTalentTreeModal
             state={state}
             initialWeaponType={talentModalWeapon}
-            onUnlockTalent={(wt, nodeId) => setState((prev) => unlockWeaponTalent(prev, wt, nodeId))}
-            onResetTalents={(wt) => setState((prev) => resetWeaponTalents(prev, wt))}
+            onUnlockTalent={(wt, nodeId) =>
+              applyWithPowerFeedback((prev) => unlockWeaponTalent(prev, wt, nodeId))
+            }
+            onResetTalents={(wt) => applyWithPowerFeedback((prev) => resetWeaponTalents(prev, wt))}
             onClose={() => setTalentModalWeapon(null)}
           />
         )}
@@ -538,7 +675,9 @@ export function App() {
           <SkillBuildPlannerModal
             state={state}
             onApplyDesiredBuild={(desiredSkills, opts) =>
-              setState((prev) => applyDesiredSkillsLoadout(prev, desiredSkills, opts))
+              applyWithPowerFeedback((prev) =>
+                applyDesiredSkillsLoadout(prev, desiredSkills, opts)
+              )
             }
             onCraftDecoration={(decoId) => setState((prev) => craftDecoration(prev, decoId))}
             onInspectMaterial={(matId, neededQty) => setInspectMaterial({ materialId: matId, neededQty })}

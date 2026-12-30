@@ -41,6 +41,7 @@ import type {
   ZoneId,
 } from '../types/game';
 import {
+  bossWallProfile,
   DIFFICULTY_META, elementMatch, matchText, targetDps,
   calculateHunterHit,
   calculateMonsterHit,
@@ -113,7 +114,9 @@ function createCombatState(
     encounterCtx?.record,
     encounterCtx?.rng ?? Math.random
   );
-  const maxHp = Math.round(monster.maxHp * diff.hpMult * sizeRoll.hpMult);
+  const maxHp = Math.round(
+    monster.maxHp * diff.hpMult * bossWallProfile(monster).hpBonusMult * sizeRoll.hpMult
+  );
   const startHp = Math.max(1, Math.round(maxHp * hpRatio));
   const mods = activeInv?.contract.modifiers ?? [];
   const baseLimit = BATTLE_LIMIT_MS[source][difficulty];
@@ -840,6 +843,7 @@ function finalizeVictory(
     );
   }
 
+  state.lastDefeat = null;
   state.lastVictory = {
     id: makeId('vic'),
     monsterId: monster.id,
@@ -1027,6 +1031,20 @@ export function stepGameState(
         state.logs = pushLog(state.logs, hunt ? 'danger' : 'system', hunt
           ? '【讨伐超时】' + name + ' 未被击败，任务失败，重新寻迹。'
           : '【怪物离场】' + name + ' 离开了原野，未获得讨伐奖励。', now);
+      }
+      if (hunt) {
+        state.lastDefeat = {
+          id: makeId('def'),
+          monsterId: c.monsterId,
+          monsterName: name,
+          difficulty: c.difficulty,
+          reason: 'timeout',
+          elapsedMs: c.limitMs,
+          remainingHpPct: Math.max(1, Math.round((c.monsterHp / Math.max(1, c.monsterMaxHp)) * 100)),
+          cartsUsed: c.cartsUsed,
+          maxCarts: c.maxCarts,
+          partBroken: c.partBroken,
+        };
       }
       state.combat = null;
       if (state.phase !== 'resting') {
@@ -2771,7 +2789,19 @@ export function stepGameState(
       state.phaseDurationMs = RESTING_DURATION_MS;
 
       if (nextCarts >= combat.maxCarts) {
-        // 猫车上限任务失败！中断连猎狂热
+        // 猫车上限任务失败！中断连猎狂热并记录死因复盘
+        state.lastDefeat = {
+          id: makeId('def'),
+          monsterId: combat.monsterId,
+          monsterName: monster.name,
+          difficulty: combat.difficulty,
+          reason: 'carts',
+          elapsedMs: combat.elapsedMs,
+          remainingHpPct: Math.max(1, Math.round((combat.monsterHp / Math.max(1, combat.monsterMaxHp)) * 100)),
+          cartsUsed: nextCarts,
+          maxCarts: combat.maxCarts,
+          partBroken: combat.partBroken,
+        };
         state.combat = null;
         state.huntStreak = 0;
         if (state.activeInvestigation) {

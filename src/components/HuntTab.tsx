@@ -28,6 +28,11 @@ import { cycleStatus } from '../engine/weaponMechanics';
 import { WEAPON_MECHANICS } from '../data/weaponBuilds';
 import { ZONES } from '../data/zones';
 import { INVESTIGATION_MODIFIER_META } from '../engine/investigations';
+import {
+  diagnoseMonsterMatchup,
+  formatDurationSec,
+  type DiagnosisActionTarget,
+} from '../engine/matchupDiagnosis';
 import { DIFFICULTY_META, ELEMENT_META, isDifficultyUnlocked, SHARPNESS_META, STATUS_META, matchText, recommendedDefense, targetDps } from '../engine/stats';
 import type {
   EncounterPolicy,
@@ -55,6 +60,8 @@ interface HuntTabProps {
   onSetDifficulty: (diff: HuntDifficulty) => void;
   onUsePotion: () => void;
   onDismissVictory: () => void;
+  onDismissDefeat: () => void;
+  onDiagnosisAction: (target: DiagnosisActionTarget) => void;
   onFireSos: () => void;
   onToggleAutoSos: () => void;
   onResolveEvent: (choiceIndex: 0 | 1) => void;
@@ -94,6 +101,8 @@ export function HuntTab({
   onSetDifficulty,
   onUsePotion,
   onDismissVictory,
+  onDismissDefeat,
+  onDiagnosisAction,
   onFireSos,
   onToggleAutoSos,
   onResolveEvent,
@@ -111,11 +120,19 @@ export function HuntTab({
   const weapon = resolveWeapon(state, state.equippedWeaponId);
   const [showTactics, setShowTactics] = useState(false);
   const [showHitzones, setShowHitzones] = useState(false);
+  const [showDiagnosis, setShowDiagnosis] = useState<boolean | null>(null);
   const tactics = currentTactics(state, weapon.type);
   const sharpMeta = SHARPNESS_META[stats.sharpness];
 
   const combat = state.combat;
   const monster = combat ? MONSTERS[combat.monsterId] : MONSTERS[state.targetMonsterId];
+  const diagnosis = monster
+    ? diagnoseMonsterMatchup(state, monster.id, combat?.difficulty ?? state.difficulty)
+    : null;
+  const defeatDiagnosis = state.lastDefeat
+    ? diagnoseMonsterMatchup(state, state.lastDefeat.monsterId, state.lastDefeat.difficulty)
+    : null;
+  const diagnosisExpanded = showDiagnosis ?? (diagnosis?.verdict === 'danger');
 
   const effectiveDps = monster && (combat || state.mode === 'hunt') ? targetDps(stats, monster) : null;
   const tripLimit = combat ? tripThreshold(monster, combat.trips, DIFFICULTY_META[combat.difficulty].hpMult) : 0;
@@ -370,7 +387,154 @@ export function HuntTab({
       {/* 2. Live Animated Wilds Battle & Exploration Stage */}
       <BattleStage state={state} floatingDamages={floatingDamages} />
 
-      {/* 2-B. QUEST CLEAR / CAPTURED Highlight Banner */}
+      {/* 2-A. QUEST FAILED / CART CAUSE DIAGNOSIS BANNER */}
+      {state.lastDefeat && defeatDiagnosis && (
+        <section className="rounded-2xl p-3 bg-gradient-to-br from-rose-950/80 via-[#201218] to-[#14141a] border border-rose-400/60 shadow-[0_0_22px_rgba(244,63,94,0.24)]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[9px] font-black tracking-wider">
+                  {state.lastDefeat.reason === 'timeout'
+                    ? 'TIME UP · 讨伐超时'
+                    : `QUEST FAILED · ${state.lastDefeat.cartsUsed}/${state.lastDefeat.maxCarts}猫力尽`}
+                </span>
+                <span className="text-[10px] font-bold text-rose-200 tabular-nums">
+                  {DIFFICULTY_META[state.lastDefeat.difficulty].shortLabel}·{state.lastDefeat.monsterName} 剩 {state.lastDefeat.remainingHpPct}% 血
+                </span>
+              </div>
+              <div className="mt-1 text-[10.5px] text-rose-100/95 font-semibold leading-snug">
+                {state.lastDefeat.reason === 'timeout'
+                  ? `输出未能赶在时限前打完${!state.lastDefeat.partBroken && defeatDiagnosis.bossShellLabel ? `（全程未破壳，吃了${defeatDiagnosis.bossShellLabel}）` : ''}，按下方卡点逐项补强即可反杀：`
+                  : `被强敌连续重创力尽回营（预计单下 ${defeatDiagnosis.avgHitTaken} / 大招 ${defeatDiagnosis.bigHitTaken}），核心卡点如下：`}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissDefeat}
+              className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-rose-200 shrink-0"
+            >
+              收起
+            </button>
+          </div>
+          {defeatDiagnosis.bottlenecks.length > 0 && (
+            <div className="mt-2 flex flex-col gap-1.5">
+              {defeatDiagnosis.bottlenecks.slice(0, 3).map((b) => (
+                <div
+                  key={b.id}
+                  className="p-2 rounded-xl bg-black/45 border border-rose-400/25 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-extrabold text-amber-200">{b.title}</div>
+                    <div className="text-[9px] text-[#cfc7b8] leading-snug mt-0.5">{b.detail}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onDiagnosisAction(b.actionTarget)}
+                    className="px-2 py-1 rounded-lg bg-amber-400 text-[#181004] text-[9.5px] font-black shrink-0 active:scale-95"
+                  >
+                    {b.actionLabel}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2-B. Live Matchup Win-Rate & Bottleneck Diagnosis Strip */}
+      {diagnosis && (
+        <section className="guild-card rounded-2xl p-2.5">
+          <button
+            type="button"
+            onClick={() => setShowDiagnosis(!diagnosisExpanded)}
+            className="w-full flex items-center justify-between gap-2 text-left"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] tabular-nums">
+                <span
+                  className="px-1.5 py-[1px] rounded font-black text-[9.5px]"
+                  style={{
+                    color: diagnosis.verdictColor,
+                    backgroundColor: `${diagnosis.verdictColor}22`,
+                    border: `1px solid ${diagnosis.verdictColor}55`,
+                  }}
+                >
+                  📊 胜算 {diagnosis.winChancePct}% · {diagnosis.verdictLabel}
+                </span>
+                <span className="font-bold text-[#f4ead6] truncate">
+                  对 {diagnosis.monsterName}
+                </span>
+                {diagnosis.bossShellLabel && (
+                  <span className="px-1 py-[0.5px] rounded bg-purple-500/20 border border-purple-400/40 text-[8.5px] font-bold text-purple-200">
+                    🪨 {diagnosis.bossShellLabel}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 flex items-center gap-2 flex-wrap text-[9.5px] text-[#b8b0a2] tabular-nums">
+                <span>预计 {formatDurationSec(diagnosis.estKillSec)}/{formatDurationSec(diagnosis.limitSec)}</span>
+                <span>·</span>
+                <span>挨打 {diagnosis.avgHitTaken} / 大招 {diagnosis.bigHitTaken}</span>
+                <span>·</span>
+                <span>约耗药 {diagnosis.estPotionsNeeded} 瓶</span>
+              </div>
+            </div>
+            <span className="text-[9.5px] text-[#f2c97d] font-bold shrink-0">
+              {diagnosisExpanded
+                ? '收起 ▲'
+                : diagnosis.bottlenecks.length > 0
+                  ? `${diagnosis.bottlenecks.length}项诊断 ▼`
+                  : '详情 ▼'}
+            </span>
+          </button>
+
+          {diagnosisExpanded && (
+            <div className="mt-2 pt-2 border-t border-white/8 flex flex-col gap-1.5">
+              {diagnosis.bottlenecks.length === 0 ? (
+                <div className="text-[10px] text-emerald-300 font-semibold">
+                  ✓ 防御、输出、天赋与孔位均已达标，可放心挂机稳刷！
+                </div>
+              ) : (
+                diagnosis.bottlenecks.map((b) => (
+                  <div
+                    key={b.id}
+                    className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                      b.severity === 'critical'
+                        ? 'bg-rose-950/40 border-rose-400/45'
+                        : b.severity === 'warn'
+                          ? 'bg-amber-950/35 border-amber-400/40'
+                          : 'bg-black/40 border-white/10'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`text-[10px] font-extrabold ${
+                          b.severity === 'critical'
+                            ? 'text-rose-200'
+                            : b.severity === 'warn'
+                              ? 'text-amber-200'
+                              : 'text-sky-200'
+                        }`}
+                      >
+                        {b.title}
+                      </div>
+                      <div className="text-[9px] text-[#cfc7b8] leading-snug mt-0.5">{b.detail}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDiagnosisAction(b.actionTarget)}
+                      className="px-2 py-1 rounded-lg bg-[#d6a34a]/22 border border-[#d6a34a]/55 text-[#fde6a4] text-[9.5px] font-bold shrink-0 active:scale-95"
+                    >
+                      {b.actionLabel}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2-C. QUEST CLEAR / CAPTURED Highlight Banner */}
       {state.lastVictory && (
         <section className="rounded-2xl p-3 bg-gradient-to-br from-[#2d2312] via-[#1c1813] to-[#15171c] border border-[#f2c97d]/55 shadow-[0_0_20px_rgba(214,163,74,0.2)]">
           <div className="flex items-start justify-between gap-2">

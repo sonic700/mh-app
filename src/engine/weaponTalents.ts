@@ -110,6 +110,32 @@ export function getWeaponMasteryProgress(
   };
 }
 
+export function findUnlockedSiblingInChoiceGroup(
+  state: Pick<GameState, 'weaponTalents'>,
+  weaponType: WeaponType,
+  nodeId: string
+): WeaponTalentNode | null {
+  const tree = WEAPON_TALENT_TREES[weaponType];
+  const node = tree.nodes.find((n) => n.id === nodeId);
+  if (!node?.choiceGroup) return null;
+  const unlocked = state.weaponTalents?.[weaponType] ?? [];
+  return (
+    tree.nodes.find(
+      (n) => n.choiceGroup === node.choiceGroup && n.id !== node.id && unlocked.includes(n.id)
+    ) ?? null
+  );
+}
+
+export function canSwapWeaponTalentChoice(
+  state: Pick<GameState, 'weaponTalents'>,
+  weaponType: WeaponType,
+  nodeId: string
+): boolean {
+  const unlocked = state.weaponTalents?.[weaponType] ?? [];
+  if (unlocked.includes(nodeId)) return false;
+  return findUnlockedSiblingInChoiceGroup(state, weaponType, nodeId) !== null;
+}
+
 export function getTalentUnlockBlocker(
   state: Pick<GameState, 'weaponMasteryExp' | 'weaponTalents'>,
   weaponType: WeaponType,
@@ -120,14 +146,25 @@ export function getTalentUnlockBlocker(
   if (!node) return '未知天赋节点';
   const unlocked = state.weaponTalents?.[weaponType] ?? [];
   if (unlocked.includes(nodeId)) return '已点亮';
+
+  // If the opposite choice in the same 2-way row is already lit, allow 1-tap free swap!
+  if (findUnlockedSiblingInChoiceGroup(state, weaponType, nodeId)) {
+    return null;
+  }
+
   const progress = getWeaponMasteryProgress(state, weaponType);
   const rootNode = tree.nodes.find((n) => n.tier === 0);
   if (node.tier > 0 && rootNode && !unlocked.includes(rootNode.id)) {
-    return `需先点亮【${rootNode.name}】`;
+    return `需先点亮顶部核心【${rootNode.name}】`;
   }
-  const reqSpent = TIER_SPENT_REQUIREMENTS[node.tier];
-  if (progress.spentPoints < reqSpent) {
-    return `需先在任意分支投入共 ${reqSpent} 点（还差 ${reqSpent - progress.spentPoints} 点）`;
+  if (node.tier >= 2) {
+    const prevTierNodes = tree.nodes.filter(
+      (n) => n.branch === node.branch && n.tier === node.tier - 1
+    );
+    const hasPrev = prevTierNodes.some((n) => unlocked.includes(n.id));
+    if (!hasPrev) {
+      return `需先点亮本流派上一层（T${node.tier - 1}）任意一个节点`;
+    }
   }
   if (progress.availablePoints < node.cost) {
     return `天赋点不足（需 ${node.cost} 点，当前剩 ${progress.availablePoints} 点）`;

@@ -1,9 +1,9 @@
 {
-    "versionCode":  38,
-    "versionName":  "2.9.1",
-    "apkFile":  "app/MHWildsIdle-v2.9.1.apk",
-    "sizeBytes":  3508044,
-    "sha256":  "285b4088fbf43c78b3ff3ff1553e255d63663702603eabd9ce4bc0ac37afb3b5",
-    "updatedAt":  "2026-12-30T11:11:28+08:00",
-    "changelog":  "v2.9.1: 指定技能自动配装默认优先最高装等防具；配装所需护石若背包材料充足则高亮标注并在应用时弹窗确认是否直接锻造穿戴；工坊顶部6部位及武器展格直接明示已嵌宝珠的具体技能与级数"
+    "versionCode":  39,
+    "versionName":  "3.0.0",
+    "apkFile":  "app/MHWildsIdle-v3.0.0.apk",
+    "sizeBytes":  3516236,
+    "sha256":  "7c24c52ad8dabc7199fd0718c102df5675abf890febccaa012bab7f9ff2d4cf1",
+    "updatedAt":  "2026-12-30T20:12:23+08:00",
+    "changelog":  "v3.0.0: 宽幅二选一菱形天赋树(3大流派页签+3层互斥抉择+0点免费切边+350专属节点)；指定技能配装器改用可炼金技能珠弹窗一键制珠嵌满+优先最高装等；新增讨伐胜算诊断/猫车超时死因复盘与一键直达；换装强化点天赋实时飘实战提升对比；白炽龙(炽白晶壳-24%)与后期霸主/历战全面强化"
 }

@@ -1,11 +1,11 @@
 import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
-import { ARMOR_LIST, ARMORS } from '../data/equipment';
+import { ARMORS } from '../data/equipment';
 import { MONSTERS } from '../data/monsters';
 import { SKILLS } from '../data/skills';
-import type { ArmorDefinition, ArmorSlot, GameState, MonsterDefinition, SkillId } from '../types/game';
+import type { ArmorSlot, GameState, MonsterDefinition, SkillId } from '../types/game';
 import { getAllOwnedWeaponDefs, resolveWeapon } from './artian';
 import { resolveArmor } from './charms';
-import { armorDefenseBonus, computeHunterStats, isHighRankUnlocked, targetDps } from './stats';
+import { armorDefenseBonus, computeHunterStats, targetDps } from './stats';
 
 export type SmartLoadoutMode = 'target_dps' | 'survival' | 'gather';
 
@@ -530,7 +530,7 @@ export interface DesiredSkillBuildOptions {
   keepWeapon?: boolean;
   lockCharmId?: string | null;
   preferHighestGearLevel?: boolean;
-  allowCraftableCharms?: boolean;
+  allowCraftableDecorations?: boolean;
 }
 
 export interface DesiredSkillBuildResult {
@@ -543,30 +543,25 @@ export interface DesiredSkillBuildResult {
   missing: Array<{ skillId: SkillId; current: number; target: number }>;
   allMet: boolean;
   overflowAfter: number;
-  craftableCharmId: string | null;
+  craftableDecorations: Record<string, number>;
+  craftableDecoTotalCost: { zenny: number; materials: Record<string, number> };
   summary: string;
 }
 
-function isCraftableFixedCharm(state: GameState, armor: ArmorDefinition): boolean {
-  if (armor.slot !== 'charm') return false;
-  if (state.ownedArmorIds.includes(armor.id)) return false;
-  if (state.hr < armor.unlockHr) return false;
-  if (armor.rank === 'high' && !isHighRankUnlocked(state)) return false;
-  if (state.zenny < armor.craftCost.zenny) return false;
-  return Object.entries(armor.craftCost.materials).every(
-    ([matId, qty]) => (state.materials[matId] ?? 0) >= qty
-  );
+function canAffordCostFrom(
+  zenny: number,
+  mats: Record<string, number>,
+  cost: { zenny: number; materials: Record<string, number> }
+): boolean {
+  if (zenny < cost.zenny) return false;
+  return Object.entries(cost.materials).every(([id, qty]) => (mats[id] ?? 0) >= qty);
 }
 
 function armorGearLevelScore(state: GameState, aid: string | null): number {
   const a = resolveArmor(state, aid);
   if (!a) return 0;
   if (a.slot === 'charm') {
-    const isOwned =
-      state.ownedArmorIds.includes(a.id) ||
-      Boolean(state.meldedCharms?.some((mc) => mc.id === a.id));
-    // Gentle tie-breaker: prefer higher rarity & already-owned charms when skill score is identical
-    return a.rarity * 18 + (isOwned ? 12 : 0);
+    return a.rarity * 18;
   }
   const enh = state.armorEnhanceLevels?.[a.id] ?? 0;
   const effDef = a.defense + armorDefenseBonus(a.rarity, enh);
@@ -578,7 +573,8 @@ function scoreDesiredSkills(
   desired: Partial<Record<SkillId, number>>,
   targetMonster: MonsterDefinition,
   includeSlotPotential = false,
-  preferHighestGearLevel = true
+  preferHighestGearLevel = true,
+  allowCraftableDecorations = true
 ): number {
   const stats = computeHunterStats(state);
   let score = 0;
@@ -603,24 +599,22 @@ function scoreDesiredSkills(
     for (const slot of SLOTS) {
       score += armorGearLevelScore(state, state.equippedArmor[slot]);
     }
-  } else {
-    // Still prefer already-owned charms on strict ties so we never ask to craft an unowned charm unnecessarily
-    const charmId = state.equippedArmor.charm;
-    if (
-      charmId &&
-      (state.ownedArmorIds.includes(charmId) ||
-        Boolean(state.meldedCharms?.some((mc) => mc.id === charmId)))
-    ) {
-      score += 12;
-    }
   }
 
   if (includeSlotPotential) {
-    // Value open decoration slots heavily during armor search because decorations can complete desired skills!
+    // Value open decoration slots heavily during armor search because owned OR craftable jewels can complete desired skills!
     const owned = state.ownedDecorations ?? {};
     let usefulDecoCount = 0;
     for (const d of DECORATION_LIST) {
       if ((owned[d.id] ?? 0) > 0) usefulDecoCount += owned[d.id];
+      else if (
+        allowCraftableDecorations &&
+        (desired[d.skillId] ?? 0) > 0 &&
+        state.hr >= d.unlockHr &&
+        canAffordCostFrom(state.zenny, state.materials, d.craftCost)
+      ) {
+        usefulDecoCount += 2;
+      }
     }
     if (usefulDecoCount > 0) {
       let slotScore = 0;
@@ -645,13 +639,23 @@ function optimizeDecorationsForDesiredSkills(
   equippedArmor: Record<ArmorSlot, string | null>,
   desired: Partial<Record<SkillId, number>>,
   targetMonster: MonsterDefinition,
-  preferHighestGearLevel = true
+  preferHighestGearLevel = true,
+  allowCraftableDecorations = true
 ): {
   armorDecorations: Record<string, Array<string | null>>;
   weaponDecorations: Record<string, Array<string | null>>;
   socketedCount: number;
+  craftableDecorations: Record<string, number>;
+  craftableDecoTotalCost: { zenny: number; materials: Record<string, number> };
 } {
   const pool: Record<string, number> = { ...(state.ownedDecorations ?? {}) };
+  let remZenny = state.zenny;
+  const remMats: Record<string, number> = { ...state.materials };
+  const craftableDecorations: Record<string, number> = {};
+  const craftableDecoTotalCost: { zenny: number; materials: Record<string, number> } = {
+    zenny: 0,
+    materials: {},
+  };
   const armorDecorations: Record<string, Array<string | null>> = {};
   const weaponDecorations: Record<string, Array<string | null>> = {};
 
@@ -682,7 +686,13 @@ function optimizeDecorationsForDesiredSkills(
   }
 
   if (allSlots.length === 0) {
-    return { armorDecorations: {}, weaponDecorations: {}, socketedCount: 0 };
+    return {
+      armorDecorations: {},
+      weaponDecorations: {},
+      socketedCount: 0,
+      craftableDecorations,
+      craftableDecoTotalCost,
+    };
   }
 
   // Pack smallest slots first (1 -> 2 -> 3) so Lv1 jewels never hog Lv3 slots!
@@ -704,18 +714,30 @@ function optimizeDecorationsForDesiredSkills(
       desired,
       targetMonster,
       false,
-      preferHighestGearLevel
+      preferHighestGearLevel,
+      allowCraftableDecorations
     );
 
     let bestDecoId: string | null = null;
+    let bestNeedsCraft = false;
     let bestScore = baseScore;
 
     for (const deco of DECORATION_LIST) {
       if (deco.slotSize > sRef.slotSize) continue;
-      if ((pool[deco.id] ?? 0) <= 0) continue;
       const curLv = curStats.skills[deco.skillId] ?? 0;
       const cap = SKILLS[deco.skillId]?.maxLevel ?? 5;
       if (curLv >= cap) continue;
+
+      const hasOwned = (pool[deco.id] ?? 0) > 0;
+      const wantThisSkill = (desired[deco.skillId] ?? 0) > curLv;
+      const canCraftNew =
+        !hasOwned &&
+        allowCraftableDecorations &&
+        wantThisSkill &&
+        state.hr >= deco.unlockHr &&
+        canAffordCostFrom(remZenny, remMats, deco.craftCost);
+
+      if (!hasOwned && !canCraftNew) continue;
 
       if (sRef.ownerKind === 'weapon') {
         weaponDecorations[sRef.ownerId][sRef.slotIndex] = deco.id;
@@ -727,12 +749,16 @@ function optimizeDecorationsForDesiredSkills(
         desired,
         targetMonster,
         false,
-        preferHighestGearLevel
+        preferHighestGearLevel,
+        allowCraftableDecorations
       );
       const exactFitBonus = deco.slotSize === sRef.slotSize ? 0.5 : 0;
-      if (trialScore + exactFitBonus > bestScore) {
-        bestScore = trialScore + exactFitBonus;
+      // Prefer already-owned jewel on exact ties so we only prompt to craft jewels that genuinely upgrade target skills!
+      const craftTiePenalty = canCraftNew ? -2 : 0;
+      if (trialScore + exactFitBonus + craftTiePenalty > bestScore) {
+        bestScore = trialScore + exactFitBonus + craftTiePenalty;
         bestDecoId = deco.id;
+        bestNeedsCraft = canCraftNew;
       }
     }
 
@@ -742,7 +768,19 @@ function optimizeDecorationsForDesiredSkills(
       armorDecorations[sRef.ownerId][sRef.slotIndex] = bestDecoId;
     }
     if (bestDecoId && DECORATIONS[bestDecoId]) {
-      pool[bestDecoId] -= 1;
+      const chosen = DECORATIONS[bestDecoId];
+      if (bestNeedsCraft) {
+        remZenny -= chosen.craftCost.zenny;
+        craftableDecoTotalCost.zenny += chosen.craftCost.zenny;
+        for (const [matId, qty] of Object.entries(chosen.craftCost.materials)) {
+          remMats[matId] = Math.max(0, (remMats[matId] ?? 0) - qty);
+          craftableDecoTotalCost.materials[matId] =
+            (craftableDecoTotalCost.materials[matId] ?? 0) + qty;
+        }
+        craftableDecorations[bestDecoId] = (craftableDecorations[bestDecoId] ?? 0) + 1;
+      } else {
+        pool[bestDecoId] -= 1;
+      }
       socketedCount += 1;
     }
     workingState = {
@@ -759,14 +797,20 @@ function optimizeDecorationsForDesiredSkills(
     if (!arr.some(Boolean)) delete weaponDecorations[k];
   }
 
-  return { armorDecorations, weaponDecorations, socketedCount };
+  return {
+    armorDecorations,
+    weaponDecorations,
+    socketedCount,
+    craftableDecorations,
+    craftableDecoTotalCost,
+  };
 }
 
 /**
  * Classic Monster Hunter Skill-Target Auto-Builder (指定技能自动配装器):
  * Given user-specified target skill levels (e.g. 攻击5 + 看破5 + 弱特5 + 属性3),
- * automatically searches owned 5-slot armors + all fixed & melded charms + owned decorations
- * to maximize exact target-skill coverage with zero wasted overflow!
+ * automatically searches owned 5-slot armors + owned/melded charms + owned/craftable decorations
+ * (defaulting to highest gear level first!) to maximize exact target-skill coverage with zero overflow!
  */
 export function buildLoadoutForDesiredSkills(
   state: GameState,
@@ -774,7 +818,7 @@ export function buildLoadoutForDesiredSkills(
   options: DesiredSkillBuildOptions = {
     keepWeapon: true,
     preferHighestGearLevel: true,
-    allowCraftableCharms: true,
+    allowCraftableDecorations: true,
   }
 ): DesiredSkillBuildResult {
   const targetMonster = state.combat
@@ -789,7 +833,7 @@ export function buildLoadoutForDesiredSkills(
   }
 
   const preferHighestGearLevel = options.preferHighestGearLevel !== false;
-  const allowCraftableCharms = options.allowCraftableCharms !== false;
+  const allowCraftableDecorations = options.allowCraftableDecorations !== false;
 
   // 1. Optional weapon search if keepWeapon === false
   let bestWeaponId = state.equippedWeaponId;
@@ -807,7 +851,8 @@ export function buildLoadoutForDesiredSkills(
           cleanDesired,
           targetMonster,
           true,
-          preferHighestGearLevel
+          preferHighestGearLevel,
+          allowCraftableDecorations
         ) + weaponTierBonus;
       if (sc > bestWScore) {
         bestWScore = sc;
@@ -816,7 +861,7 @@ export function buildLoadoutForDesiredSkills(
     }
   }
 
-  // 2. Gather owned pieces per slot (including all melded charms + optionally craftable fixed charms!)
+  // 2. Gather owned pieces per slot (ONLY owned armors + owned fixed charms + melded god charms!)
   const bySlot: Record<ArmorSlot, string[]> = {
     helm: [],
     chest: [],
@@ -835,12 +880,6 @@ export function buildLoadoutForDesiredSkills(
   const lockedCharm = options.lockCharmId ?? null;
   if (lockedCharm) {
     bySlot.charm = [lockedCharm];
-  } else if (allowCraftableCharms) {
-    for (const a of ARMOR_LIST) {
-      if (isCraftableFixedCharm(state, a)) {
-        bySlot.charm.push(a.id);
-      }
-    }
   }
 
   const blankDecoState: GameState = {
@@ -866,7 +905,6 @@ export function buildLoadoutForDesiredSkills(
   const seeds: Array<Record<ArmorSlot, string | null>> = [];
   seeds.push({ ...state.equippedArmor, ...(lockedCharm ? { charm: lockedCharm } : {}) });
 
-  // Highest Gear Level seed (starts from the highest rarity/rank piece owned in each slot!)
   const highestGearSeed: Record<ArmorSlot, string | null> = { ...state.equippedArmor };
   for (const slot of SLOTS) {
     if (slot === 'charm' && lockedCharm) {
@@ -891,7 +929,6 @@ export function buildLoadoutForDesiredSkills(
   }
   seeds.push(skillGreedy);
 
-  // Also seed with each of the top 4 matching charms (owned, melded, or craftable!)
   if (!lockedCharm && bySlot.charm.length > 1) {
     const topCharms = [...bySlot.charm]
       .sort((a, b) => pieceDesiredAffinity(b) - pieceDesiredAffinity(a))
@@ -909,7 +946,6 @@ export function buildLoadoutForDesiredSkills(
     if (lockedCharm) cur.charm = lockedCharm;
     for (let pass = 0; pass < 4; pass++) {
       let changed = false;
-      // Optimize charm first on pass 0 so armor adapts cleanly around the best charm!
       const slotOrder: ArmorSlot[] =
         pass === 0 ? ['charm', 'helm', 'chest', 'arms', 'waist', 'legs'] : SLOTS;
       for (const slot of slotOrder) {
@@ -922,7 +958,8 @@ export function buildLoadoutForDesiredSkills(
           cleanDesired,
           targetMonster,
           true,
-          preferHighestGearLevel
+          preferHighestGearLevel,
+          allowCraftableDecorations
         );
         for (const aid of list) {
           const trial = { ...cur, [slot]: aid };
@@ -931,7 +968,8 @@ export function buildLoadoutForDesiredSkills(
             cleanDesired,
             targetMonster,
             true,
-            preferHighestGearLevel
+            preferHighestGearLevel,
+            allowCraftableDecorations
           );
           if (sc > bestSc) {
             bestSc = sc;
@@ -951,13 +989,14 @@ export function buildLoadoutForDesiredSkills(
       cleanDesired,
       targetMonster,
       true,
-      preferHighestGearLevel
+      preferHighestGearLevel,
+      allowCraftableDecorations
     );
     const prev = finalistsMap.get(sig);
     if (!prev || sc > prev.score) finalistsMap.set(sig, { armor: cur, score: sc });
   }
 
-  // Evaluate top 4 finalists with FULL decoration auto-socketing!
+  // Evaluate top 4 finalists with FULL decoration auto-socketing (owned + optional craftable jewels)!
   const finalists = [...finalistsMap.values()].sort((a, b) => b.score - a.score).slice(0, 4);
   let winnerArmor: Record<ArmorSlot, string | null> = finalists[0]?.armor ?? { ...state.equippedArmor };
   let winnerDecos = optimizeDecorationsForDesiredSkills(
@@ -966,7 +1005,8 @@ export function buildLoadoutForDesiredSkills(
     winnerArmor,
     cleanDesired,
     targetMonster,
-    preferHighestGearLevel
+    preferHighestGearLevel,
+    allowCraftableDecorations
   );
   let winnerScore = -Infinity;
 
@@ -977,7 +1017,8 @@ export function buildLoadoutForDesiredSkills(
       cand.armor,
       cleanDesired,
       targetMonster,
-      preferHighestGearLevel
+      preferHighestGearLevel,
+      allowCraftableDecorations
     );
     const sc = scoreDesiredSkills(
       {
@@ -990,7 +1031,8 @@ export function buildLoadoutForDesiredSkills(
       cleanDesired,
       targetMonster,
       false,
-      preferHighestGearLevel
+      preferHighestGearLevel,
+      allowCraftableDecorations
     );
     if (sc > winnerScore) {
       winnerScore = sc;
@@ -1016,12 +1058,6 @@ export function buildLoadoutForDesiredSkills(
   }
   const allMet = missing.length === 0;
   const overflowAfter = totalOverflowLevels(finalStats.skillOverflows);
-  const craftableCharmId =
-    winnerArmor.charm &&
-    ARMORS[winnerArmor.charm]?.slot === 'charm' &&
-    !state.ownedArmorIds.includes(winnerArmor.charm)
-      ? winnerArmor.charm
-      : null;
 
   const tagParts = (Object.entries(cleanDesired) as Array<[SkillId, number]>).map(
     ([sid, want]) => `${SKILLS[sid].name}${achieved[sid] ?? 0}/${want}`
@@ -1040,7 +1076,8 @@ export function buildLoadoutForDesiredSkills(
     missing,
     allMet,
     overflowAfter,
-    craftableCharmId,
+    craftableDecorations: winnerDecos.craftableDecorations,
+    craftableDecoTotalCost: winnerDecos.craftableDecoTotalCost,
     summary,
   };
 }

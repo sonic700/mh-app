@@ -75,6 +75,8 @@ export interface WeaponTalentNode {
   branch: TalentBranchId;
   tier: 0 | 1 | 2 | 3 | 4 | 5;
   requires?: string;
+  choiceGroup?: string;
+  choiceSlot?: 'left' | 'right';
   cost: number;
   icon: string;
   name: string;
@@ -104,6 +106,87 @@ type FiveTierBranch = [NodeInput, NodeInput, NodeInput, NodeInput, NodeInput];
 // With Root(1) + Max 16 pts total -> 1 full branch(1+10=11) + half 2nd branch(T1+T2+T3=5) = 16 pts exact!
 const TIER_COSTS = [1, 2, 2, 2, 3] as const;
 
+function buildAltChoiceNode(
+  branchMeta: TalentBranchMeta,
+  tier: 2 | 3 | 4,
+  left: NodeInput
+): NodeInput {
+  const m = left.mods;
+  const stem = branchMeta.name.replace(/流$/, '').slice(0, 2);
+  const leftIsDefensive =
+    (m.dmgReductionPct ?? 0) > 0 || (m.flatDefBonus ?? 0) > 0 || (m.lifestealPct ?? 0) > 0;
+  const leftIsCounter = (m.counterChanceBonus ?? 0) > 0 || (m.counterDmgPct ?? 0) > 0;
+
+  if (tier === 2) {
+    // T2 Choice B: High-Tempo Rapid / Crit-Break alternative vs Left's signature mechanic
+    if (leftIsCounter) {
+      return {
+        icon: '⚔',
+        name: `${stem}·狂涛连击`,
+        shortTag: '攻速+14% · 会心+10% · 气槽+24%',
+        desc: `【连击抉择】舍弃偏防守反制，改走高速压制路线：攻速 +14%、会心率 +10%、核心量表积蓄 +24%！`,
+        mods: {
+          speedPct: 14,
+          critBonus: 10,
+          gaugeGainPct: 24,
+          ...(m.signature ? { signature: m.signature } : {}),
+        },
+      };
+    }
+    return {
+      icon: '💨',
+      name: `${stem}·疾风破甲`,
+      shortTag: '攻速+12% · 破位+35% · 伤口+28%',
+      desc: `【疾风抉择】追求极致高频撕裂与快速破壳软化：攻速 +12%、部位破坏 +35%、伤口积蓄 +28%、攻击 +6%！`,
+      mods: {
+        speedPct: 12,
+        partBreakPct: 35,
+        woundPct: 28,
+        rawPct: 6,
+        ...(m.signature ? { signature: m.signature } : {}),
+      },
+    };
+  }
+
+  if (tier === 3) {
+    // T3 Choice B: Sharp Offense-vs-Sustain dichotomy!
+    if (leftIsDefensive) {
+      return {
+        icon: '🔥',
+        name: `${stem}·舍身暴伤`,
+        shortTag: '暴伤+16% · 斩杀+22% · 攻+9%',
+        desc: `【极端输出抉择】放弃防御减伤换取极限压榨伤害：暴击伤害 +16%、低血(<35%)斩杀增伤 +22%、面板攻击 +9%！`,
+        mods: { critDmgPct: 16, executePct: 22, rawPct: 9 },
+      };
+    }
+    return {
+      icon: '🛡',
+      name: `${stem}·铁壁吸血`,
+      shortTag: '减伤12% · 防+38 · 吸血4%',
+      desc: `【铁壁续航抉择】强化高压霸主与历战生存能力：常驻减伤 12%、防御力 +38、命中附带 4% 吸血回复！`,
+      mods: { dmgReductionPct: 12, flatDefBonus: 38, lifestealPct: 4 },
+    };
+  }
+
+  // T4 Choice B: Finisher / Enrage / Counter-Execution contrast
+  if (leftIsCounter || leftIsDefensive) {
+    return {
+      icon: '💥',
+      name: `${stem}·怒涛终结`,
+      shortTag: '必杀+42% · 怒态攻+18% · 伤口爆+38%',
+      desc: `【核爆终结抉择】怪物发怒时反而打出毁灭收割：终结必杀 +42%、怪物怒态增攻 +18%、集中伤口爆伤 +38%！`,
+      mods: { finisherPct: 42, enrageAtkPct: 18, woundBurstPct: 38 },
+    };
+  }
+  return {
+    icon: '⚡',
+    name: `${stem}·见切反制`,
+    shortTag: '反制率+11% · 反伤+45% · 属性+22%',
+    desc: `【相杀反制抉择】强化自动反制触发与反击爆发：相杀/见切触发率 +11%、反击伤害 +45%、属性/异常威力 +22%！`,
+    mods: { counterChanceBonus: 11, counterDmgPct: 45, elemPct: 22 },
+  };
+}
+
 function makeDeepTree(
   weaponType: WeaponType,
   branchA: TalentBranchMeta,
@@ -119,26 +202,51 @@ function makeDeepTree(
     { id: rId, branch: 'root', tier: 0, cost: 1, ...root },
   ];
 
-  const appendBranch = (branch: 'a' | 'b' | 'c', list: FiveTierBranch) => {
+  const appendBranch = (branch: 'a' | 'b' | 'c', meta: TalentBranchMeta, list: FiveTierBranch) => {
     let prevId = rId;
     for (let i = 0; i < 5; i++) {
       const tier = (i + 1) as 1 | 2 | 3 | 4 | 5;
       const id = `${weaponType}_${branch}${tier}`;
-      nodes.push({
-        id,
-        branch,
-        tier,
-        requires: prevId,
-        cost: TIER_COSTS[i],
-        ...list[i],
-      });
+      if (tier === 2 || tier === 3 || tier === 4) {
+        const groupId = `${weaponType}_${branch}_t${tier}`;
+        nodes.push({
+          id,
+          branch,
+          tier,
+          requires: prevId,
+          choiceGroup: groupId,
+          choiceSlot: 'left',
+          cost: TIER_COSTS[i],
+          ...list[i],
+        });
+        const alt = buildAltChoiceNode(meta, tier, list[i]);
+        nodes.push({
+          id: `${id}_alt`,
+          branch,
+          tier,
+          requires: prevId,
+          choiceGroup: groupId,
+          choiceSlot: 'right',
+          cost: TIER_COSTS[i],
+          ...alt,
+        });
+      } else {
+        nodes.push({
+          id,
+          branch,
+          tier,
+          requires: prevId,
+          cost: TIER_COSTS[i],
+          ...list[i],
+        });
+      }
       prevId = id;
     }
   };
 
-  appendBranch('a', aNodes);
-  appendBranch('b', bNodes);
-  appendBranch('c', cNodes);
+  appendBranch('a', branchA, aNodes);
+  appendBranch('b', branchB, bNodes);
+  appendBranch('c', branchC, cNodes);
 
   return { weaponType, branchA, branchB, branchC, nodes };
 }

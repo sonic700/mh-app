@@ -35,6 +35,7 @@ import {
 } from './actions';
 import { resolveWeapon } from './artian';
 import { buildLoadoutForDesiredSkills } from './loadouts';
+import { diagnoseMonsterMatchup } from './matchupDiagnosis';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from './weaponTalents';
 import { computeReactionRates } from './tactics';
 import { computeCrownSummary, getMonsterResearchInfo, rollMonsterSizeEncounter } from './crowns';
@@ -846,7 +847,7 @@ it('「百兽夜行」弹幕射击肉鸽奖励结算：按存活/击杀/精英/B
   expect(totalOwnedDecos).toBeGreaterThanOrEqual(4);
 });
 
-it('14类武器自由三列跨支天赋树：3列按层跨分支混点、满级21点支持双T5终极觉醒、存档无损与免费洗点', () => {
+it('14类武器宽幅二选一菱形天赋树：T2/T3/T4互斥二选一、0点免费同层切边、满级21点双流派终极觉醒与存档无损', () => {
   const base = createInitialGameState(1000);
   const p0 = getWeaponMasteryProgress(base, 'insect_glaive');
   expect(p0.level).toBe(1);
@@ -854,53 +855,62 @@ it('14类武器自由三列跨支天赋树：3列按层跨分支混点、满级2
 
   let s = craftOrEquipWeapon({ ...base, ownedWeaponIds: ['hope_longsword', 'hope_glaive'] }, 'hope_glaive');
   const statsBefore = computeHunterStats(s);
-  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_root'); // 1 pt (spent=1 -> T1 open across all 3 cols)
-  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a1');   // 1 pt (spent=2 -> T2 open across ALL 3 cols!)
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_root'); // 1 pt
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a1');   // 1 pt
   expect(getWeaponMasteryProgress(s, 'insect_glaive').availablePoints).toBe(1);
   expect(computeHunterStats(s).trueRaw).toBeGreaterThan(statsBefore.trueRaw);
 
-  // Max mastery Lv.15 gives 21 pts -> freely cherry-pick across ALL 3 columns (A, B, C) & even unlock TWO T5 capstones!
+  // Max mastery Lv.15 gives 21 pts -> Root(1) + Full Branch A(10) + Full Branch C(10) = 21 pts!
   s = { ...s, weaponMasteryExp: { insect_glaive: 15000 } };
   const pMax = getWeaponMasteryProgress(s, 'insect_glaive');
   expect(pMax.level).toBe(15);
   expect(pMax.totalPoints).toBe(21);
   expect(pMax.availablePoints).toBe(19);
 
-  // Cross-branch unlocking: we ONLY unlocked A1, yet B2 & C2 are immediately unlockable (no rigid single-rail lock!)
+  // Pick T2 Left -> then test 1-tap 0-cost free swap to T2 Right -> then swap back to T2 Left!
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a2'); // 2 pts
+  expect(getWeaponMasteryProgress(s, 'insect_glaive').availablePoints).toBe(17);
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a2_alt'); // 0-cost swap!
+  expect(getWeaponMasteryProgress(s, 'insect_glaive').availablePoints).toBe(17);
+  expect(s.weaponTalents.insect_glaive).toContain('insect_glaive_a2_alt');
+  expect(s.weaponTalents.insect_glaive).not.toContain('insect_glaive_a2');
+  s = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a2'); // swap back to Left!
+
+  // Complete Branch A (using T3 Left + T4 Right alt + T5 Capstone) AND Branch C (using alt choices + T5 Capstone)!
   for (const id of [
-    'insect_glaive_b2', // 2 pts (spent=4) - cross-branch without B1!
-    'insect_glaive_c2', // 2 pts (spent=6 -> T3 open across all 3 cols!) - cross-branch without C1!
-    'insect_glaive_a2', // 2 pts (spent=8) (舞踏升虫威能)
-    'insect_glaive_a3', // 2 pts (spent=10 -> T4 open across all 3 cols!) (滞空铁壁回旋 +28 def)
-    'insect_glaive_c3', // 2 pts (spent=12) (回复粉尘雾幕 +35 def)
-    'insect_glaive_a4', // 2 pts (spent=14 -> T5 open across all 3 cols!) (+14% critDmg)
-    'insect_glaive_a5', // 3 pts (spent=17) (真·苍空降龙升虫奥义 -> 8 layers!)
-    'insect_glaive_b5', // 3 pts (spent=20) (Dual T5 Capstone across branch B!)
-    'insect_glaive_c1', // 1 pt  (spent=21 -> 0 remaining!)
+    'insect_glaive_a3',     // 2 pts (滞空铁壁回旋 +28 def)
+    'insect_glaive_a4_alt', // 2 pts (Right choice: 见切反制)
+    'insect_glaive_a5',     // 3 pts (真·苍空降龙升虫奥义 -> 8 layers!)
+    'insect_glaive_c1',     // 1 pt
+    'insect_glaive_c2',     // 2 pts (爆破粉尘引爆)
+    'insect_glaive_c3',     // 2 pts (回复粉尘雾幕 +35 def)
+    'insect_glaive_c4_alt', // 2 pts (Right choice)
+    'insect_glaive_c5',     // 3 pts (Dual T5 Capstone!)
   ]) {
     s = unlockWeaponTalent(s, 'insect_glaive', id);
   }
   expect(getWeaponMasteryProgress(s, 'insect_glaive').availablePoints).toBe(0);
   expect(s.weaponTalents.insect_glaive).toHaveLength(11);
 
-  // Attempting to unlock another node with 0 pts left is blocked cleanly
-  const blocked = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_c4');
-  expect(blocked.weaponTalents.insect_glaive).toHaveLength(11);
+  // Even at 0 remaining points, swapping an already-lit choice tier (a3 -> a3_alt) still succeeds at 0 cost!
+  const swappedAtZero = unlockWeaponTalent(s, 'insect_glaive', 'insect_glaive_a3_alt');
+  expect(swappedAtZero.weaponTalents.insect_glaive).toContain('insect_glaive_a3_alt');
+  expect(swappedAtZero.weaponTalents.insect_glaive).not.toContain('insect_glaive_a3');
+  expect(getWeaponMasteryProgress(swappedAtZero, 'insect_glaive').availablePoints).toBe(0);
 
   const hybridEff = computeWeaponTalentEffects(s, 'insect_glaive');
-  expect(hybridEff.styleName).toBe('三流派融汇流');
   expect(hybridEff.signatures.has('ig_aerial_stack')).toBe(true);
   expect(hybridEff.signatures.has('ig_powder_kinsect')).toBe(true);
   expect(hybridEff.maxAerialStacksBonus).toBe(3);
   expect(hybridEff.flatDefBonus).toBe(63);
   const hybridStats = computeHunterStats(s);
-  expect(hybridStats.critMultiplier).toBeGreaterThan(statsBefore.critMultiplier);
   expect(hybridStats.defense).toBeGreaterThanOrEqual(statsBefore.defense + 63);
 
-  // Save round-trip preserves mastery EXP & ALL 11 cross-branch unlocked nodes!
+  // Save round-trip preserves mastery EXP & ALL 11 choice-tree unlocked nodes (including *_alt choices)!
   const restored = importSaveCode(exportSaveCode(s))!;
   expect(restored.weaponMasteryExp.insect_glaive).toBe(15000);
   expect(restored.weaponTalents.insect_glaive).toHaveLength(11);
+  expect(restored.weaponTalents.insect_glaive).toContain('insect_glaive_a4_alt');
 
   // Free 1-tap respec returns all 21 points!
   const respecced = resetWeaponTalents(restored, 'insect_glaive');
@@ -1224,7 +1234,7 @@ it('指定技能自动配装器 + 技能溢出检测与防溢出自动填孔：�
   expect(Object.values(pStats.skillOverflows ?? {}).reduce((a, b) => a + (b ?? 0), 0)).toBe(0);
 });
 
-it('指定技能自动配装：默认优先最高装等防具 & 发现材料充足的未锻造护石时提示确认并支持一键锻造穿戴', () => {
+it('指定技能自动配装：默认优先最高装等防具 & 背包材料充足时识别可炼金技能珠并支持确认一键炼金嵌满 + 战力诊断', () => {
   const base = createInitialGameState(1000);
   const state: GameState = {
     ...base,
@@ -1240,10 +1250,9 @@ it('指定技能自动配装：默认优先最高装等防具 & 发现材料充�
         tailSevers: 0,
         fastestMs: null,
       },
-    }, // High Rank unlocked
+    },
     ownedWeaponIds: ['hope_longsword', 'arkveld_hr_longsword'],
     equippedWeaponId: 'arkveld_hr_longsword',
-    // Mix of low-rank starter pieces (R1) + high-rank top-tier pieces (R6) — NO charm_crit owned yet!
     ownedArmorIds: [
       'hope_helm', 'hope_chest', 'hope_arms', 'hope_waist', 'hope_legs',
       'chatacabra_helm', 'chatacabra_chest',
@@ -1258,43 +1267,58 @@ it('指定技能自动配装：默认优先最高装等防具 & 发现材料充�
       legs: 'hope_legs',
       charm: 'charm_botanist',
     },
+    ownedDecorations: { deco_defense: 3 },
     materials: {
       ...base.materials,
-      gore_scale_hr: 5,
-      rey_dau_scale_hr: 5,
-      ancient_wyvern_coin: 5,
+      machalite_ore: 20,
+      monster_bone_s: 20,
+      fulgurite_shard: 20,
+      dragonite_ore: 20,
+      ancient_wyvern_coin: 10,
+      frost_crystal: 20,
     },
   };
 
-  // 1. Solver defaults to preferHighestGearLevel=true AND allowCraftableCharms=true:
-  //    Should upgrade all 5 armor slots to High Rank R6 Arkveld pieces AND recommend craftable `charm_crit`!
-  const preview = buildLoadoutForDesiredSkills(state, { weakness_exploit: 5, critical_boost: 3 });
+  // 1. Solver defaults to preferHighestGearLevel=true AND allowCraftableDecorations=true:
+  //    Upgrades all 5 armor slots to High Rank R6 Arkveld pieces AND detects craftable skill jewels (e.g. deco_crit_eye / deco_attack)!
+  const preview = buildLoadoutForDesiredSkills(state, { critical_eye: 4, attack_boost: 3 });
   expect(preview.equippedArmor.helm).toBe('arkveld_hr_helm');
   expect(preview.equippedArmor.chest).toBe('arkveld_hr_chest');
   expect(preview.equippedArmor.arms).toBe('arkveld_hr_arms');
   expect(preview.equippedArmor.waist).toBe('arkveld_hr_waist');
   expect(preview.equippedArmor.legs).toBe('arkveld_hr_legs');
-  expect(preview.craftableCharmId).toBe('charm_crit');
+  expect(preview.equippedArmor.charm).toBe('charm_botanist'); // Never prompts/forces unowned fixed charms!
+  const craftTotal = Object.values(preview.craftableDecorations).reduce((a, b) => a + b, 0);
+  expect(craftTotal).toBeGreaterThanOrEqual(2);
+  expect(preview.craftableDecoTotalCost.zenny).toBeGreaterThan(0);
 
-  // 2. Applying WITHOUT crafting confirmation must NOT spend materials or equip unowned charm_crit
+  // 2. Applying WITHOUT crafting confirmation must NOT spend zenny or craft new jewels
   const noCraft = applyDesiredSkillsLoadout(
     state,
-    { weakness_exploit: 5, critical_boost: 3 },
-    { keepWeapon: true, preferHighestGearLevel: true, allowCraftableCharms: false, craftCharmIfNeeded: false }
+    { critical_eye: 4, attack_boost: 3 },
+    { keepWeapon: true, preferHighestGearLevel: true, allowCraftableDecorations: false, craftDecorationsIfNeeded: false }
   );
-  expect(noCraft.ownedArmorIds.includes('charm_crit')).toBe(false);
   expect(noCraft.zenny).toBe(20000);
+  expect(noCraft.ownedDecorations.deco_crit_eye ?? 0).toBe(0);
   expect(noCraft.equippedArmor.helm).toBe('arkveld_hr_helm');
 
-  // 3. Applying WITH crafting confirmation atomically crafts charm_crit, deducts materials/zenny, and equips the build!
+  // 3. Applying WITH crafting confirmation atomically crafts those skill jewels, deducts materials, and sockets them!
   const crafted = applyDesiredSkillsLoadout(
     state,
-    { weakness_exploit: 5, critical_boost: 3 },
-    { keepWeapon: true, preferHighestGearLevel: true, allowCraftableCharms: true, craftCharmIfNeeded: true }
+    { critical_eye: 4, attack_boost: 3 },
+    { keepWeapon: true, preferHighestGearLevel: true, allowCraftableDecorations: true, craftDecorationsIfNeeded: true }
   );
-  expect(crafted.ownedArmorIds.includes('charm_crit')).toBe(true);
-  expect(crafted.equippedArmor.charm).toBe('charm_crit');
-  expect(crafted.zenny).toBe(20000 - 3400);
-  expect(crafted.materials.gore_scale_hr).toBe(2);
-  expect(computeHunterStats(crafted).skills.critical_boost).toBeGreaterThanOrEqual(2);
+  expect(crafted.zenny).toBe(20000 - preview.craftableDecoTotalCost.zenny);
+  const craftedStats = computeHunterStats(crafted);
+  expect((craftedStats.skills.critical_eye ?? 0) + (craftedStats.skills.attack_boost ?? 0)).toBeGreaterThan(
+    (computeHunterStats(noCraft).skills.critical_eye ?? 0) + (computeHunterStats(noCraft).skills.attack_boost ?? 0)
+  );
+
+  // 4. Matchup diagnosis detects undergeared defense gap + Zoh Shia crystal shell, and reflects jump after upgrading!
+  const diagBefore = diagnoseMonsterMatchup(state, 'zoh_shia', 'low');
+  const diagAfter = diagnoseMonsterMatchup(crafted, 'zoh_shia', 'low');
+  expect(diagBefore.bossShellLabel).toBe('炽白晶壳-24%');
+  expect(diagBefore.bottlenecks.some((b) => b.id === 'defense_gap')).toBe(true);
+  expect(diagAfter.winChancePct).toBeGreaterThan(diagBefore.winChancePct);
+  expect(diagAfter.avgHitTaken).toBeLessThan(diagBefore.avgHitTaken);
 });

@@ -1,7 +1,6 @@
 import { Check, Gem, Hammer, Lock, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
-import { ARMORS } from '../data/equipment';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SKILLS } from '../data/skills';
@@ -19,7 +18,7 @@ interface SkillBuildPlannerModalProps {
   state: GameState;
   onApplyDesiredBuild: (
     desiredSkills: Partial<Record<SkillId, number>>,
-    options: DesiredSkillBuildOptions & { craftCharmIfNeeded?: boolean }
+    options: DesiredSkillBuildOptions & { craftDecorationsIfNeeded?: boolean }
   ) => void;
   onCraftDecoration: (decoId: string) => void;
   onInspectMaterial: (matId: string, neededQty?: number) => void;
@@ -102,7 +101,7 @@ export function SkillBuildPlannerModal({
   const [keepWeapon, setKeepWeapon] = useState(true);
   const [preferHighestGearLevel, setPreferHighestGearLevel] = useState(true);
   const [lockCurrentCharm, setLockCurrentCharm] = useState(false);
-  const [confirmCraftCharmId, setConfirmCraftCharmId] = useState<string | null>(null);
+  const [confirmCraftDecosOpen, setConfirmCraftDecosOpen] = useState(false);
 
   const selectedEntries = (Object.entries(desired) as Array<[SkillId, number]>).filter(
     ([, lv]) => lv > 0
@@ -114,7 +113,7 @@ export function SkillBuildPlannerModal({
       keepWeapon,
       lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
       preferHighestGearLevel,
-      allowCraftableCharms: true,
+      allowCraftableDecorations: true,
     });
   }, [
     state,
@@ -125,7 +124,15 @@ export function SkillBuildPlannerModal({
     selectedEntries.length,
   ]);
 
-  const craftableCharm = preview?.craftableCharmId ? ARMORS[preview.craftableCharmId] ?? null : null;
+  const craftableDecoEntries = useMemo(() => {
+    if (!preview) return [];
+    return Object.entries(preview.craftableDecorations)
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({ deco: DECORATIONS[id], qty }))
+      .filter((e) => Boolean(e.deco));
+  }, [preview]);
+
+  const totalCraftDecoCount = craftableDecoEntries.reduce((sum, e) => sum + e.qty, 0);
 
   const previewStats = useMemo(() => {
     if (!preview) return null;
@@ -384,27 +391,13 @@ export function SkillBuildPlannerModal({
               <div className="grid grid-cols-3 gap-1 text-[9px]">
                 {(['helm', 'chest', 'arms', 'waist', 'legs', 'charm'] as const).map((slot) => {
                   const piece = resolveArmor(state, preview.equippedArmor[slot]);
-                  const needsCraft =
-                    slot === 'charm' &&
-                    Boolean(preview.craftableCharmId && piece?.id === preview.craftableCharmId);
                   return (
                     <div
                       key={slot}
-                      className={`px-1.5 py-1 rounded border truncate ${
-                        needsCraft
-                          ? 'bg-amber-500/18 border-amber-400/60'
-                          : 'bg-white/5 border-white/6'
-                      }`}
+                      className="px-1.5 py-1 rounded bg-white/5 border border-white/6 truncate"
                     >
-                      <span className="text-[#9b9589] mr-1">
-                        {SLOT_SHORT[slot]}
-                        {needsCraft ? '🔨' : ''}
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          needsCraft ? 'text-amber-200' : 'text-[#f4ead6]'
-                        }`}
-                      >
+                      <span className="text-[#9b9589] mr-1">{SLOT_SHORT[slot]}</span>
+                      <span className="text-[#f4ead6] font-semibold">
                         {piece ? piece.name.replace('α', '') : '空'}
                       </span>
                     </div>
@@ -412,16 +405,15 @@ export function SkillBuildPlannerModal({
                 })}
               </div>
 
-              {craftableCharm && (
+              {craftableDecoEntries.length > 0 && (
                 <div className="px-2 py-1.5 rounded-lg bg-amber-500/14 border border-amber-400/45 text-[9.5px] text-amber-100 leading-snug flex items-start gap-1.5">
                   <Hammer className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
                   <span>
-                    此方案包含未锻造护石 <strong className="text-[#fff2cf]">【{craftableCharm.name}】</strong>
-                    （
-                    {(Object.entries(craftableCharm.skills) as Array<[SkillId, number]>)
-                      .map(([sid, lv]) => `${SKILLS[sid].name}+${lv}`)
+                    此方案需现做 <strong className="text-[#fff2cf]">{totalCraftDecoCount} 颗技能珠</strong>：
+                    {craftableDecoEntries
+                      .map(({ deco, qty }) => `${deco.name}(${SKILLS[deco.skillId].name}+1)×${qty}`)
                       .join(' · ')}
-                    ），背包材料已充足！点击下方应用会弹窗询问是否锻造。
+                    （背包材料已充足！点击下方应用会弹窗询问是否炼金）。
                   </span>
                 </div>
               )}
@@ -561,16 +553,16 @@ export function SkillBuildPlannerModal({
             disabled={!preview}
             onClick={() => {
               if (!preview) return;
-              if (preview.craftableCharmId && ARMORS[preview.craftableCharmId]) {
-                setConfirmCraftCharmId(preview.craftableCharmId);
+              if (totalCraftDecoCount > 0) {
+                setConfirmCraftDecosOpen(true);
                 return;
               }
               onApplyDesiredBuild(desired, {
                 keepWeapon,
                 lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
                 preferHighestGearLevel,
-                allowCraftableCharms: false,
-                craftCharmIfNeeded: false,
+                allowCraftableDecorations: false,
+                craftDecorationsIfNeeded: false,
               });
               onClose();
             }}
@@ -579,109 +571,115 @@ export function SkillBuildPlannerModal({
             <Check className="w-4 h-4" />
             {selectedEntries.length === 0
               ? '请先选择至少 1 个目标技能'
-              : craftableCharm
-                ? `🔨 一键应用配装（含待锻造护石：${craftableCharm.name}）`
+              : totalCraftDecoCount > 0
+                ? `💎 一键应用配装（含现做 ${totalCraftDecoCount} 颗技能珠）`
                 : '⚡ 一键应用配装并自动防溢出填孔'}
           </button>
         </div>
 
-        {/* Confirm Crafting Required Charm Modal */}
-        {confirmCraftCharmId && ARMORS[confirmCraftCharmId] && (() => {
-          const targetCharm = ARMORS[confirmCraftCharmId];
-          return (
+        {/* Confirm Crafting Required Skill Jewels Modal */}
+        {confirmCraftDecosOpen && preview && totalCraftDecoCount > 0 && (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
+            onClick={() => setConfirmCraftDecosOpen(false)}
+          >
             <div
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
-              onClick={() => setConfirmCraftCharmId(null)}
+              className="w-full max-w-[352px] rounded-2xl bg-gradient-to-b from-[#251d14] via-[#171820] to-[#121319] border border-[#f2c97d]/65 p-4 shadow-[0_0_28px_rgba(242,201,125,0.35)]"
+              onClick={(e) => e.stopPropagation()}
             >
-              <div
-                className="w-full max-w-[348px] rounded-2xl bg-gradient-to-b from-[#251d14] via-[#171820] to-[#121319] border border-[#f2c97d]/65 p-4 shadow-[0_0_28px_rgba(242,201,125,0.35)]"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center gap-1.5 text-sm font-black text-[#fff3d6]">
-                  <Hammer className="w-4 h-4 text-amber-300 shrink-0" />
-                  是否锻造配装所需护石？
-                </div>
-                <p className="mt-1.5 text-[11px] text-[#dfd5c1] leading-relaxed">
-                  当前最优配装需要尚未打造的{' '}
-                  <strong className="text-[#f7dca0]">【{targetCharm.name}】</strong>（R{targetCharm.rarity}），你背包里的素材和金钱已足够！是否直接打造并穿上？
-                </p>
+              <div className="flex items-center gap-1.5 text-sm font-black text-[#fff3d6]">
+                <Gem className="w-4 h-4 text-amber-300 shrink-0" />
+                是否炼金配装所需技能珠？
+              </div>
+              <p className="mt-1.5 text-[11px] text-[#dfd5c1] leading-relaxed">
+                当前最优配装需要现做以下{' '}
+                <strong className="text-[#f7dca0]">{totalCraftDecoCount} 颗技能珠</strong>
+                ，你背包里的素材和金钱已足够！是否一键炼金并直接嵌满穿上？
+              </p>
 
-                <div className="mt-2.5 p-2.5 rounded-xl bg-black/45 border border-white/10 flex flex-col gap-1.5">
-                  <div className="flex flex-wrap gap-1">
-                    {(Object.entries(targetCharm.skills) as Array<[SkillId, number]>).map(
-                      ([sid, lv]) => (
-                        <span
-                          key={sid}
-                          className="px-1.5 py-0.5 rounded bg-[#d6a34a]/20 border border-[#d6a34a]/45 text-[10px] font-bold text-[#fde6a4]"
-                        >
-                          {SKILLS[sid].name} Lv.{lv}
+              <div className="mt-2.5 p-2.5 rounded-xl bg-black/45 border border-white/10 flex flex-col gap-2">
+                <div className="flex flex-col gap-1">
+                  {craftableDecoEntries.map(({ deco, qty }) => (
+                    <div
+                      key={deco.id}
+                      className="flex items-center justify-between gap-1 text-[10.5px]"
+                    >
+                      <span className="font-bold text-[#fff2cf]">
+                        {SLOT_ICON[deco.slotSize]} {deco.name} ·{' '}
+                        <span className="text-amber-300">
+                          {SKILLS[deco.skillId].name}+{deco.skillLevel}
                         </span>
-                      )
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
-                      {targetCharm.craftCost.zenny}z
-                    </span>
-                    {Object.entries(targetCharm.craftCost.materials).map(([matId, need]) => (
-                      <span
-                        key={matId}
-                        className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold"
-                      >
-                        {MATERIALS[matId]?.name ?? matId} {state.materials[matId] ?? 0}/{need}
                       </span>
-                    ))}
-                  </div>
+                      <span className="px-1.5 py-[0.5px] rounded bg-amber-500/20 text-amber-200 font-black tabular-nums">
+                        ×{qty}
+                      </span>
+                    </div>
+                  ))}
                 </div>
 
-                <div className="mt-3 flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onApplyDesiredBuild(desired, {
-                        keepWeapon,
-                        lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
-                        preferHighestGearLevel,
-                        allowCraftableCharms: true,
-                        craftCharmIfNeeded: true,
-                      });
-                      setConfirmCraftCharmId(null);
-                      onClose();
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#d6a34a] to-[#f2c97d] text-[#141008] text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition"
-                  >
-                    <Hammer className="w-3.5 h-3.5" />
-                    确认锻造【{targetCharm.name}】并应用配装
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onApplyDesiredBuild(desired, {
-                        keepWeapon,
-                        lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
-                        preferHighestGearLevel,
-                        allowCraftableCharms: false,
-                        craftCharmIfNeeded: false,
-                      });
-                      setConfirmCraftCharmId(null);
-                      onClose();
-                    }}
-                    className="w-full py-2 rounded-xl bg-white/10 border border-white/15 text-[#eee5d2] text-[11px] font-bold active:scale-95 transition"
-                  >
-                    暂不锻造（仅用已有装备配装）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmCraftCharmId(null)}
-                    className="w-full py-1.5 rounded-xl text-[#9b9589] text-[11px] font-semibold"
-                  >
-                    取消
-                  </button>
+                <div className="pt-1.5 border-t border-white/10 flex flex-wrap gap-1 text-[10px] tabular-nums">
+                  <span className="text-[#9b9589] mr-0.5">总消耗：</span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
+                    {preview.craftableDecoTotalCost.zenny}z
+                  </span>
+                  {Object.entries(preview.craftableDecoTotalCost.materials).map(([matId, need]) => (
+                    <span
+                      key={matId}
+                      className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold"
+                    >
+                      {MATERIALS[matId]?.name ?? matId} {state.materials[matId] ?? 0}/{need}
+                    </span>
+                  ))}
                 </div>
               </div>
+
+              <div className="mt-3 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyDesiredBuild(desired, {
+                      keepWeapon,
+                      lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
+                      preferHighestGearLevel,
+                      allowCraftableDecorations: true,
+                      craftDecorationsIfNeeded: true,
+                    });
+                    setConfirmCraftDecosOpen(false);
+                    onClose();
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#d6a34a] to-[#f2c97d] text-[#141008] text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition"
+                >
+                  <Gem className="w-3.5 h-3.5" />
+                  确认炼金这 {totalCraftDecoCount} 颗技能珠并穿戴嵌满
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyDesiredBuild(desired, {
+                      keepWeapon,
+                      lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
+                      preferHighestGearLevel,
+                      allowCraftableDecorations: false,
+                      craftDecorationsIfNeeded: false,
+                    });
+                    setConfirmCraftDecosOpen(false);
+                    onClose();
+                  }}
+                  className="w-full py-2 rounded-xl bg-white/10 border border-white/15 text-[#eee5d2] text-[11px] font-bold active:scale-95 transition"
+                >
+                  暂不制珠（仅用背包现有珠子配装）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmCraftDecosOpen(false)}
+                  className="w-full py-1.5 rounded-xl text-[#9b9589] text-[11px] font-semibold"
+                >
+                  取消
+                </button>
+              </div>
             </div>
-          );
-        })()}
+          </div>
+        )}
       </div>
     </div>
   );

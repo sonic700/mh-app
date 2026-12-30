@@ -179,13 +179,44 @@ export const DIFFICULTY_META: Record<
     label: '历战个体',
     shortLabel: '历战',
     unlockHr: 8,
-    hpMult: 6.8,
+    hpMult: 7.45,
     atkMult: ATTACK_SCALE.tempered,
     rewardMult: 3.2,
     color: '#c47dff',
-    desc: '击败上位「锁刃龙」或「白炽龙」解禁！终局高难巨兽，考验16点满级武器天赋树与毕业配装！',
+    desc: '击败上位「锁刃龙」或「白炽龙」解禁！终局高难巨兽，考验满级天赋树与毕业配装！',
   },
 };
+
+/** Boss gatekeeper HP & unbreakable-shell scaling (forces real builds on late Apex & Zoh Shia!) */
+export function bossWallProfile(monster: MonsterDefinition): {
+  hpBonusMult: number;
+  shellDrBeforeBreak: number;
+  shellLabel: string | null;
+  bigAttackMult: number;
+} {
+  if (monster.id === 'zoh_shia') {
+    return {
+      hpBonusMult: 1.36,
+      shellDrBeforeBreak: 0.24,
+      shellLabel: '炽白晶壳-24%',
+      bigAttackMult: 1.82,
+    };
+  }
+  if (monster.isApex && monster.rank >= 5) {
+    return {
+      hpBonusMult: 1.16,
+      shellDrBeforeBreak: 0.15,
+      shellLabel: '霸主硬壳-15%',
+      bigAttackMult: 1.74,
+    };
+  }
+  return {
+    hpBonusMult: 1,
+    shellDrBeforeBreak: 0,
+    shellLabel: null,
+    bigAttackMult: 1.65,
+  };
+}
 
 /** Canonical MH Wilds: High Rank unlocks after defeating Low Rank final boss Zoh Shia (白炽龙)! */
 export function isHighRankUnlocked(state: GameState): boolean {
@@ -1013,11 +1044,23 @@ export function calculateHunterHit(
   const finalAff = Math.max(0, Math.min(100, baseAff + bonusAff - fatigue));
   const isCrit = rng() * 100 < finalAff;
 
-  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo + Part Break Softening + Iron Shell modifier!)
+  // Authentic MH Wilds Physical Hitzone Formula (Slash vs Blunt vs Ammo + Part Break Softening + Boss/Iron Shell!)
   const hzVal = monster.hitzones[stats.damageType] ?? 55;
-  const softMult = combat.partBroken ? 1.15 : options.ironShell ? 0.82 : 1;
-  if (combat.partBroken) activeSynergies.push('破位软化');
-  else if (options.ironShell) activeSynergies.push('硬化减伤');
+  const bossWall = bossWallProfile(monster);
+  let softMult = 1;
+  if (combat.partBroken) {
+    softMult = 1.15;
+    activeSynergies.push('破位软化');
+  } else {
+    if (bossWall.shellDrBeforeBreak > 0) {
+      softMult *= 1 - bossWall.shellDrBeforeBreak;
+      if (bossWall.shellLabel) activeSynergies.push(bossWall.shellLabel);
+    }
+    if (options.ironShell) {
+      softMult *= 0.82;
+      activeSynergies.push('硬化减伤');
+    }
+  }
   const effectiveHz = hzVal * (options.zone ?? (isWeak ? 1 : .72)) * softMult / 100;
   const totalRaw = (stats.trueRaw + bonusRaw) * pctRawMult;
 
@@ -1077,9 +1120,11 @@ export function calculateHunterHit(
 }
 
 export function recommendedDefense(monster: MonsterDefinition, difficulty: HuntDifficulty): number {
-  if (difficulty === 'tempered') return Math.round(monster.rank * 106 + (monster.isApex ? 45 : 0));
+  if (difficulty === 'tempered') return Math.round(monster.rank * 110 + (monster.isApex ? 48 : 0));
   if (difficulty === 'high') return Math.round(monster.rank * 76 + (monster.isApex ? 25 : 0));
-  return monster.rank <= 1 ? 88 : Math.round(monster.rank * 68);
+  return monster.rank <= 1
+    ? 88
+    : Math.round(monster.rank * 68 + (monster.id === 'zoh_shia' ? 24 : 0));
 }
 
 export function calculateMonsterHit(
@@ -1115,7 +1160,7 @@ export function calculateMonsterHit(
   const frenziedMult = options.frenziedAtk ? 1.28 : 1.0;
   const tailMult = options.tailSevered ? 0.88 : 1.0;
   const breakMult = options.partBroken ? 0.92 : 1.0;
-  const bigMult = options.isBigAttack ? 1.65 : 1.0;
+  const bigMult = options.isBigAttack ? bossWallProfile(monster).bigAttackMult : 1.0;
   const nu4Mult =
     options.hasRedHp && stats.activeSetBonuses.some((s) => s.id === 'nu_udra_mutiny' && s.pieces >= 4)
       ? 0.85

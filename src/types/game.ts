@@ -493,6 +493,19 @@ export type CombatActPhase = 'opening' | 'climax' | 'dying';
 
 export type MonsterCrownType = 'none' | 'silver_large' | 'gold_small' | 'gold_large';
 
+export interface DefeatReport {
+  id: string;
+  monsterId: string;
+  monsterName: string;
+  difficulty: HuntDifficulty;
+  reason: 'carts' | 'timeout';
+  elapsedMs: number;
+  remainingHpPct: number;
+  cartsUsed: number;
+  maxCarts: number;
+  partBroken: boolean;
+}
+
 export interface VictoryHighlight {
   id: string;
   monsterId: string;
@@ -736,6 +749,7 @@ export interface GameState {
   logs: LogEntry[];
   pendingOfflineReport: OfflineReport | null;
   lastVictory?: VictoryHighlight | null;
+  lastDefeat?: DefeatReport | null;
   /** Zero-Click Juicy Idle Progression Hooks (v2.1.0) */
   huntStreak: number;
   bestHuntStreak: number;

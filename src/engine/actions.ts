@@ -9,7 +9,7 @@ import {
 } from '../config/gameplay';
 import { ARMORS, WEAPONS, WEAPON_TYPE_META } from '../data/equipment';
 import { WEAPON_TALENT_TREES } from '../data/weaponTalents';
-import { canUnlockWeaponTalent } from './weaponTalents';
+import { canUnlockWeaponTalent, findUnlockedSiblingInChoiceGroup } from './weaponTalents';
 import {
   ARTIAN_TRAIT_CONFIG,
   ARTIAN_ROLL_META,
@@ -423,19 +423,24 @@ export function applyAutoSocketDecorations(
 export function applyDesiredSkillsLoadout(
   state: GameState,
   desiredSkills: Partial<Record<SkillId, number>>,
-  options?: DesiredSkillBuildOptions & { craftCharmIfNeeded?: boolean }
+  options?: DesiredSkillBuildOptions & { craftDecorationsIfNeeded?: boolean }
 ): GameState {
-  const allowCraft = options?.allowCraftableCharms !== false && Boolean(options?.craftCharmIfNeeded);
+  const allowCraft =
+    options?.allowCraftableDecorations !== false && Boolean(options?.craftDecorationsIfNeeded);
   const res = buildLoadoutForDesiredSkills(state, desiredSkills, {
     keepWeapon: options?.keepWeapon,
     lockCharmId: options?.lockCharmId,
     preferHighestGearLevel: options?.preferHighestGearLevel,
-    allowCraftableCharms: allowCraft,
+    allowCraftableDecorations: allowCraft,
   });
 
   let baseState = state;
-  if (allowCraft && res.craftableCharmId && !state.ownedArmorIds.includes(res.craftableCharmId)) {
-    baseState = craftOrEquipArmor(state, res.craftableCharmId);
+  if (allowCraft) {
+    for (const [decoId, qty] of Object.entries(res.craftableDecorations)) {
+      for (let i = 0; i < qty; i++) {
+        baseState = craftDecoration(baseState, decoId);
+      }
+    }
   }
 
   const snapped = applyGearSnapshot(baseState, res.weaponId, res.equippedArmor, res.summary);
@@ -1183,9 +1188,13 @@ export function unlockWeaponTalent(
   const node = tree.nodes.find((n) => n.id === nodeId);
   if (!node) return state;
   const prevList = state.weaponTalents?.[weaponType] ?? [];
+  const sibling = findUnlockedSiblingInChoiceGroup(state, weaponType, nodeId);
+  const nextList = sibling
+    ? [...prevList.filter((id) => id !== sibling.id), nodeId]
+    : [...prevList, nodeId];
   const nextTalents: Partial<Record<WeaponType, string[]>> = {
     ...(state.weaponTalents ?? {}),
-    [weaponType]: [...prevList, nodeId],
+    [weaponType]: nextList,
   };
   return {
     ...state,
@@ -1193,7 +1202,9 @@ export function unlockWeaponTalent(
     logs: appendLog(
       state,
       'crit',
-      `🌳 【${WEAPON_TYPE_META[weaponType].name}天赋解锁】激活【${node.icon} ${node.name}】（${node.shortTag}）！`
+      sibling
+        ? `🔄 【${WEAPON_TYPE_META[weaponType].name}流派抉择切换】由【${sibling.name}】切换为【${node.icon} ${node.name}】（${node.shortTag}）！`
+        : `🌳 【${WEAPON_TYPE_META[weaponType].name}天赋解锁】激活【${node.icon} ${node.name}】（${node.shortTag}）！`
     ),
   };
 }

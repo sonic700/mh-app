@@ -1,16 +1,16 @@
-import { Check, GitBranch, Lock, RotateCcw, Sparkles, X } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { ArrowLeftRight, Check, GitBranch, Lock, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useState } from 'react';
 import { WEAPON_TYPE_META } from '../data/equipment';
 import { WEAPON_TALENT_TREES, type WeaponTalentNode } from '../data/weaponTalents';
 import { WEAPON_HUNTER_IMAGES } from '../data/visuals';
 import { computeReactionRates } from '../engine/tactics';
 import {
+  canSwapWeaponTalentChoice,
   canUnlockWeaponTalent,
   computeWeaponTalentEffects,
   getTalentUnlockBlocker,
   getWeaponMasteryProgress,
   MAX_WEAPON_MASTERY_LV,
-  TIER_SPENT_REQUIREMENTS,
 } from '../engine/weaponTalents';
 import type { GameState, WeaponType } from '../types/game';
 
@@ -22,12 +22,10 @@ interface WeaponTalentTreeModalProps {
   onClose: () => void;
 }
 
-const TIER_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
-  1: 'T1 启蒙',
-  2: 'T2 流派核心',
-  3: 'T3 机制进阶',
-  4: 'T4 霸者突破',
-  5: 'T5 终极觉醒',
+const CHOICE_TIER_META: Record<2 | 3 | 4, { title: string; subtitle: string }> = {
+  2: { title: '第 1 抉择 · 二选一', subtitle: '流派核心机制 vs 高频节奏破甲' },
+  3: { title: '第 2 抉择 · 二选一', subtitle: '极限暴伤输出 vs 铁壁吸血续航' },
+  4: { title: '第 3 抉择 · 二选一', subtitle: '爆发终结收割 vs 反制相杀压制' },
 };
 
 export function WeaponTalentTreeModal({
@@ -38,6 +36,7 @@ export function WeaponTalentTreeModal({
   onClose,
 }: WeaponTalentTreeModalProps) {
   const [selectedType, setSelectedType] = useState<WeaponType>(initialWeaponType);
+  const [activeBranch, setActiveBranch] = useState<'a' | 'b' | 'c'>('a');
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
 
   const tree = WEAPON_TALENT_TREES[selectedType];
@@ -47,23 +46,46 @@ export function WeaponTalentTreeModal({
   const unlockedSet = new Set(computed.unlockedIds);
 
   const rootNode = tree.nodes.find((n) => n.branch === 'root')!;
-  const getNode = (branch: 'a' | 'b' | 'c', tier: 1 | 2 | 3 | 4 | 5) =>
-    tree.nodes.find((n) => n.branch === branch && n.tier === tier)!;
+  const branchMetaMap = {
+    a: tree.branchA,
+    b: tree.branchB,
+    c: tree.branchC,
+  } as const;
+  const activeMeta = branchMetaMap[activeBranch];
+  const accent = activeMeta.color;
+
+  const branchSpent = (b: 'a' | 'b' | 'c') =>
+    tree.nodes
+      .filter((n) => n.branch === b && unlockedSet.has(n.id))
+      .reduce((sum, n) => sum + n.cost, 0);
+
+  const t1Node = tree.nodes.find((n) => n.branch === activeBranch && n.tier === 1)!;
+  const getChoicePair = (tier: 2 | 3 | 4) => {
+    const left = tree.nodes.find(
+      (n) => n.branch === activeBranch && n.tier === tier && n.choiceSlot === 'left'
+    )!;
+    const right = tree.nodes.find(
+      (n) => n.branch === activeBranch && n.tier === tier && n.choiceSlot === 'right'
+    )!;
+    return { left, right };
+  };
+  const t5Node = tree.nodes.find((n) => n.branch === activeBranch && n.tier === 5)!;
 
   const activeDetail: WeaponTalentNode =
     tree.nodes.find((n) => n.id === focusedNodeId) ??
-    tree.nodes.find((n) => canUnlockWeaponTalent(state, selectedType, n.id)) ??
-    rootNode;
+    tree.nodes.find((n) => n.branch === activeBranch && canUnlockWeaponTalent(state, selectedType, n.id)) ??
+    (!unlockedSet.has(rootNode.id) ? rootNode : t1Node);
 
-  const canUnlockFocused = canUnlockWeaponTalent(state, selectedType, activeDetail.id);
   const isFocusedUnlocked = unlockedSet.has(activeDetail.id);
+  const isFocusedSwappable = canSwapWeaponTalentChoice(state, selectedType, activeDetail.id);
+  const canUnlockFocused = canUnlockWeaponTalent(state, selectedType, activeDetail.id);
   const focusedBlocker = isFocusedUnlocked
     ? null
     : getTalentUnlockBlocker(state, selectedType, activeDetail.id);
-  const rootUnlocked = unlockedSet.has(rootNode.id);
 
-  const renderNodeCard = (node: WeaponTalentNode, accent: string) => {
+  const renderNodeCard = (node: WeaponTalentNode, cardAccent: string, compact = false) => {
     const unlocked = unlockedSet.has(node.id);
+    const swappable = canSwapWeaponTalentChoice(state, selectedType, node.id);
     const unlockable = canUnlockWeaponTalent(state, selectedType, node.id);
     const selected = activeDetail.id === node.id;
     const isCapstone = node.tier === 5;
@@ -72,56 +94,77 @@ export function WeaponTalentTreeModal({
         key={node.id}
         type="button"
         onClick={() => setFocusedNodeId(node.id)}
-        className={`relative w-full p-1.5 rounded-xl border text-left transition active:scale-95 ${
+        className={`relative w-full ${compact ? 'p-2' : 'p-2.5'} rounded-xl border text-left transition active:scale-[0.98] ${
           unlocked
             ? isCapstone
-              ? 'bg-gradient-to-b from-amber-500/20 via-white/10 to-black/70'
-              : 'bg-gradient-to-b from-white/12 to-black/65'
-            : unlockable
-              ? 'bg-black/55 border-dashed'
-              : 'bg-black/35 opacity-60'
+              ? 'bg-gradient-to-b from-amber-500/24 via-white/10 to-black/75'
+              : 'bg-gradient-to-b from-white/14 to-black/70'
+            : swappable
+              ? 'bg-black/55 border-dashed opacity-85 hover:opacity-100'
+              : unlockable
+                ? 'bg-black/55 border-dashed'
+                : 'bg-black/35 opacity-55'
         }`}
         style={{
           borderColor: selected
             ? '#f2c97d'
             : unlocked
-              ? `${accent}cc`
-              : unlockable
-                ? `${accent}75`
-                : 'rgba(255,255,255,0.1)',
-          boxShadow: unlocked ? `0 0 ${isCapstone ? 16 : 10}px ${accent}38` : undefined,
+              ? `${cardAccent}dd`
+              : swappable
+                ? 'rgba(192,132,252,0.55)'
+                : unlockable
+                  ? `${cardAccent}80`
+                  : 'rgba(255,255,255,0.1)',
+          boxShadow: unlocked ? `0 0 ${isCapstone ? 18 : 12}px ${cardAccent}3a` : undefined,
         }}
       >
         <div className="flex items-center justify-between gap-1">
-          <span className="text-xs leading-none">{node.icon}</span>
+          <span className="text-sm leading-none">{node.icon}</span>
           {unlocked ? (
             <span
-              className="px-1 py-[0.5px] rounded text-[7px] font-black text-[#120d05] flex items-center gap-0.5"
-              style={{ backgroundColor: accent }}
+              className="px-1.5 py-[1px] rounded text-[8px] font-black text-[#120d05] flex items-center gap-0.5"
+              style={{ backgroundColor: cardAccent }}
             >
-              <Check className="w-2 h-2" />
-              激活
+              <Check className="w-2.5 h-2.5" />
+              已选
+            </span>
+          ) : swappable ? (
+            <span className="px-1.5 py-[1px] rounded bg-purple-500/25 border border-purple-400/55 text-[8px] font-bold text-purple-200 flex items-center gap-0.5">
+              <ArrowLeftRight className="w-2.5 h-2.5" />
+              免费切换
             </span>
           ) : unlockable ? (
-            <span className="px-1 py-[0.5px] rounded bg-amber-500/25 border border-amber-400/55 text-[8px] font-bold text-amber-200 tabular-nums">
+            <span className="px-1.5 py-[1px] rounded bg-amber-500/25 border border-amber-400/55 text-[8.5px] font-bold text-amber-200 tabular-nums">
               {node.cost}点
             </span>
           ) : (
-            <span className="text-[7px] text-[#7a7469] flex items-center gap-0.5 tabular-nums">
-              <Lock className="w-2 h-2" />
+            <span className="text-[8px] text-[#7a7469] flex items-center gap-0.5 tabular-nums">
+              <Lock className="w-2.5 h-2.5" />
               {node.cost}点
             </span>
           )}
         </div>
-        <div className="mt-1 text-[9.5px] font-extrabold text-[#f7ecd7] leading-tight truncate">
+        <div className="mt-1 text-[11px] font-extrabold text-[#f7ecd7] leading-tight truncate">
           {node.name}
         </div>
-        <div className="mt-0.5 text-[7.5px] text-[#b8b0a2] leading-tight line-clamp-2">
+        <div className="mt-0.5 text-[8.5px] text-[#c7bfb0] leading-snug line-clamp-2">
           {node.shortTag}
         </div>
       </button>
     );
   };
+
+  const t1Lit = unlockedSet.has(t1Node.id);
+  const pair2 = getChoicePair(2);
+  const pair3 = getChoicePair(3);
+  const pair4 = getChoicePair(4);
+  const t2LeftLit = unlockedSet.has(pair2.left.id);
+  const t2RightLit = unlockedSet.has(pair2.right.id);
+  const t3LeftLit = unlockedSet.has(pair3.left.id);
+  const t3RightLit = unlockedSet.has(pair3.right.id);
+  const t4LeftLit = unlockedSet.has(pair4.left.id);
+  const t4RightLit = unlockedSet.has(pair4.right.id);
+  const t5Lit = unlockedSet.has(t5Node.id);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-2">
@@ -140,7 +183,7 @@ export function WeaponTalentTreeModal({
                 <div className="flex items-center gap-1">
                   <GitBranch className="w-3.5 h-3.5 text-[#f2c97d] shrink-0" />
                   <span className="text-xs font-black text-[#fff3d6] truncate">
-                    {WEAPON_TYPE_META[selectedType].name} · 自由三列天赋树
+                    {WEAPON_TYPE_META[selectedType].name} · 宽幅二选一天赋树
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[9px] tabular-nums">
@@ -157,7 +200,7 @@ export function WeaponTalentTreeModal({
                     熟练 Lv.{progress.level}/{MAX_WEAPON_MASTERY_LV}
                   </span>
                   <span className="px-1.5 py-[0.5px] rounded bg-amber-500/18 border border-amber-400/40 text-amber-200 font-bold">
-                    ⚡{rx.nativeLabel} {rx.totalNativePct}%{rx.counterDmgMultPct > 100 ? ` · 反伤${rx.counterDmgMultPct}%` : ''}
+                    ⚡{rx.nativeLabel} {rx.totalNativePct}%
                   </span>
                 </div>
               </div>
@@ -205,7 +248,7 @@ export function WeaponTalentTreeModal({
             <div className="flex-1 min-w-0">
               <div className="flex justify-between text-[9px] mb-1">
                 <span className="text-amber-200 font-bold">
-                  剩余 {progress.availablePoints} / 总 {progress.totalPoints} 点（已投 {progress.spentPoints} · 3列跨支自由混点）
+                  剩余 {progress.availablePoints} / 总 {progress.totalPoints} 点（已投 {progress.spentPoints} · 同层抉择可免费互换）
                 </span>
                 <span className="text-[#9b9589]">
                   {progress.nextExp !== null ? `${progress.exp}/${progress.nextExp}` : 'MAX'}
@@ -225,105 +268,166 @@ export function WeaponTalentTreeModal({
                 className="px-2 py-1 rounded-lg bg-purple-500/20 border border-purple-400/45 text-[9px] font-bold text-purple-200 flex items-center gap-0.5 shrink-0 active:scale-95"
               >
                 <RotateCcw className="w-2.5 h-2.5" />
-                免费洗点
+                洗点
               </button>
             )}
           </div>
         </header>
 
-        {/* Scrollable 5-Tier x 3-Branch SVG Visual Skill Tree */}
+        {/* Scrollable Wide Diamond Tree */}
         <div className="flex-1 overflow-y-auto wilds-scroll p-2.5 flex flex-col gap-1.5">
-          {/* Tier 0: Centered Root Node */}
-          <div className="max-w-[205px] w-full mx-auto">
-            {renderNodeCard(rootNode, '#f2c97d')}
+          {/* Tier 0: Root Core Node */}
+          <div className="w-full">{renderNodeCard(rootNode, '#f2c97d', true)}</div>
+
+          {/* 3 Playstyle Tabs (all 3 can be mixed simultaneously!) */}
+          <div className="grid grid-cols-3 gap-1.5 mt-0.5">
+            {(['a', 'b', 'c'] as const).map((bKey) => {
+              const meta = branchMetaMap[bKey];
+              const pts = branchSpent(bKey);
+              const isAct = activeBranch === bKey;
+              return (
+                <button
+                  key={bKey}
+                  type="button"
+                  onClick={() => {
+                    setActiveBranch(bKey);
+                    setFocusedNodeId(null);
+                  }}
+                  className={`py-1.5 px-1.5 rounded-xl border text-center transition active:scale-95 ${
+                    isAct ? 'shadow-md' : 'opacity-70 bg-black/35 border-white/10'
+                  }`}
+                  style={
+                    isAct
+                      ? {
+                          color: meta.color,
+                          borderColor: `${meta.color}cc`,
+                          backgroundColor: `${meta.color}1e`,
+                        }
+                      : { color: meta.color }
+                  }
+                >
+                  <div className="text-[10.5px] font-black truncate">{meta.name}</div>
+                  <div className="text-[8px] text-[#c7bfb0] mt-0.5 tabular-nums">
+                    已投 {pts}/10 点
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
-          {/* 3-Way SVG Branching Connector Root -> T1 */}
+          <div className="text-center text-[9px] text-[#a8a194]">
+            {activeMeta.tag} · 满级 21 点可点满双流派，每层二选一随时免费切边！
+          </div>
+
+          {/* T1 Opener (Centered) */}
+          <div className="max-w-[260px] w-full mx-auto">
+            {renderNodeCard(t1Node, accent, true)}
+          </div>
+
+          {/* Diamond Split SVG: T1 -> T2 Choice Row */}
           <svg viewBox="0 0 360 22" className="w-full h-5 -my-1 pointer-events-none">
             <path
-              d="M180 0 L180 10 L58 10 L58 22"
+              d="M180 0 L180 8 L88 8 L88 22"
               fill="none"
-              stroke={unlockedSet.has(getNode('a', 1).id) ? tree.branchA.color : 'rgba(255,255,255,0.16)'}
-              strokeWidth={unlockedSet.has(getNode('a', 1).id) ? 2.5 : 1.5}
+              stroke={t2LeftLit ? accent : t1Lit ? `${accent}55` : 'rgba(255,255,255,0.14)'}
+              strokeWidth={t2LeftLit ? 2.5 : 1.5}
             />
             <path
-              d="M180 0 L180 22"
+              d="M180 0 L180 8 L272 8 L272 22"
               fill="none"
-              stroke={unlockedSet.has(getNode('b', 1).id) ? tree.branchB.color : 'rgba(255,255,255,0.16)'}
-              strokeWidth={unlockedSet.has(getNode('b', 1).id) ? 2.5 : 1.5}
-            />
-            <path
-              d="M180 0 L180 10 L302 10 L302 22"
-              fill="none"
-              stroke={unlockedSet.has(getNode('c', 1).id) ? tree.branchC.color : 'rgba(255,255,255,0.16)'}
-              strokeWidth={unlockedSet.has(getNode('c', 1).id) ? 2.5 : 1.5}
+              stroke={t2RightLit ? accent : t1Lit ? `${accent}55` : 'rgba(255,255,255,0.14)'}
+              strokeWidth={t2RightLit ? 2.5 : 1.5}
             />
           </svg>
 
-          {/* Sticky 3 Branch Headers */}
-          <div className="grid grid-cols-3 gap-1.5 text-center">
-            {[tree.branchA, tree.branchB, tree.branchC].map((b) => (
-              <div
-                key={b.name}
-                className="py-1 px-1 rounded-lg border text-[9px] font-black truncate"
-                style={{
-                  color: b.color,
-                  borderColor: `${b.color}45`,
-                  backgroundColor: `${b.color}14`,
-                }}
-              >
-                {b.name}
-              </div>
-            ))}
-          </div>
-
-          {/* 5 Deep Cross-Branch Tiers (T1 -> T5): Unlock by total points invested across ANY of the 3 columns! */}
-          {([1, 2, 3, 4, 5] as const).map((tier) => {
-            const na = getNode('a', tier);
-            const nb = getNode('b', tier);
-            const nc = getNode('c', tier);
-            const reqSpent = TIER_SPENT_REQUIREMENTS[tier];
-            const tierOpen = rootUnlocked && progress.spentPoints >= reqSpent;
-            const needMore = Math.max(0, reqSpent - progress.spentPoints);
+          {/* 3 Wide Diamond Choice Rows (T2, T3, T4) */}
+          {([2, 3, 4] as const).map((tier) => {
+            const pair = tier === 2 ? pair2 : tier === 3 ? pair3 : pair4;
+            const leftLit = unlockedSet.has(pair.left.id);
+            const rightLit = unlockedSet.has(pair.right.id);
+            const prevLit =
+              tier === 2
+                ? t1Lit
+                : tier === 3
+                  ? t2LeftLit || t2RightLit
+                  : t3LeftLit || t3RightLit;
+            const meta = CHOICE_TIER_META[tier];
             return (
-              <Fragment key={tier}>
-                <div className="mt-1 flex items-center gap-1.5">
-                  <div
-                    className={`h-[1px] flex-1 ${
-                      tierOpen ? 'bg-emerald-400/40' : 'bg-white/10'
-                    }`}
-                  />
+              <div key={tier} className="flex flex-col gap-1">
+                {tier > 2 && (
+                  <svg viewBox="0 0 360 20" className="w-full h-5 -my-1 pointer-events-none">
+                    <path
+                      d="M88 0 L88 10 L180 10 L272 10 L272 0"
+                      fill="none"
+                      stroke={prevLit ? `${accent}88` : 'rgba(255,255,255,0.12)'}
+                      strokeWidth={prevLit ? 2 : 1.3}
+                    />
+                    <path
+                      d="M180 10 L88 10 L88 20"
+                      fill="none"
+                      stroke={leftLit ? accent : prevLit ? `${accent}50` : 'rgba(255,255,255,0.12)'}
+                      strokeWidth={leftLit ? 2.5 : 1.4}
+                    />
+                    <path
+                      d="M180 10 L272 10 L272 20"
+                      fill="none"
+                      stroke={rightLit ? accent : prevLit ? `${accent}50` : 'rgba(255,255,255,0.12)'}
+                      strokeWidth={rightLit ? 2.5 : 1.4}
+                    />
+                  </svg>
+                )}
+                <div className="flex items-center justify-center gap-1.5">
                   <span
-                    className={`px-2 py-[1px] rounded-full border text-[8px] font-bold tabular-nums shrink-0 ${
-                      tierOpen
-                        ? 'bg-emerald-500/16 border-emerald-400/45 text-emerald-200'
-                        : 'bg-white/5 border-white/12 text-[#9c9588]'
+                    className={`px-2 py-[1px] rounded-full border text-[8.5px] font-bold ${
+                      leftLit || rightLit
+                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                        : prevLit
+                          ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                          : 'bg-white/5 border-white/10 text-[#8f887b]'
                     }`}
                   >
-                    {TIER_LABELS[tier]} ·{' '}
-                    {tierOpen
-                      ? '✓ 全3列已开放'
-                      : !rootUnlocked
-                        ? '先点亮顶部核心'
-                        : `任意分支共投 ${reqSpent} 点开放(差${needMore})`}
+                    {meta.title} · {meta.subtitle}
                   </span>
-                  <div
-                    className={`h-[1px] flex-1 ${
-                      tierOpen ? 'bg-emerald-400/40' : 'bg-white/10'
-                    }`}
-                  />
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {renderNodeCard(na, tree.branchA.color)}
-                  {renderNodeCard(nb, tree.branchB.color)}
-                  {renderNodeCard(nc, tree.branchC.color)}
+                <div className="relative grid grid-cols-2 gap-2.5 items-stretch">
+                  {renderNodeCard(pair.left, accent)}
+                  {renderNodeCard(pair.right, accent)}
+                  <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#13151b] border border-amber-400/45 text-[7.5px] font-black text-amber-200 flex items-center justify-center shadow">
+                    或
+                  </span>
                 </div>
-              </Fragment>
+              </div>
             );
           })}
+
+          {/* Diamond Merge SVG: T4 -> T5 Capstone */}
+          <svg viewBox="0 0 360 22" className="w-full h-5 -my-1 pointer-events-none">
+            <path
+              d="M88 0 L88 11 L180 11 L180 22"
+              fill="none"
+              stroke={t5Lit && t4LeftLit ? accent : t4LeftLit ? `${accent}75` : 'rgba(255,255,255,0.14)'}
+              strokeWidth={t5Lit && t4LeftLit ? 2.5 : 1.5}
+            />
+            <path
+              d="M272 0 L272 11 L180 11 L180 22"
+              fill="none"
+              stroke={t5Lit && t4RightLit ? accent : t4RightLit ? `${accent}75` : 'rgba(255,255,255,0.14)'}
+              strokeWidth={t5Lit && t4RightLit ? 2.5 : 1.5}
+            />
+          </svg>
+
+          {/* T5 Ultimate Capstone (Wide Golden Card) */}
+          <div className="flex items-center justify-center">
+            <span className="px-2 py-[0.5px] rounded-full bg-amber-500/18 border border-amber-400/45 text-[8.5px] font-black text-amber-200">
+              👑 T5 流派终极觉醒
+            </span>
+          </div>
+          <div className="max-w-[290px] w-full mx-auto">
+            {renderNodeCard(t5Node, '#f2c97d')}
+          </div>
         </div>
 
-        {/* Bottom Selected Node Detail & 1-Tap Unlock Action */}
+        {/* Bottom Selected Node Detail & 1-Tap Unlock / Swap Action */}
         <footer className="shrink-0 p-2.5 bg-[#101218] border-t border-white/10">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
@@ -332,8 +436,8 @@ export function WeaponTalentTreeModal({
                 <span className="text-xs font-black text-[#fff3d6] truncate">
                   {activeDetail.name}
                 </span>
-                <span className="px-1.5 py-[0.5px] rounded bg-white/10 text-[9px] font-bold text-[#f2c97d]">
-                  消耗 {activeDetail.cost} 点
+                <span className="px-1.5 py-[0.5px] rounded bg-white/10 text-[9px] font-bold text-[#f2c97d] shrink-0">
+                  {isFocusedSwappable ? '0点切换' : `消耗 ${activeDetail.cost} 点`}
                 </span>
               </div>
               <p className="mt-1 text-[10px] text-[#d0c8b8] leading-snug">
@@ -352,15 +456,22 @@ export function WeaponTalentTreeModal({
               className={`px-3 py-2 rounded-xl text-[11px] font-black shrink-0 flex items-center gap-1 active:scale-95 transition ${
                 isFocusedUnlocked
                   ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
-                  : canUnlockFocused
-                    ? 'bg-gradient-to-r from-[#d6a34a] to-[#c47dff] text-[#140e06] shadow-md'
-                    : 'bg-white/8 text-[#726c62]'
+                  : isFocusedSwappable
+                    ? 'bg-gradient-to-r from-purple-400 to-amber-300 text-[#140e06] shadow-md'
+                    : canUnlockFocused
+                      ? 'bg-gradient-to-r from-[#d6a34a] to-[#c47dff] text-[#140e06] shadow-md'
+                      : 'bg-white/8 text-[#726c62]'
               }`}
             >
               {isFocusedUnlocked ? (
                 <>
                   <Check className="w-3.5 h-3.5" />
                   已点亮
+                </>
+              ) : isFocusedSwappable ? (
+                <>
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  免费切换
                 </>
               ) : (
                 <>
