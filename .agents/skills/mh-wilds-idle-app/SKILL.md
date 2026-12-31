@@ -20,6 +20,10 @@ description: >-
   - HR 升级经验曲线重标为 `1200 * hr^2.55`（第 1~4 天下位开荒冲 HR4 解锁上位，第 5~10 天上位采集灵鹤石/坚龙骨/上位狩猎证S换装上位 α 防具，第 11~15 天历战重铠玉+5 & 3 级珠毕业击破历战白炽龙）；
   - 下调初始希望套防御（每件 6 防，总防 ~58 < R1 建议防 82）与初始武器攻击（88 Raw），抬升下位/上位/历战怪物血量（`1.75× / 3.10× / 5.40×`）与低阶伤害（`ATTACK_SCALE.low = 1.48`），收紧艾露猫免费奶量与 NPC 前期代打输出，确保从缠蛙起就有真实掉血与喝药压力；
   - 同步提高装备锻造素材量、铠玉/矿石强化消耗与宝珠掉率梯度（下位 8% / 上位 18% / 历战 38%）。
+- **全武器朱苍双书 + 禁域远征 + 据点生态/猎虫育成 + 29怪专属机制窗口与配装范围优化（`v3.1.0`）**：
+  - **全 14 类武器「朱书 / 苍书」双书切书与武器秘传遗物**：支持为每把武器配置 5 槽（起手/连携/运转/虫防/虫技）朱苍双书与自动切书条件（大招蓄力/倒地受控/低耐/愤怒/濒死）及翔虫消费风格，附带传授技与遗物研究（[weaponResearch.ts](../../../src/data/weaponResearch.ts)、[researchEffects.ts](../../../src/engine/researchEffects.ts)、[WeaponResearchEditor.tsx](../../../src/components/WeaponResearchEditor.tsx)）；
+  - **禁域远征 & 据点生态建设 + 猎虫育成 & 伙伴羁绊剧情**：新增「禁域远征」多路线节点抉择肉鸽（兽径/险峰/禁域之巅/遗弃营地/行商/隐秘虫巢/风蚀遗迹/古树丛），产出木材/虫卵/秘技/遗物用于升级 5 级据点、繁育多品系特质猎虫（[ExpeditionPanel.tsx](../../../src/components/ExpeditionPanel.tsx)、[SettlementTab.tsx](../../../src/components/SettlementTab.tsx)、[KinsectPanel.tsx](../../../src/components/KinsectPanel.tsx)、[CompanionPanel.tsx](../../../src/components/CompanionPanel.tsx)）；
+  - **29 只怪物专属机制窗口 + 实时战报 + 配装范围/来源选择**：为全 29 怪配置专属招牌招式与部位破解提示（[monsterMechanics.ts](../../../src/data/monsterMechanics.ts)、[CombatMechanicHud.tsx](../../../src/components/CombatMechanicHud.tsx)、[CombatReport.tsx](../../../src/components/CombatReport.tsx)）；推荐配装与指定技能配装弹窗新增「锁定当前武器/锁定武器类别/全部武器」与「仅已拥有/已拥有+可制作/理想配装只预览」并自动汇总锻造清单（[RecommendedBuildModal.tsx](../../../src/components/RecommendedBuildModal.tsx)、[gearAvailability.ts](../../../src/engine/gearAvailability.ts)），全 14 武器无 SOS 独立通关 29 只历战怪平衡回归通过（132/132 单测）。
 - **3.0 策略闭环大版本：宽幅二选一菱形天赋树 + 配装器缺珠弹窗一键炼金 + 讨伐胜算诊断/猫车死因 + 实战变强对比飘字 + 霸主/白炽龙晶壳壁垒（`v3.0.0`）**：
   - **宽幅二选一菱形天赋树**：全 14 类武器 3 大流派页签（满级 21 点，共享点数可主副双修），每个流派展开为 `T1 入门 → T2 二选一 → T3 二选一（极限暴伤 vs 铁壁吸血）→ T4 二选一（终结核爆 vs 相杀反制）→ T5 终极觉醒`（共 350 个节点），已点亮抉择层支持 0 点成本一键免费切边；
   - **指定技能配装器**：护石只用炼金/已有神护石，默认优先最高装等防具，自动把背包材料充足的可炼金目标技能珠纳入求解并在应用时弹窗列总耗材确认「一键炼金并穿戴嵌满 / 暂不制珠 / 取消」；
