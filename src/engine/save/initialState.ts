@@ -1,11 +1,13 @@
 import { GATHER_DURATION_MS, SOS_FLARE_LIMIT, SOS_REGEN_MS, WEATHER_DURATION_MS } from '../../config/gameplay';
 import type { GameState } from '../../types/game';
+import { newSettlement } from '../settlement';
 
 export const SAVE_VERSION = 2;
 
 export function createInitialGameState(now: number = Date.now()): GameState {
   return {
     version: SAVE_VERSION,
+    settlement: newSettlement(),
     lastSavedAt: now,
     hunterName: '封禁之地猎人',
     hr: 1,
@@ -19,7 +21,7 @@ export function createInitialGameState(now: number = Date.now()): GameState {
     sosFlares: SOS_FLARE_LIMIT,
     sosFlareRegenMs: SOS_REGEN_MS,
     sosCooldownMs: 0,
-    autoSosOnDanger: true,
+    autoSosOnDanger: false,
     cloudSosPool: [],
     gameSpeed: 1,
 

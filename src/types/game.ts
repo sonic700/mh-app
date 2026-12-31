@@ -108,7 +108,17 @@ export interface WeaponPlan {
   redShield: boolean;
   keepBottle: boolean;
 }
+export type Book = 'red' | 'blue';
+export type SwapCondition = 'danger' | 'down' | 'tired' | 'rage' | 'finish';
+export interface ScrollPlan {
+  red: number[];
+  blue: number[];
+  opening: Book;
+  when: Record<SwapCondition, Book | 'skip'>;
+  style: 'rush' | 'balanced' | 'guard' | 'wait';
+}
 export interface HunterTactics {
+  scrolls?: ScrollPlan;
   plan: WeaponPlan;
   preset: TacticPreset;
   weights: Record<TargetPart, number>;
@@ -494,6 +504,7 @@ export type CombatActPhase = 'opening' | 'climax' | 'dying';
 export type MonsterCrownType = 'none' | 'silver_large' | 'gold_small' | 'gold_large';
 
 export interface DefeatReport {
+  report?: HuntReport;
   id: string;
   monsterId: string;
   monsterName: string;
@@ -506,7 +517,13 @@ export interface DefeatReport {
   partBroken: boolean;
 }
 
+export interface HuntReport {
+  hunter: number; allies: number; rescue: number; environment: number; assisted: boolean;
+  counters: number; interrupts: number; missed: number; bestBurst: number; burst: number;
+}
+
 export interface VictoryHighlight {
+  report?: HuntReport;
   id: string;
   monsterId: string;
   monsterName: string;
@@ -540,6 +557,13 @@ export interface TurfWarEvent {
 }
 
 export interface ActiveCombatState {
+  book?: Book;
+  swaps?: number;
+  silk?: number;
+  silkAction?: string;
+  silkUntil?: number;
+  scrollHits?: number;
+  expeditionBuffs?: number[];
   stamina: number;
   recoveryDelayMs: number;
   rollChainMs: number;
@@ -587,6 +611,18 @@ export interface ActiveCombatState {
   weaponSpecialBuffMs: number; // DB 蓝鬼人身法 / HBG 龙热机关龙弹剩余 / GS 相杀霸体
   /** Tempered boss charged ultimate warning */
   bigAttackChargeMs: number;
+  nextMoveMs?: number;
+  pressure?: number;
+  hazardMs?: number;
+  openingMs?: number;
+  report?: HuntReport;
+  storedHits?: number;
+  talentHits?: number;
+  talentChain?: number;
+  powder?: number;
+  riposteMs?: number;
+  lastProc?: string;
+  procUntil?: number;
   stunRemainingMs: number;
   paralyzeRemainingMs: number;
   /** Authentic MH Status Ailment Buildup & Active States (Poison / Paralysis / Blast / Sleep) */
@@ -683,7 +719,48 @@ export interface OfflineReport {
   eventsTriggered: number;
 }
 
+export interface Kinsect {
+  id: number;
+  species: number;
+  trait: number;
+  generation: number;
+  rare: boolean;
+}
+export interface Expedition {
+  seed: number;
+  depth: number;
+  length: number;
+  difficulty: HuntDifficulty;
+  hr: number;
+  hp: number;
+  potions: number;
+  timber: number;
+  eggs: number;
+  relics: number[];
+  offers: number[];
+  journal: string[];
+  secret: boolean;
+  elite: boolean;
+  scout?: Kinsect;
+}
+export interface Settlement {
+  timber: number;
+  eggs: number;
+  level: number;
+  victories: number;
+  best: number;
+  secrets: number;
+  trials: number;
+  taught: NpcId[];
+  colony: Kinsect[];
+  catalog: number[];
+  nextId: number;
+  guide?: number;
+  run: Expedition | null;
+  result: string[];
+}
 export interface GameState {
+  settlement: Settlement;
   version: number;
   lastSavedAt: number;
   hunterName: string;

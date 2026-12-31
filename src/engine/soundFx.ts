@@ -97,3 +97,9 @@ export function playBountyClaim(enabled: boolean) {
   playTone(880.0, 0.18, 'triangle', 0.1, 0.07);
   vibratePattern(20);
 }
+
+export function playImpact(enabled: boolean) {
+  if (!enabled) return;
+  playTone(94, .105, 'triangle', .075);
+  vibratePattern(22);
+}

@@ -75,6 +75,7 @@ export interface WeaponTalentNode {
   branch: TalentBranchId;
   tier: 0 | 1 | 2 | 3 | 4 | 5;
   requires?: string;
+  trigger?: TalentProc;
   choiceGroup?: string;
   choiceSlot?: 'left' | 'right';
   cost: number;
@@ -103,88 +104,125 @@ type NodeInput = Omit<WeaponTalentNode, 'id' | 'branch' | 'tier' | 'requires' | 
 type FiveTierBranch = [NodeInput, NodeInput, NodeInput, NodeInput, NodeInput];
 
 // Exact 5-tier cost curve: T1(1) + T2(2) + T3(2) + T4(2) + T5(3) = 10 pts per branch!
-// With Root(1) + Max 16 pts total -> 1 full branch(1+10=11) + half 2nd branch(T1+T2+T3=5) = 16 pts exact!
+// Root + two complete branches cost 21 points.
 const TIER_COSTS = [1, 2, 2, 2, 3] as const;
 
-function buildAltChoiceNode(
-  branchMeta: TalentBranchMeta,
-  tier: 2 | 3 | 4,
-  left: NodeInput
-): NodeInput {
-  const m = left.mods;
-  const stem = branchMeta.name.replace(/流$/, '').slice(0, 2);
-  const leftIsDefensive =
-    (m.dmgReductionPct ?? 0) > 0 || (m.flatDefBonus ?? 0) > 0 || (m.lifestealPct ?? 0) > 0;
-  const leftIsCounter = (m.counterChanceBonus ?? 0) > 0 || (m.counterDmgPct ?? 0) > 0;
+export const PROC_TEXT = {
+  flight: '普攻滞空叠层，必杀保留浮空',
+  evade: '回避后下次攻击追加追击',
+  dance: '连续攻击逐步加速，挨打重置',
+  lift: '每击蓄势，降龙消耗层数',
+  plunge: '倒地时三灯立即俯冲',
+  sacrifice: '降龙耗尽三灯，换取重击',
+  brace: '蓄力警告时缩短硬直，准备反击',
+  reflect: '化解攻击后借怪物威力追击',
+  parry: '反制重击延长失衡，反击可打断',
+  four: '每四击追加一次同部位追击',
+  focus: '连续命中同部位加速破坏',
+  lights: '三灯爆发后保留两灯并快速补灯',
+  dust: '每击散布粉尘，四层引爆',
+  cloud: '集约粉尘，在第三击提前引爆',
+  chainDust: '部位破坏或倒地时引发连爆',
+  bug: '每次命中猎虫协同攻击',
+  extract: '猎虫每隔一击补充精华',
+  pierce: '三灯时猎虫追加贯穿伤害',
+  rapid: '每三次普攻触发快速连击',
+  cut: '每三击撕开伤口并积累破坏',
+  burst: '连续攻击蓄势，必杀释放并重置',
+  mark: '每五击引爆标记并压制蓄力',
+  recharge: '必杀后缩短下一轮动作冷却',
+  store: '每次普攻击中为下次重击蓄力',
+  smash: '击中硬甲或蓄力部位时追加破坏',
+  dive: '倒地时重击追打，延长破绽',
+  stamina: '每三击恢复耐力，解除疲劳',
+  heal: '每四击发动一次回复',
+  stun: '命中头部时追加气绝积蓄',
+  song: '每三击提前队友攻击和技能',
+  shell: '每三击追加无视肉质的爆破',
+};
+export type TalentProc = keyof typeof PROC_TEXT;
+type RouteNode = [string, TalentProc];
+type Route = [RouteNode, RouteNode, RouteNode, RouteNode, RouteNode, RouteNode];
+// Each branch lists T2–4 on the left, then T2–4 on the right. IDs remain save-compatible.
+const routes: Record<WeaponType, [Route, Route, Route]> = {
+  insect_glaive: [
+    [['飞燕连舞', 'flight'], ['踏空再起', 'evade'], ['永舞之风', 'dance'], ['升虫蓄势', 'lift'], ['苍穹俯冲', 'plunge'], ['孤注一掷', 'sacrifice']],
+    [['迎击架势', 'brace'], ['借力打力', 'reflect'], ['绝境相杀', 'parry'], ['四连印斩', 'four'], ['连斩追击', 'focus'], ['三灯永动', 'lights']],
+    [['粉尘散布', 'dust'], ['粉尘集约', 'cloud'], ['连锁爆破', 'chainDust'], ['同步共击', 'bug'], ['精准采集', 'extract'], ['共鸣突袭', 'pierce']],
+  ],
+  longsword: [
+    [['迎刃', 'brace'], ['水月', 'reflect'], ['再纳', 'parry'], ['拔刀连斩', 'four'], ['追刃', 'focus'], ['回气', 'recharge']],
+    [['花舞', 'rapid'], ['樱斩', 'cut'], ['威合', 'burst'], ['落樱', 'evade'], ['花返', 'reflect'], ['樱雨', 'mark']],
+    [['圆月', 'mark'], ['升龙', 'dive'], ['天落', 'burst'], ['月影', 'evade'], ['回刃', 'recharge'], ['弧光', 'cut']],
+  ],
+  greatsword: [
+    [['蓄势', 'store'], ['断岳', 'smash'], ['真蓄', 'dive'], ['拔刀', 'rapid'], ['追身', 'evade'], ['速蓄', 'recharge']],
+    [['肩撞', 'brace'], ['逆刃', 'reflect'], ['激昂', 'parry'], ['破岩', 'smash'], ['断筋', 'cut'], ['摧城', 'burst']],
+    [['流刃', 'four'], ['追斩', 'focus'], ['横扫', 'cut'], ['铁壁', 'brace'], ['强蓄', 'store'], ['地裂', 'dive']],
+  ],
+  dual_blades: [
+    [['胧影', 'evade'], ['乱舞', 'rapid'], ['回旋', 'stamina'], ['双刃印', 'mark'], ['螺旋', 'focus'], ['鬼人决', 'burst']],
+    [['乱刃', 'rapid'], ['旋钻', 'cut'], ['双旋', 'dive'], ['逐风', 'evade'], ['回身刺', 'reflect'], ['再舞', 'stamina']],
+    [['空舞', 'evade'], ['猛进', 'four'], ['兽爪', 'cut'], ['狂牙', 'focus'], ['啮血', 'heal'], ['终舞', 'burst']],
+  ],
+  sns: [
+    [['盾反', 'brace'], ['升龙', 'stun'], ['回击', 'reflect'], ['盾突', 'smash'], ['三连', 'rapid'], ['裂甲', 'cut']],
+    [['风轮', 'rapid'], ['旋步', 'evade'], ['风车', 'four'], ['蓄刃', 'store'], ['跃击', 'dive'], ['回旋刃', 'burst']],
+    [['破盾', 'smash'], ['追盾', 'focus'], ['盾砸', 'stun'], ['疾刃', 'rapid'], ['应急药', 'heal'], ['夺气', 'stamina']],
+  ],
+  hammer: [
+    [['冲撞', 'stun'], ['重砸', 'smash'], ['陨击', 'dive'], ['横旋', 'rapid'], ['旋进', 'stamina'], ['回转', 'four']],
+    [['连蓄', 'rapid'], ['破岩', 'cut'], ['重锤', 'stun'], ['蓄势', 'store'], ['精准砸', 'focus'], ['地鸣', 'burst']],
+    [['水上打', 'brace'], ['还击', 'reflect'], ['反震', 'parry'], ['震荡', 'stun'], ['冲击', 'smash'], ['吸血', 'heal']],
+  ],
+  hunting_horn: [
+    [['响玉', 'mark'], ['震地', 'stun'], ['终演', 'burst'], ['战鼓', 'song'], ['共鸣', 'heal'], ['回音', 'four']],
+    [['治愈曲', 'heal'], ['奏鸣', 'song'], ['耐力曲', 'stamina'], ['破音', 'smash'], ['共振', 'mark'], ['强奏', 'burst']],
+    [['滑弦', 'evade'], ['快奏', 'rapid'], ['连音', 'four'], ['重音', 'stun'], ['蓄音', 'store'], ['震击', 'dive']],
+  ],
+  lance: [
+    [['架盾', 'brace'], ['还刺', 'reflect'], ['锚泊', 'parry'], ['贯刺', 'focus'], ['穿甲', 'cut'], ['连突', 'rapid']],
+    [['流转', 'evade'], ['突刺', 'rapid'], ['追枪', 'four'], ['铁阵', 'brace'], ['回枪', 'reflect'], ['蓄刺', 'store']],
+    [['盾击', 'stun'], ['盾冲', 'smash'], ['盾反', 'brace'], ['蓄枪', 'store'], ['三突', 'rapid'], ['穿心', 'burst']],
+  ],
+  gunlance: [
+    [['装填', 'recharge'], ['炮击', 'shell'], ['龙击', 'burst'], ['龙杭', 'mark'], ['突刺', 'focus'], ['破甲', 'cut']],
+    [['喷射', 'evade'], ['速装', 'recharge'], ['连炮', 'shell'], ['架炮', 'store'], ['灼痕', 'mark'], ['全弹', 'dive']],
+    [['防锋', 'brace'], ['反斩', 'reflect'], ['杭爆', 'parry'], ['刺入', 'focus'], ['穿壳', 'smash'], ['延爆', 'shell']],
+  ],
+  switch_axe: [
+    [['充能', 'brace'], ['反斧', 'reflect'], ['满充', 'recharge'], ['剑舞', 'rapid'], ['剑痕', 'cut'], ['连斩', 'four']],
+    [['飞翔', 'evade'], ['零解', 'mark'], ['解放', 'burst'], ['劈斩', 'smash'], ['追斧', 'focus'], ['重落', 'dive']],
+    [['变形', 'rapid'], ['剑斧', 'four'], ['续航', 'stamina'], ['裂甲', 'cut'], ['蓄瓶', 'store'], ['斧爆', 'shell']],
+  ],
+  charge_blade: [
+    [['GP', 'brace'], ['回瓶', 'recharge'], ['超解', 'burst'], ['红斧', 'four'], ['斧痕', 'cut'], ['定点', 'focus']],
+    [['电锯', 'rapid'], ['锯痕', 'focus'], ['追锯', 'cut'], ['盾突', 'brace'], ['盾击', 'stun'], ['瓶爆', 'shell']],
+    [['斧跳', 'evade'], ['开瓶', 'shell'], ['落斧', 'dive'], ['充瓶', 'recharge'], ['架势', 'store'], ['终解', 'burst']],
+  ],
+  light_bowgun: [
+    [['速射', 'rapid'], ['追弹', 'four'], ['穿刺', 'cut'], ['精瞄', 'focus'], ['标靶', 'mark'], ['爆弹', 'shell']],
+    [['滑步', 'evade'], ['轻装', 'stamina'], ['追射', 'reflect'], ['定点', 'focus'], ['穿甲', 'smash'], ['装填', 'recharge']],
+    [['布雷', 'mark'], ['起爆', 'shell'], ['连爆', 'burst'], ['散射', 'rapid'], ['黏着', 'stun'], ['裂伤', 'cut']],
+  ],
+  heavy_bowgun: [
+    [['龙热', 'rapid'], ['连射', 'four'], ['过热', 'burst'], ['架炮', 'store'], ['破壳', 'smash'], ['狙击', 'dive']],
+    [['重盾', 'brace'], ['反炮', 'reflect'], ['盾震', 'parry'], ['贯甲', 'cut'], ['装填', 'recharge'], ['榴弹', 'stun']],
+    [['圆环', 'mark'], ['贯通', 'focus'], ['穿甲', 'cut'], ['弹幕', 'four'], ['散弹', 'rapid'], ['爆破', 'shell']],
+  ],
+  bow: [
+    [['躲闪', 'evade'], ['还射', 'reflect'], ['刚射', 'rapid'], ['定身', 'focus'], ['强弓', 'store'], ['穿云', 'burst']],
+    [['千裂', 'cut'], ['蓄箭', 'store'], ['龙箭', 'dive'], ['连矢', 'four'], ['速射', 'rapid'], ['呼吸', 'stamina']],
+    [['飞翔', 'evade'], ['曲射', 'stun'], ['回春', 'heal'], ['瞄准', 'focus'], ['引导', 'mark'], ['贯日', 'burst']],
+  ],
+};
 
-  if (tier === 2) {
-    // T2 Choice B: High-Tempo Rapid / Crit-Break alternative vs Left's signature mechanic
-    if (leftIsCounter) {
-      return {
-        icon: '⚔',
-        name: `${stem}·狂涛连击`,
-        shortTag: '攻速+14% · 会心+10% · 气槽+24%',
-        desc: `【连击抉择】舍弃偏防守反制，改走高速压制路线：攻速 +14%、会心率 +10%、核心量表积蓄 +24%！`,
-        mods: {
-          speedPct: 14,
-          critBonus: 10,
-          gaugeGainPct: 24,
-          ...(m.signature ? { signature: m.signature } : {}),
-        },
-      };
-    }
-    return {
-      icon: '💨',
-      name: `${stem}·疾风破甲`,
-      shortTag: '攻速+12% · 破位+35% · 伤口+28%',
-      desc: `【疾风抉择】追求极致高频撕裂与快速破壳软化：攻速 +12%、部位破坏 +35%、伤口积蓄 +28%、攻击 +6%！`,
-      mods: {
-        speedPct: 12,
-        partBreakPct: 35,
-        woundPct: 28,
-        rawPct: 6,
-        ...(m.signature ? { signature: m.signature } : {}),
-      },
-    };
-  }
-
-  if (tier === 3) {
-    // T3 Choice B: Sharp Offense-vs-Sustain dichotomy!
-    if (leftIsDefensive) {
-      return {
-        icon: '🔥',
-        name: `${stem}·舍身暴伤`,
-        shortTag: '暴伤+16% · 斩杀+22% · 攻+9%',
-        desc: `【极端输出抉择】放弃防御减伤换取极限压榨伤害：暴击伤害 +16%、低血(<35%)斩杀增伤 +22%、面板攻击 +9%！`,
-        mods: { critDmgPct: 16, executePct: 22, rawPct: 9 },
-      };
-    }
-    return {
-      icon: '🛡',
-      name: `${stem}·铁壁吸血`,
-      shortTag: '减伤12% · 防+38 · 吸血4%',
-      desc: `【铁壁续航抉择】强化高压霸主与历战生存能力：常驻减伤 12%、防御力 +38、命中附带 4% 吸血回复！`,
-      mods: { dmgReductionPct: 12, flatDefBonus: 38, lifestealPct: 4 },
-    };
-  }
-
-  // T4 Choice B: Finisher / Enrage / Counter-Execution contrast
-  if (leftIsCounter || leftIsDefensive) {
-    return {
-      icon: '💥',
-      name: `${stem}·怒涛终结`,
-      shortTag: '必杀+42% · 怒态攻+18% · 伤口爆+38%',
-      desc: `【核爆终结抉择】怪物发怒时反而打出毁灭收割：终结必杀 +42%、怪物怒态增攻 +18%、集中伤口爆伤 +38%！`,
-      mods: { finisherPct: 42, enrageAtkPct: 18, woundBurstPct: 38 },
-    };
-  }
-  return {
-    icon: '⚡',
-    name: `${stem}·见切反制`,
-    shortTag: '反制率+11% · 反伤+45% · 属性+22%',
-    desc: `【相杀反制抉择】强化自动反制触发与反击爆发：相杀/见切触发率 +11%、反击伤害 +45%、属性/异常威力 +22%！`,
-    mods: { counterChanceBonus: 11, counterDmgPct: 45, elemPct: 22 },
-  };
+function choice(input: NodeInput, route: RouteNode, alt: boolean): NodeInput {
+  const [name, trigger] = route;
+  const shortTag = PROC_TEXT[trigger];
+  return { icon: alt ? '◆' : input.icon, name, trigger, shortTag,
+    desc: alt ? shortTag : shortTag + '。' + input.shortTag,
+    mods: alt ? { rawPct: 6, ...(trigger === 'lift' ? { finisherPct: 28 } : {}) } : input.mods };
 }
 
 function makeDeepTree(
@@ -202,7 +240,8 @@ function makeDeepTree(
     { id: rId, branch: 'root', tier: 0, cost: 1, ...root },
   ];
 
-  const appendBranch = (branch: 'a' | 'b' | 'c', meta: TalentBranchMeta, list: FiveTierBranch) => {
+  const appendBranch = (branch: 'a' | 'b' | 'c', list: FiveTierBranch) => {
+    const route = routes[weaponType][branch === 'a' ? 0 : branch === 'b' ? 1 : 2];
     let prevId = rId;
     for (let i = 0; i < 5; i++) {
       const tier = (i + 1) as 1 | 2 | 3 | 4 | 5;
@@ -217,9 +256,9 @@ function makeDeepTree(
           choiceGroup: groupId,
           choiceSlot: 'left',
           cost: TIER_COSTS[i],
-          ...list[i],
+          ...choice(list[i], route[i - 1], false),
         });
-        const alt = buildAltChoiceNode(meta, tier, list[i]);
+        const alt = choice(list[i], route[i + 2], true);
         nodes.push({
           id: `${id}_alt`,
           branch,
@@ -244,9 +283,9 @@ function makeDeepTree(
     }
   };
 
-  appendBranch('a', branchA, aNodes);
-  appendBranch('b', branchB, bNodes);
-  appendBranch('c', branchC, cNodes);
+  appendBranch('a', aNodes);
+  appendBranch('b', bNodes);
+  appendBranch('c', cNodes);
 
   return { weaponType, branchA, branchB, branchC, nodes };
 }

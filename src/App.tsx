@@ -1,10 +1,12 @@
 import { Backpack, CloudDownload, Compass, Hammer, Swords, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BagTab } from './components/BagTab';
+import { RecommendedBuildModal } from './components/RecommendedBuildModal';
+import type { SmartLoadoutMode, BuildOptions } from './engine/loadouts';
 import { ForgeTab } from './components/ForgeTab';
 import { HuntTab } from './components/HuntTab';
 import { MaterialSourceModal } from './components/MaterialSourceModal';
-import { NpcsTab } from './components/NpcsTab';
+import { SettlementTab } from './components/SettlementTab';
 import { OfflineReportModal } from './components/OfflineReportModal';
 import { SkillBuildPlannerModal } from './components/SkillBuildPlannerModal';
 import { SurvivorsMiniGame } from './components/SurvivorsMiniGame';
@@ -16,10 +18,10 @@ import {
   abandonInvestigation,
   acceptInvestigation,
   applyAutoSocketDecorations,
-  applyDesiredSkillsLoadout,
+  equipPlan,
   applyEquipmentLoadout,
   applyMetaBuildTemplate,
-  applyRecommendedLoadout,
+
   buyPotionPack,
   claimSurvivorsReward,
   craftArtianWeapon,
@@ -84,6 +86,7 @@ type TabId = 'hunt' | 'zones' | 'forge' | 'npcs' | 'bag';
 export function App() {
   const [state, setState] = useState<GameState>(() => loadGameState());
   const [activeTab, setActiveTab] = useState<TabId>('hunt');
+  const [openCompanions, setOpenCompanions] = useState(false);
   const [floatingDamages, setFloatingDamages] = useState<FloatingDamage[]>([]);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -93,6 +96,7 @@ export function App() {
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [nightParadeOpen, setNightParadeOpen] = useState(false);
   const [talentModalWeapon, setTalentModalWeapon] = useState<WeaponType | null>(null);
+  const [recommend, setRecommend] = useState<{ initialMode: SmartLoadoutMode; options?: BuildOptions } | null>(null);
   const [skillPlannerOpen, setSkillPlannerOpen] = useState(false);
   const [inspectMaterial, setInspectMaterial] = useState<{
     materialId: string;
@@ -163,6 +167,7 @@ export function App() {
     } else if (target === 'talent_tree') {
       setTalentModalWeapon(resolveWeapon(stateRef.current, stateRef.current.equippedWeaponId).type);
     } else if (target === 'npcs') {
+      setOpenCompanions(true);
       setActiveTab('npcs');
     }
   };
@@ -176,7 +181,7 @@ export function App() {
   const stateRef = useRef(state);
   stateRef.current = state;
   const pausedRef = useRef(paused);
-  pausedRef.current = paused;
+  pausedRef.current = paused || !!recommend || skillPlannerOpen;
   const lastTickRef = useRef<number>(Date.now());
 
   const stats = useMemo(() => computeHunterStats(state), [state]);
@@ -314,7 +319,7 @@ export function App() {
     { id: 'hunt', label: '狩猎', icon: Swords, badge: Boolean(state.activeEvent) },
     { id: 'zones', label: '原野', icon: Compass },
     { id: 'forge', label: '工坊', icon: Hammer },
-    { id: 'npcs', label: '同行', icon: Users },
+    { id: 'npcs', label: '据点', icon: Users },
     { id: 'bag', label: '行囊', icon: Backpack },
   ];
 
@@ -518,7 +523,7 @@ export function App() {
               onApplyLoadout={(id) => applyWithPowerFeedback((prev) => applyEquipmentLoadout(prev, id))}
               onDeleteLoadout={(id) => setState((prev) => deleteEquipmentLoadout(prev, id))}
               onApplyRecommended={(mode, opts) =>
-                applyWithPowerFeedback((prev) => applyRecommendedLoadout(prev, mode, opts))
+                setRecommend({ initialMode: mode, options: opts })
               }
               onAutoSocketDecorations={() =>
                 applyWithPowerFeedback((prev) => applyAutoSocketDecorations(prev, 'target_dps'))
@@ -548,7 +553,7 @@ export function App() {
           )}
 
           {activeTab === 'npcs' && (
-            <NpcsTab
+            <SettlementTab update={setState} openCompanions={openCompanions}
               state={state}
               onSelectNpc={(nid) => applyWithPowerFeedback((prev) => selectSupportNpc(prev, nid))}
             />
@@ -615,7 +620,7 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => { setOpenCompanions(false); setActiveTab(item.id); }}
                 className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
                   active
                     ? 'text-[#f6d99a] bg-[#d6a34a]/14'
@@ -670,15 +675,13 @@ export function App() {
           />
         )}
 
+        {recommend && <RecommendedBuildModal {...recommend} state={state} close={() => setRecommend(null)}
+          apply={plan => applyWithPowerFeedback(prev => equipPlan(prev, plan, true))} />}
         {/* Desired-Skill Auto-Builder Modal (指定技能自动配装器) */}
         {skillPlannerOpen && (
           <SkillBuildPlannerModal
             state={state}
-            onApplyDesiredBuild={(desiredSkills, opts) =>
-              applyWithPowerFeedback((prev) =>
-                applyDesiredSkillsLoadout(prev, desiredSkills, opts)
-              )
-            }
+            onApplyDesiredBuild={plan => applyWithPowerFeedback(prev => equipPlan(prev, plan, true))}
             onCraftDecoration={(decoId) => setState((prev) => craftDecoration(prev, decoId))}
             onInspectMaterial={(matId, neededQty) => setInspectMaterial({ materialId: matId, neededQty })}
             onClose={() => setSkillPlannerOpen(false)}

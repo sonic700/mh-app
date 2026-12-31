@@ -1,3 +1,4 @@
+import { monsterMove } from '../data/monsterMechanics';
 import {
   CloudLightning,
   Crosshair,
@@ -539,6 +540,7 @@ export function ZonesTab({
                     </span>
                   </div>
 
+                  <p className="mt-1 text-[10px] text-amber-200">{monsterMove(m.id).name} · {monsterMove(m.id).hint}</p>
                   {/* Live Win-Rate + Estimated Kill Time + Boss Shell Pill */}
                   <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[9.5px] tabular-nums">
                     <span

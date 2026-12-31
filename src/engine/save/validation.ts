@@ -293,6 +293,8 @@ export function restoreGear(base: GameState, parsed: Partial<GameState>) {
   };
 }
 
+import { restoreScrolls } from '../weaponResearch';
+
 export function restoreTactics(raw: unknown): GameState['tactics'] {
   const result: GameState['tactics'] = {};
   if (!isRecord(raw)) return result;
@@ -315,7 +317,7 @@ export function restoreTactics(raw: unknown): GameState['tactics'] {
         if (typeof p[key] === 'boolean') plan[key] = p[key];
       }
     }
-    result[type] = { ...t, plan };
+    result[type] = { ...t, plan, ...(t.scrolls ? {scrolls:restoreScrolls(t.scrolls)} : {}) };
   }
   return result;
 }

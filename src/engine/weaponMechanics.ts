@@ -1,3 +1,6 @@
+import type { ComputedWeaponTalents } from './weaponTalents';
+import type { GameState, HunterDerivedStats, MonsterDefinition, TargetPart } from '../types/game';
+import { proc, punish } from './combatWindows';
 import { BLADES, HELM, MOVES } from '../data/weaponActions';
 import { spendForMove } from './stamina';
 import type { ActiveCombatState, WeaponPlan, WeaponType } from '../types/game';
@@ -241,3 +244,60 @@ export const REACTIONS: Record<WeaponType, { rate: number; shield?: boolean; eva
   heavy_bowgun: { rate: .3, shield: true }, lance: { rate: .45, shield: true },
   gunlance: { rate: .3, shield: true }, charge_blade: { rate: .25, shield: true },
 };
+
+// Resolve once per weapon action, not per frame or per auxiliary hit.
+export function talentAction(state: GameState, c: ActiveCombatState, stats: HunterDerivedStats,
+  monster: MonsterDefinition, talents: ComputedWeaponTalents, target: TargetPart | 'weak', special: boolean, prevStage: number) {
+  const t = talents.triggers;
+  const n = c.talentHits = (c.talentHits ?? 0) + 1;
+  const down = c.downMs > 0 || c.stunRemainingMs > 0;
+  const chain = c.talentChain = Math.min(6, (c.talentChain ?? 0) + 1);
+  let delay = 1, part = 1, extra = 0, motion = 1;
+  const fire = (key: Parameters<typeof t.get>[0]) => proc(c, t.get(key)!);
+  if (t.has('brace') && c.bigAttackChargeMs) c.actionLockMs = Math.min(180, c.actionLockMs);
+  if (t.has('rapid') && !special && n % 3 === 0) { delay *= .55; fire('rapid'); }
+  if (t.has('four') && n % 4 === 0) { extra += stats.trueRaw * .55; part += .7; fire('four'); }
+  if (t.has('focus') && c.lastTarget === target) part += .7;
+  if (t.has('cut') && n % 3 === 0) { c.woundProgress += 22; part += 1; fire('cut'); }
+  if (t.has('smash') && (target === 'break' || c.bigAttackChargeMs)) part += 1;
+  if (t.has('stun') && (target === 'head' || target === 'weak')) c.koProgress += 18;
+  if (t.has('heal') && n % 4 === 0) { state.hunterHp = Math.min(stats.maxHp, state.hunterHp + stats.maxHp * .06); fire('heal'); }
+  if (t.has('song') && n % 3 === 0) { c.npcNextAttackMs = 0; c.npcSkillCooldownMs -= 1500; fire('song'); }
+  if (t.has('stamina') && n % 3 === 0) { c.stamina = Math.min(100, c.stamina + 25); c.exhausted = false; }
+  if (t.has('recharge') && special) { c.weaponCooldownMs *= .6; delay *= .7; fire('recharge'); }
+  if (t.has('dive') && down && special) { motion += .5; c.downMs += 450; fire('dive'); }
+  if (t.has('shell') && n % 3 === 0) { extra += .54 * stats.trueRaw; fire('shell'); }
+  if (t.has('mark') && n % 5 === 0) { part += 1.8; extra += stats.trueRaw; fire('mark'); }
+  if (t.has('burst') && special) { motion += chain * .12; c.talentChain = 0; fire('burst'); }
+  if (t.has('store')) {
+    if (!special) c.storedHits = Math.min(4, (c.storedHits ?? 0) + 1);
+    else { motion += (c.storedHits ?? 0) * .14; c.storedHits = 0; fire('store'); }
+  }
+  if (c.riposteMs) {
+    if (t.has('evade')) { extra += stats.trueRaw * .62; fire('evade'); }
+    if (t.has('reflect')) { extra += monster.attack * 1.35; fire('reflect'); }
+    if (t.has('parry') && c.bigAttackChargeMs) punish(c, 3600, '反击打断');
+    c.riposteMs = 0;
+  }
+  if (t.has('flight')) {
+    if (special) c.weaponStage = Math.max(c.weaponStage, 1);
+    delay *= 1 - Math.min(.18, (c.aerialStacks ?? 0) * .03);
+  }
+  if (t.has('dance')) delay *= 1 - chain * .045;
+  if (t.has('plunge') && special && down) { motion += .85; fire('plunge'); }
+  if (t.has('sacrifice') && special) { c.weaponStage = c.weaponGauge = 0; motion += .9; fire('sacrifice'); }
+  else if (t.has('lights') && special) { c.weaponStage = 2; c.weaponGauge = 50; fire('lights'); }
+  if (t.has('extract') && n % 2 === 0 && c.weaponStage < 3) { c.weaponStage++; c.weaponGauge = 0; fire('extract'); }
+  if (t.has('bug')) extra += stats.trueRaw * .17;
+  if (t.has('pierce') && prevStage === 3) { extra += stats.trueRaw * .56; fire('pierce'); }
+  if (t.has('dust') || t.has('cloud')) {
+    c.powder = (c.powder ?? 0) + 1;
+    if (c.powder >= (t.has('cloud') ? 3 : 4)) {
+      c.powder = 0;
+      extra += stats.trueRaw * (t.has('dust') ? .95 : .55) * (1 + talents.shellPct / 100);
+      fire(t.has('cloud') ? 'cloud' : 'dust');
+    }
+  }
+  if (t.has('chainDust') && (down || c.partBroken) && n % 3 === 0) { extra += stats.trueRaw * .65; fire('chainDust'); }
+  return { delay, part, motion, extra: Math.round(extra) };
+}

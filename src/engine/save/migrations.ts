@@ -1,6 +1,9 @@
 import { GATHER_DURATION_MS, SOS_FLARE_LIMIT, TRACKING_DURATION_MS } from '../../config/gameplay';
 import { MONSTERS } from '../../data/monsters';
 import { SUPPORT_NPCS } from '../../data/npcs';
+import { restoreSettlement } from '../settlement';
+import { learned } from '../weaponResearch';
+import type { WeaponType } from '../../types/game';
 import { ZONES } from '../../data/zones';
 import type { GameState, NpcId, ZoneId } from '../../types/game';
 import { createInitialGameState, SAVE_VERSION } from './initialState';
@@ -63,6 +66,15 @@ export function migrateSave(value: unknown, now: number): GameState | null {
   state.phase = state.mode === 'hunt' ? 'tracking' : 'gathering';
   state.phaseDurationMs = state.mode === 'hunt' ? TRACKING_DURATION_MS : GATHER_DURATION_MS;
   if (saved.phase === state.phase) state.phaseProgressMs = count(saved.phaseProgressMs);
+  state.settlement = restoreSettlement(saved.settlement,state.hr);
+  for (const type of Object.keys(state.tactics) as WeaponType[]) {
+    const p=state.tactics[type]?.scrolls;
+    if (!p) continue;
+    const known=learned(state,type);
+    for (const book of ['red','blue'] as const) {
+      p[book]=p[book].map((id,i)=>id===2&&!known[i]?Number(book==='blue'):id);
+    }
+  }
   state.materials = restoreMaterials(saved.materials);
   state.codex = restoreCodex(saved.codex);
   state.activeEvent = restoreEvent(saved.activeEvent);

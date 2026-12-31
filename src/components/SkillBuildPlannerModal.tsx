@@ -4,22 +4,21 @@ import { DECORATION_LIST, DECORATIONS } from '../data/decorations';
 import { MATERIALS } from '../data/materials';
 import { MONSTERS } from '../data/monsters';
 import { SKILLS } from '../data/skills';
-import { canAfford } from '../engine/actions';
+import { GearCost, ScopeControls } from './RecommendedBuildModal';
+import { gearBill, type GearSource, type WeaponScope } from '../engine/gearAvailability';
+import { canAfford, type GearPlan } from '../engine/actions';
 import { resolveWeapon } from '../engine/artian';
 import { resolveArmor } from '../engine/charms';
 import {
   buildLoadoutForDesiredSkills,
-  type DesiredSkillBuildOptions,
+
 } from '../engine/loadouts';
 import { computeHunterStats, targetDps } from '../engine/stats';
 import type { ArmorSlot, GameState, SkillId } from '../types/game';
 
 interface SkillBuildPlannerModalProps {
   state: GameState;
-  onApplyDesiredBuild: (
-    desiredSkills: Partial<Record<SkillId, number>>,
-    options: DesiredSkillBuildOptions & { craftDecorationsIfNeeded?: boolean }
-  ) => void;
+  onApplyDesiredBuild: (plan: GearPlan) => void;
   onCraftDecoration: (decoId: string) => void;
   onInspectMaterial: (matId: string, neededQty?: number) => void;
   onClose: () => void;
@@ -98,7 +97,9 @@ export function SkillBuildPlannerModal({
     critical_eye: 5,
     weakness_exploit: 5,
   });
-  const [keepWeapon, setKeepWeapon] = useState(true);
+  const [source, setSource] = useState<GearSource>('owned');
+  const [scope, setScope] = useState<WeaponScope>('type');
+  const [allowJewels, setAllowJewels] = useState(true);
   const [preferHighestGearLevel, setPreferHighestGearLevel] = useState(true);
   const [lockCurrentCharm, setLockCurrentCharm] = useState(false);
   const [confirmCraftDecosOpen, setConfirmCraftDecosOpen] = useState(false);
@@ -110,20 +111,21 @@ export function SkillBuildPlannerModal({
   const preview = useMemo(() => {
     if (selectedEntries.length === 0) return null;
     return buildLoadoutForDesiredSkills(state, desired, {
-      keepWeapon,
+      scope, source,
       lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
       preferHighestGearLevel,
-      allowCraftableDecorations: true,
+      allowCraftableDecorations: allowJewels,
     });
   }, [
     state,
     desired,
-    keepWeapon,
+    scope, source,
     lockCurrentCharm,
     preferHighestGearLevel,
-    selectedEntries.length,
+    allowJewels, selectedEntries.length,
   ]);
 
+  const craftGear = preview && gearBill(state, preview.weaponId, preview.equippedArmor).ids.length > 0;
   const craftableDecoEntries = useMemo(() => {
     if (!preview) return [];
     return Object.entries(preview.craftableDecorations)
@@ -258,7 +260,8 @@ export function SkillBuildPlannerModal({
             </button>
           </div>
 
-          {/* Options */}
+          <ScopeControls {...{ scope, source, setScope, setSource }} />
+          {preview && <GearCost state={state} plan={preview}/>}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#dfd5c1] px-0.5">
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
@@ -266,16 +269,9 @@ export function SkillBuildPlannerModal({
                 checked={preferHighestGearLevel}
                 onChange={(e) => setPreferHighestGearLevel(e.target.checked)}
               />
-              优先最高装等
+              技能达标后优先装等
             </label>
-            <label className="flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={keepWeapon}
-                onChange={(e) => setKeepWeapon(e.target.checked)}
-              />
-              保留当前武器
-            </label>
+            <label><input type="checkbox" checked={allowJewels} onChange={e => setAllowJewels(e.target.checked)} /> 允许现制珠子</label>
             {state.equippedArmor.charm && (
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -550,49 +546,44 @@ export function SkillBuildPlannerModal({
         <div className="shrink-0 p-3 bg-black/45 border-t border-white/10">
           <button
             type="button"
-            disabled={!preview}
+            disabled={!preview || source === 'ideal'}
             onClick={() => {
               if (!preview) return;
-              if (totalCraftDecoCount > 0) {
+              if ((totalCraftDecoCount > 0 || craftGear)) {
                 setConfirmCraftDecosOpen(true);
                 return;
               }
-              onApplyDesiredBuild(desired, {
-                keepWeapon,
-                lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
-                preferHighestGearLevel,
-                allowCraftableDecorations: false,
-                craftDecorationsIfNeeded: false,
-              });
+              onApplyDesiredBuild(preview);
               onClose();
             }}
             className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#d6a34a] via-[#f2c97d] to-[#c47dff] disabled:opacity-35 text-[#141008] text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
             <Check className="w-4 h-4" />
-            {selectedEntries.length === 0
+            {source === 'ideal' ? '理想配装 · 仅供参考' : selectedEntries.length === 0
               ? '请先选择至少 1 个目标技能'
-              : totalCraftDecoCount > 0
-                ? `💎 一键应用配装（含现做 ${totalCraftDecoCount} 颗技能珠）`
+              : (totalCraftDecoCount > 0 || craftGear)
+                ? `💎 查看制作清单并穿戴`
                 : '⚡ 一键应用配装并自动防溢出填孔'}
           </button>
         </div>
 
         {/* Confirm Crafting Required Skill Jewels Modal */}
-        {confirmCraftDecosOpen && preview && totalCraftDecoCount > 0 && (
+        {confirmCraftDecosOpen && preview && (totalCraftDecoCount > 0 || craftGear) && (
           <div
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
             onClick={() => setConfirmCraftDecosOpen(false)}
           >
             <div
-              className="w-full max-w-[352px] rounded-2xl bg-gradient-to-b from-[#251d14] via-[#171820] to-[#121319] border border-[#f2c97d]/65 p-4 shadow-[0_0_28px_rgba(242,201,125,0.35)]"
+              className="w-full max-h-[88dvh] overflow-y-auto max-w-[352px] rounded-2xl bg-gradient-to-b from-[#251d14] via-[#171820] to-[#121319] border border-[#f2c97d]/65 p-4 shadow-[0_0_28px_rgba(242,201,125,0.35)]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-1.5 text-sm font-black text-[#fff3d6]">
                 <Gem className="w-4 h-4 text-amber-300 shrink-0" />
-                是否炼金配装所需技能珠？
+                确认制作并穿戴？
               </div>
+              <GearCost state={state} plan={preview} />
               <p className="mt-1.5 text-[11px] text-[#dfd5c1] leading-relaxed">
-                当前最优配装需要现做以下{' '}
+                本次需制作{' '}
                 <strong className="text-[#f7dca0]">{totalCraftDecoCount} 颗技能珠</strong>
                 ，你背包里的素材和金钱已足够！是否一键炼金并直接嵌满穿上？
               </p>
@@ -618,7 +609,7 @@ export function SkillBuildPlannerModal({
                 </div>
 
                 <div className="pt-1.5 border-t border-white/10 flex flex-wrap gap-1 text-[10px] tabular-nums">
-                  <span className="text-[#9b9589] mr-0.5">总消耗：</span>
+                  <span className="text-[#9b9589] mr-0.5">制珠消耗：</span>
                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
                     {preview.craftableDecoTotalCost.zenny}z
                   </span>
@@ -637,37 +628,23 @@ export function SkillBuildPlannerModal({
                 <button
                   type="button"
                   onClick={() => {
-                    onApplyDesiredBuild(desired, {
-                      keepWeapon,
-                      lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
-                      preferHighestGearLevel,
-                      allowCraftableDecorations: true,
-                      craftDecorationsIfNeeded: true,
-                    });
+                    onApplyDesiredBuild(preview);
                     setConfirmCraftDecosOpen(false);
                     onClose();
                   }}
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#d6a34a] to-[#f2c97d] text-[#141008] text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition"
                 >
                   <Gem className="w-3.5 h-3.5" />
-                  确认炼金这 {totalCraftDecoCount} 颗技能珠并穿戴嵌满
+                  确认制作并穿戴
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    onApplyDesiredBuild(desired, {
-                      keepWeapon,
-                      lockCharmId: lockCurrentCharm ? state.equippedArmor.charm : null,
-                      preferHighestGearLevel,
-                      allowCraftableDecorations: false,
-                      craftDecorationsIfNeeded: false,
-                    });
-                    setConfirmCraftDecosOpen(false);
-                    onClose();
+                    setSource('owned'); setAllowJewels(false); setConfirmCraftDecosOpen(false);
                   }}
                   className="w-full py-2 rounded-xl bg-white/10 border border-white/15 text-[#eee5d2] text-[11px] font-bold active:scale-95 transition"
                 >
-                  暂不制珠（仅用背包现有珠子配装）
+                  改为仅用库存并重新预览
                 </button>
                 <button
                   type="button"

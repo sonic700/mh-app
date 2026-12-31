@@ -1176,8 +1176,8 @@ it('指定技能自动配装器 + 技能溢出检测与防溢出自动填孔：�
   const s: GameState = {
     ...createInitialGameState(1000),
     hr: 12,
-    ownedWeaponIds: ['hope_longsword', 'rey_dau_hr_longsword'],
-    equippedWeaponId: 'rey_dau_hr_longsword',
+    ownedWeaponIds: ['hope_longsword', 'rey_dau_hr_ls'],
+    equippedWeaponId: 'rey_dau_hr_ls',
     ownedArmorIds: [
       'hope_helm', 'hope_chest', 'hope_arms', 'hope_waist', 'hope_legs',
       'gore_hr_helm', 'gore_hr_chest', 'gore_hr_arms', 'gore_hr_waist', 'gore_hr_legs',
@@ -1251,8 +1251,8 @@ it('指定技能自动配装：默认优先最高装等防具 & 背包材料充�
         fastestMs: null,
       },
     },
-    ownedWeaponIds: ['hope_longsword', 'arkveld_hr_longsword'],
-    equippedWeaponId: 'arkveld_hr_longsword',
+    ownedWeaponIds: ['hope_longsword', 'arkveld_hr_ls'],
+    equippedWeaponId: 'arkveld_hr_ls',
     ownedArmorIds: [
       'hope_helm', 'hope_chest', 'hope_arms', 'hope_waist', 'hope_legs',
       'chatacabra_helm', 'chatacabra_chest',
@@ -1280,16 +1280,17 @@ it('指定技能自动配装：默认优先最高装等防具 & 背包材料充�
   };
 
   // 1. Solver defaults to preferHighestGearLevel=true AND allowCraftableDecorations=true:
-  //    Upgrades all 5 armor slots to High Rank R6 Arkveld pieces AND detects craftable skill jewels (e.g. deco_crit_eye / deco_attack)!
+  // Skill fulfillment and zero overflow take precedence over a full R6 set.
   const preview = buildLoadoutForDesiredSkills(state, { critical_eye: 4, attack_boost: 3 });
   expect(preview.equippedArmor.helm).toBe('arkveld_hr_helm');
-  expect(preview.equippedArmor.chest).toBe('arkveld_hr_chest');
-  expect(preview.equippedArmor.arms).toBe('arkveld_hr_arms');
+  expect(preview.achieved).toEqual({ critical_eye: 4, attack_boost: 3 });
+  expect(preview.overflowAfter).toBe(0);
   expect(preview.equippedArmor.waist).toBe('arkveld_hr_waist');
   expect(preview.equippedArmor.legs).toBe('arkveld_hr_legs');
   expect(preview.equippedArmor.charm).toBe('charm_botanist'); // Never prompts/forces unowned fixed charms!
   const craftTotal = Object.values(preview.craftableDecorations).reduce((a, b) => a + b, 0);
-  expect(craftTotal).toBeGreaterThanOrEqual(2);
+  expect(craftTotal).toBe(1);
+  expect(preview.craftableDecorations).toEqual({ deco_crit_eye: 1 });
   expect(preview.craftableDecoTotalCost.zenny).toBeGreaterThan(0);
 
   // 2. Applying WITHOUT crafting confirmation must NOT spend zenny or craft new jewels

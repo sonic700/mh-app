@@ -1,4 +1,7 @@
+import { monsterMove } from '../data/monsterMechanics';
 import WeaponTactics from './WeaponTactics';
+import { WeaponResearchEditor } from './WeaponResearchEditor';
+import type { GameState } from '../types/game';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, RotateCcw, X } from 'lucide-react';
 import { WEAPON_TYPE_META } from '../data/equipment';
@@ -15,6 +18,7 @@ const RULE_NAMES: Record<TacticRule, string> = {
 };
 
 interface Props {
+  state: GameState;
   weapon: WeaponDefinition;
   monster: MonsterDefinition;
   tactics: HunterTactics;
@@ -33,7 +37,7 @@ function Slider({ label, value, change, disabled = false }: {
   </label>;
 }
 
-export default function TacticsPanel({ weapon, monster, tactics, onApply, onClose }: Props) {
+export default function TacticsPanel({ state, weapon, monster, tactics, onApply, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(tactics);
   const [tab, setTab] = useState('攻击部位');
@@ -57,13 +61,14 @@ export default function TacticsPanel({ weapon, monster, tactics, onApply, onClos
       <h2 className="text-sm font-bold">猎人战术 <span className="text-[#efc779]">· {WEAPON_TYPE_META[type].name}</span></h2>
       <button title="关闭战术" aria-label="关闭战术" className="p-2" onClick={onClose}><X size={18}/></button>
     </div>
+    <p className="text-[11px] text-amber-200">{monsterMove(monster.id).name} · {monsterMove(monster.id).hint}</p>
     <div className="flex items-center gap-3 py-3">
       <label htmlFor="tactic-preset">预设</label>
       <select id="tactic-preset" className="flex-1 rounded-lg border border-white/15 bg-[#24262c] p-2.5"
         value={draft.preset} onChange={e => {
           const chosen = PRESETS.find(id => id === e.target.value)!;
           if (chosen === 'custom') update({});
-          else setDraft(presetFor(type, chosen));
+          else setDraft({ ...presetFor(type, chosen), scrolls:draft.scrolls });
         }}>
         {PRESETS.map(id => <option key={id} value={id}
           disabled={(id === 'guard' && !reaction.shield) || (id === 'counter' && (!reaction.rate || reaction.evade)) ||
@@ -71,11 +76,12 @@ export default function TacticsPanel({ weapon, monster, tactics, onApply, onClos
       </select>
       <button aria-label="恢复均衡狩猎" title="恢复均衡狩猎" className="p-2" onClick={() => setDraft(presetFor(type))}><RotateCcw size={16}/></button>
     </div>
-    <div className="grid grid-cols-4 border-b border-white/10 mb-2">
-      {['攻击部位','防御倾向','专属招式','条件规则'].map(name => <button key={name} onClick={() => setTab(name)} aria-pressed={tab === name}
+    <div className="grid grid-cols-5 border-b border-white/10 mb-2 text-[11px]">
+      {['攻击部位','防御倾向','专属招式','朱苍双书','条件规则'].map(name => <button key={name} onClick={() => {setTab(name);ref.current?.querySelector('.tactic-content')?.scrollTo(0,0);}} aria-pressed={tab === name}
         className="py-3 text-stone-400 aria-pressed:text-[#efc779] aria-pressed:border-b-2">{name}</button>)}
     </div>
-    <div className="tactic-content wilds-scroll">
+    <div className="tactic-content wilds-scroll" style={tab==='朱苍双书'?{maxHeight:'min(52dvh, 480px)'}:undefined}>
+      {tab === '朱苍双书' && <WeaponResearchEditor type={type} state={state} plan={draft.scrolls} change={scrolls=>setDraft({...draft,scrolls})}/>}
       {tab === '专属招式' && <WeaponTactics type={type} plan={draft.plan} change={plan => update({ plan })}/>}
       {tab === '攻击部位' && <>
         {TARGETS.map(k => <Slider key={k} label={PART_NAMES[k]} value={draft.weights[k]}

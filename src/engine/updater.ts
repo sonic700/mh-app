@@ -50,8 +50,8 @@ declare global {
   }
 }
 
-export const WEB_VERSION_CODE = 39;
-export const WEB_VERSION_NAME = '3.0.0';
+export const WEB_VERSION_CODE = 40;
+export const WEB_VERSION_NAME = '3.1.0';
 export const DEFAULT_UPDATE_REPO = 'sonic700/mh-app';
 
 const WEB_SOURCE_KEY = 'mh_wilds_update_source_v1';

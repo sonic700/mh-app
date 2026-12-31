@@ -22,10 +22,10 @@ interface WeaponTalentTreeModalProps {
   onClose: () => void;
 }
 
-const CHOICE_TIER_META: Record<2 | 3 | 4, { title: string; subtitle: string }> = {
-  2: { title: '第 1 抉择 · 二选一', subtitle: '流派核心机制 vs 高频节奏破甲' },
-  3: { title: '第 2 抉择 · 二选一', subtitle: '极限暴伤输出 vs 铁壁吸血续航' },
-  4: { title: '第 3 抉择 · 二选一', subtitle: '爆发终结收割 vs 反制相杀压制' },
+const CHOICE_TIER_META = {
+  2: { title: '第一抉择' },
+  3: { title: '第二抉择' },
+  4: { title: '第三抉择' },
 };
 
 export function WeaponTalentTreeModal({
@@ -103,7 +103,7 @@ export function WeaponTalentTreeModal({
               ? 'bg-black/55 border-dashed opacity-85 hover:opacity-100'
               : unlockable
                 ? 'bg-black/55 border-dashed'
-                : 'bg-black/35 opacity-55'
+                : 'bg-black/35 opacity-85'
         }`}
         style={{
           borderColor: selected
@@ -145,9 +145,9 @@ export function WeaponTalentTreeModal({
           )}
         </div>
         <div className="mt-1 text-[11px] font-extrabold text-[#f7ecd7] leading-tight truncate">
-          {node.name}
+          {node.choiceSlot && <span className={node.choiceSlot === 'left' ? 'text-emerald-300' : 'text-orange-300'}>{node.choiceSlot === 'left' ? '左 · ' : '右 · '}</span>}{node.name}
         </div>
-        <div className="mt-0.5 text-[8.5px] text-[#c7bfb0] leading-snug line-clamp-2">
+        <div className="mt-0.5 text-[10px] text-[#c7bfb0] leading-snug">
           {node.shortTag}
         </div>
       </button>
@@ -316,7 +316,11 @@ export function WeaponTalentTreeModal({
           </div>
 
           <div className="text-center text-[9px] text-[#a8a194]">
-            {activeMeta.tag} · 满级 21 点可点满双流派，每层二选一随时免费切边！
+            {selectedType === 'insect_glaive' ? {
+              a: '持续滞空 · 追击多动目标　/　蓄力降龙 · 抢倒地爆发',
+              b: '反击相杀 · 化解重击　/　地面连斩 · 持续破位',
+              c: '粉尘集约 · 破壳引爆　/　猎虫共斗 · 三灯追击',
+            }[activeBranch] : activeMeta.tag} · 可免费切换
           </div>
 
           {/* T1 Opener (Centered) */}
@@ -386,12 +390,12 @@ export function WeaponTalentTreeModal({
                           : 'bg-white/5 border-white/10 text-[#8f887b]'
                     }`}
                   >
-                    {meta.title} · {meta.subtitle}
+                    {meta.title} · {pair.left.name} / {pair.right.name}
                   </span>
                 </div>
                 <div className="relative grid grid-cols-2 gap-2.5 items-stretch">
-                  {renderNodeCard(pair.left, accent)}
-                  {renderNodeCard(pair.right, accent)}
+                  {renderNodeCard(pair.left, '#61d9bc')}
+                  {renderNodeCard(pair.right, '#ffaf67')}
                   <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#13151b] border border-amber-400/45 text-[7.5px] font-black text-amber-200 flex items-center justify-center shadow">
                     或
                   </span>
@@ -443,6 +447,8 @@ export function WeaponTalentTreeModal({
               <p className="mt-1 text-[10px] text-[#d0c8b8] leading-snug">
                 {activeDetail.desc}
               </p>
+              {activeDetail.choiceGroup && tree.nodes.filter(n => n.choiceGroup === activeDetail.choiceGroup && n.id !== activeDetail.id).map(n =>
+                <p key={n.id} className="mt-1 text-[10px] text-orange-200">互斥 · {n.name}：{n.shortTag}</p>)}
               {focusedBlocker && (
                 <p className="mt-1 text-[9px] text-amber-300/90 font-semibold leading-snug">
                   🔒 {focusedBlocker}

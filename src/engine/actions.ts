@@ -61,7 +61,9 @@ import {
   optimizeDecorationsForGear,
   type DesiredSkillBuildOptions,
   type SmartLoadoutMode,
+  type BuildOptions,
 } from './loadouts';
+import { addCost, affordable, gearBill, gearStatus } from './gearAvailability';
 import {
   generateInvestigations,
   INVESTIGATION_MODIFIER_META,
@@ -299,6 +301,7 @@ function applyGearSnapshot(
     weaponChanged && state.combat
       ? {
           ...state.combat,
+          talentChain: 0, talentHits: 0, storedHits: 0, powder: 0, aerialStacks: 0, riposteMs: 0,
           weaponGauge: 0,
           weaponStage: 0,
           weaponSpecialBuffMs: 0,
@@ -374,22 +377,40 @@ export function deleteEquipmentLoadout(state: GameState, loadoutId: string): Gam
 export function applyRecommendedLoadout(
   state: GameState,
   mode: SmartLoadoutMode,
-  options?: { lockCharmId?: string | null; keepWeapon?: boolean }
+  options?: BuildOptions
 ): GameState {
   const rec = buildRecommendedLoadout(state, mode, options);
-  const snapped = applyGearSnapshot(
-    state,
-    rec.weaponId,
-    rec.equippedArmor,
-    `✨ 智能配装已生效 → ${rec.summary}`
-  );
-  const nextState: GameState = {
-    ...snapped,
-    armorDecorations: rec.armorDecorations,
-    weaponDecorations: rec.weaponDecorations,
+  return equipPlan(state, rec, false);
+}
+
+export type GearPlan = ReturnType<typeof buildRecommendedLoadout> | ReturnType<typeof buildLoadoutForDesiredSkills>;
+
+export function equipPlan(state: GameState, plan: GearPlan, confirmed: boolean): GameState {
+  const bill = gearBill(state, plan.weaponId, plan.equippedArmor);
+  const jewels = 'craftableDecorations' in plan ? plan.craftableDecorations : {};
+  for (const [id, count] of Object.entries(jewels)) {
+    if (!DECORATIONS[id] || state.hr < DECORATIONS[id].unlockHr) return state;
+    addCost(bill.cost, DECORATIONS[id].craftCost, count);
+  }
+  if ((!confirmed && (bill.ids.length || Object.keys(jewels).length)) || !affordable(state, bill.cost)) return state;
+  for (const id of bill.ids) if (gearStatus(state, WEAPONS[id] ?? ARMORS[id]) !== 'craft') return state;
+  const paid: GameState = {
+    ...state, ...deductCost(state, bill.cost),
+    ownedArmorIds: [...state.ownedArmorIds, ...bill.ids.filter(id => ARMORS[id])],
+    ownedWeaponIds: [...state.ownedWeaponIds, ...bill.ids.filter(id => WEAPONS[id])],
+    ownedDecorations: { ...state.ownedDecorations },
   };
-  nextState.hunterHp = Math.min(nextState.hunterHp, computeHunterStats(nextState).maxHp);
-  return nextState;
+  for (const [id, count] of Object.entries(jewels)) paid.ownedDecorations[id] = (paid.ownedDecorations[id] ?? 0) + count;
+  const pool = { ...paid.ownedDecorations };
+  for (const slots of Object.values({ ...plan.armorDecorations, ...plan.weaponDecorations })) {
+    for (const id of slots) if (id && !(pool[id]-- > 0)) return state;
+  }
+  const next = applyGearSnapshot(paid, plan.weaponId, plan.equippedArmor, plan.summary);
+  if (next.equippedWeaponId !== plan.weaponId || Object.entries(plan.equippedArmor).some(([slot, id]) => next.equippedArmor[slot as ArmorSlot] !== id)) return state;
+  next.armorDecorations = plan.armorDecorations;
+  next.weaponDecorations = plan.weaponDecorations;
+  next.hunterHp = Math.min(next.hunterHp, computeHunterStats(next).maxHp);
+  return next;
 }
 
 export function applyAutoSocketDecorations(
@@ -428,29 +449,13 @@ export function applyDesiredSkillsLoadout(
   const allowCraft =
     options?.allowCraftableDecorations !== false && Boolean(options?.craftDecorationsIfNeeded);
   const res = buildLoadoutForDesiredSkills(state, desiredSkills, {
-    keepWeapon: options?.keepWeapon,
+    ...options,
     lockCharmId: options?.lockCharmId,
     preferHighestGearLevel: options?.preferHighestGearLevel,
     allowCraftableDecorations: allowCraft,
   });
 
-  let baseState = state;
-  if (allowCraft) {
-    for (const [decoId, qty] of Object.entries(res.craftableDecorations)) {
-      for (let i = 0; i < qty; i++) {
-        baseState = craftDecoration(baseState, decoId);
-      }
-    }
-  }
-
-  const snapped = applyGearSnapshot(baseState, res.weaponId, res.equippedArmor, res.summary);
-  const nextState: GameState = {
-    ...snapped,
-    armorDecorations: res.armorDecorations,
-    weaponDecorations: res.weaponDecorations,
-  };
-  nextState.hunterHp = Math.min(nextState.hunterHp, computeHunterStats(nextState).maxHp);
-  return nextState;
+  return equipPlan(state, res, allowCraft);
 }
 
 export function applyMetaBuildTemplate(state: GameState, templateId: string): GameState {
@@ -490,7 +495,7 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
   if (artian) {
     if (state.equippedWeaponId === weaponId) return state;
     const weapon = resolveWeapon(state, weaponId);
-    const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
+    const combat = state.combat && { ...state.combat, talentChain: 0, talentHits: 0, storedHits: 0, powder: 0, aerialStacks: 0, riposteMs: 0, weaponGauge: 0, weaponStage: 0,
       weaponSpecialBuffMs: 0, weaponCooldownMs: 0, hitComboCount: 0, burstRemainingMs: 0,
       statusProgress: 0, statusThreshold: 0,
       hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
@@ -511,7 +516,7 @@ export function craftOrEquipWeapon(state: GameState, weaponId: string): GameStat
   if (weapon.rank === 'high' && !isHighRankUnlocked(state) && !state.ownedWeaponIds.includes(weaponId)) return state;
 
   if (state.equippedWeaponId === weaponId) return state;
-  const combat = state.combat && { ...state.combat, weaponGauge: 0, weaponStage: 0,
+  const combat = state.combat && { ...state.combat, talentChain: 0, talentHits: 0, storedHits: 0, powder: 0, aerialStacks: 0, riposteMs: 0, weaponGauge: 0, weaponStage: 0,
     weaponSpecialBuffMs: 0, weaponCooldownMs: 0, hitComboCount: 0, burstRemainingMs: 0,
     statusProgress: 0, statusThreshold: 0,
     hunterNextAttackMs: Math.max(state.combat.hunterNextAttackMs, weapon.attackIntervalMs) };
@@ -1127,6 +1132,7 @@ export function fireSosFlare(
     combat: {
       ...state.combat,
       sosAlly: ally,
+      report: state.combat.report && { ...state.combat.report, assisted: true },
     },
     logs: appendLog(
       state,

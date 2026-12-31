@@ -1,6 +1,7 @@
 import {
   WEAPON_TALENT_TREES,
   type TalentSignatureEffect,
+  type TalentProc,
   type WeaponTalentNode,
 } from '../data/weaponTalents';
 import type { GameState, WeaponType } from '../types/game';
@@ -76,6 +77,7 @@ export interface ComputedWeaponTalents {
   enrageAtkPct: number;
   executePct: number;
   maxAerialStacksBonus: number;
+  triggers: Map<TalentProc, string>;
   signatures: Set<TalentSignatureEffect>;
 }
 
@@ -208,6 +210,7 @@ export function computeWeaponTalentEffects(
   let enrageAtkPct = 0;
   let executePct = 0;
   let maxAerialStacksBonus = 0;
+  const triggers = new Map<TalentProc, string>();
   const signatures = new Set<TalentSignatureEffect>();
 
   let aPts = 0;
@@ -218,6 +221,7 @@ export function computeWeaponTalentEffects(
     if (node.branch === 'a') aPts += node.cost;
     if (node.branch === 'b') bPts += node.cost;
     if (node.branch === 'c') cPts += node.cost;
+    if (node.trigger) triggers.set(node.trigger, node.name);
     const m = node.mods;
     rawPct += m.rawPct ?? 0;
     elemPct += m.elemPct ?? 0;
@@ -289,6 +293,7 @@ export function computeWeaponTalentEffects(
     enrageAtkPct,
     executePct,
     maxAerialStacksBonus,
+    triggers,
     signatures,
   };
 }

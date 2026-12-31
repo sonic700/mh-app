@@ -1,3 +1,4 @@
+import { signatureMove } from './monsterMechanics';
 import { STAMINA, TRIP } from '../config/gameplay';
 import { monsterParts } from '../data/monsterParts';
 import { presetFor, TARGETS } from '../data/tactics';
@@ -51,6 +52,11 @@ export function intentFor(t: HunterTactics, m: MonsterDefinition, c: ActiveComba
 
 export function choosePart(t: HunterTactics, m: MonsterDefinition, weapon: WeaponDefinition,
   c: ActiveCombatState, intent: ReturnType<typeof intentFor>, rng: () => number): TargetPart | 'weak' {
+  if (c.bigAttackChargeMs && t.preset === 'balanced') {
+    const focus = signatureMove(c).target;
+    if (focus !== 'tail' || (weapon.tailSeverPower && m.canSeverTail && !c.tailSevered)) return focus;
+    return 'break';
+  }
   if (intent.target) return intent.target;
   const weights = viableWeights(t, m, weapon, c);
   let roll = rng();
@@ -73,7 +79,7 @@ export function shouldBurst(t: HunterTactics, m: MonsterDefinition, c: ActiveCom
 }
 
 export function decideDefense(t: HunterTactics, type: WeaponType, c: ActiveCombatState,
-  intent: ReturnType<typeof intentFor>, heavy: boolean, roll: number, wind: boolean) {
+  intent: ReturnType<typeof intentFor>, heavy: boolean, roll: number, wind: boolean, braced = false) {
   if (c.actionLockMs > 0) return 'hit';
   const ability = REACTIONS[type];
   const caution = intent.defense === 'danger';
@@ -82,12 +88,12 @@ export function decideDefense(t: HunterTactics, type: WeaponType, c: ActiveComba
   const evade = caution ? Math.max(85, t.dodge) : reserve ? 0 : t.dodge;
   const proficiency = ability.evade ? evade / 35 : t.counter / 50;
   const nativeCost = ability.evade ? rollCost(c, type) : ability.shield && type !== 'lance' && type !== 'sns' ? STAMINA.guard : STAMINA.perfect;
-  const nativeRate = heavy || (type === 'heavy_bowgun' && c.weaponStage === 1) ? 0 : Math.min(.65, ability.rate * proficiency * aggression);
+  const nativeRate = heavy ? (braced || t.preset === 'counter' || t.preset === 'guard' ? Math.min(.56, ability.rate + .18) : 0) : (type === 'heavy_bowgun' && c.weaponStage === 1) ? 0 : Math.min(.65, ability.rate * proficiency * aggression);
   if (roll < nativeRate && spend(c, nativeCost, ability.evade)) return 'native';
   const blockRate = heavy && ability.shield && !(type === 'heavy_bowgun' && c.weaponStage === 1) ? Math.min(.72, (caution ? .35 : 0) + t.counter * .004) : 0;
-  if (roll < blockRate && spend(c, STAMINA.heavyGuard)) return 'guard';
-  const reaction = nativeRate + blockRate;
-  const dodgeRate = Math.min(.86, evade * .006 * aggression + (wind && !reserve ? .12 : 0));
+  if (blockRate && roll >= nativeRate && roll < Math.min(.88, nativeRate + blockRate) && spend(c, STAMINA.heavyGuard)) return 'guard';
+  const reaction = Math.min(.88, nativeRate + blockRate);
+  const dodgeRate = Math.min(heavy ? .7 : .78, evade * .006 * aggression + (wind && !reserve ? .12 : 0));
   if (roll >= reaction && roll < reaction + (1 - reaction) * dodgeRate && spend(c, rollCost(c, type), true)) return 'roll';
   return 'hit';
 }
@@ -104,7 +110,7 @@ export function offlineTactics(t: HunterTactics, m: MonsterDefinition, weapon: W
     - reaction.rate * (reaction.evade ? t.dodge : t.counter) * .004 - (active('danger') ? .05 : 0));
   const immediate = t.plan.timing === 'ready';
   const cycle = t.plan.timing === 'hold' ? .90 : immediate ? 1.05 : t.plan.timing === 'down' ? .96 : 1;
-  return { output: output * cycle, incoming: incoming * (immediate ? 1.1 : 1), tail: Math.min(1, w.tail * 2.25), part: Math.min(1, .2 + w.break) };
+  return { output: output * cycle * (t.preset === 'safe' ? .8 : 1), incoming: incoming * (immediate ? 1.1 : 1), tail: Math.min(1, w.tail * 2.25), part: Math.min(1, .2 + w.break) };
 }
 
 export interface LiveReactionRates {
@@ -130,7 +136,7 @@ export function computeReactionRates(
   const baseNative = Math.max(0, Math.min(0.65, ability.rate * proficiency * aggression));
   const dodgeRate = Math.max(
     0,
-    Math.min(0.86, t.dodge * 0.006 * aggression + (hasWindSet ? 0.12 : 0))
+    Math.min(0.78, t.dodge * 0.006 * aggression + (hasWindSet ? 0.12 : 0))
   );
   // Effective combined probability matching the two-step combat check:
   // 1) decideDefense native roll (`baseNative`)

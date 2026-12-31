@@ -1,3 +1,4 @@
+import { CombatReport } from './CombatReport';
 import { lazy, Suspense, useState } from 'react';
 import { computeReactionRates, currentTactics, tripThreshold } from '../engine/tactics';
 import { PART_NAMES, PRESET_NAMES } from '../data/tactics';
@@ -317,9 +318,15 @@ export function HuntTab({
 
         <button className="flex items-center gap-2 w-full mt-2 pt-2 border-t border-white/10 text-[11px] font-semibold text-[#efc779]"
           aria-label="猎人战术" onClick={() => setShowTactics(true)}>
-          <SlidersHorizontal size={14}/>猎人战术<span className="ml-auto text-[#e2dac8]">{PRESET_NAMES[tactics.preset]} ›</span>
+                <SlidersHorizontal size={14}/>猎人战术 · 朱苍双书<span className="ml-auto text-[#e2dac8]">{PRESET_NAMES[tactics.preset]} ›</span>
         </button>
-        {showTactics && <Suspense fallback={<div className="text-xs">载入战术…</div>}><TacticsPanel key={weapon.type} weapon={weapon} monster={monster} tactics={tactics}
+        {combat?.book && <div className="flex items-center gap-2 text-[11px] py-1">
+          <b className={combat.book==='red'?'text-red-300':'text-sky-300'}>{combat.book==='red'?'朱之书':'苍之书'}</b>
+          <span className="text-teal-200">翔虫 {(combat.silk??2).toFixed(1)} / 2</span>
+          <span className="text-stone-400">切换 {combat.swaps??0}</span>
+          <span className="ml-auto text-amber-200">{(combat.silkUntil??0)>combat.elapsedMs?combat.silkAction:''}</span>
+        </div>}
+        {showTactics && <Suspense fallback={<div className="text-xs">载入战术…</div>}><TacticsPanel state={state} key={weapon.type} weapon={weapon} monster={monster} tactics={tactics}
           onClose={() => setShowTactics(false)} onApply={next => { onSetTactics(next); setShowTactics(false); }} /></Suspense>}
       </section>
 
@@ -402,6 +409,7 @@ export function HuntTab({
                   {DIFFICULTY_META[state.lastDefeat.difficulty].shortLabel}·{state.lastDefeat.monsterName} 剩 {state.lastDefeat.remainingHpPct}% 血
                 </span>
               </div>
+              <CombatReport report={state.lastDefeat.report} />
               <div className="mt-1 text-[10.5px] text-rose-100/95 font-semibold leading-snug">
                 {state.lastDefeat.reason === 'timeout'
                   ? `输出未能赶在时限前打完${!state.lastDefeat.partBroken && defeatDiagnosis.bossShellLabel ? `（全程未破壳，吃了${defeatDiagnosis.bossShellLabel}）` : ''}，按下方卡点逐项补强即可反杀：`
@@ -588,6 +596,7 @@ export function HuntTab({
             </button>
           </div>
 
+          <CombatReport report={state.lastVictory.report} />
           <div className="mt-1.5 flex flex-wrap gap-1 text-[9px]">
             {state.lastVictory.headBroken && (
               <span className="px-1.5 py-[1px] rounded bg-emerald-500/20 text-emerald-300 font-bold">

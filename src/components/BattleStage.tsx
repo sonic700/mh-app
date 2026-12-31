@@ -1,3 +1,5 @@
+import { CombatMechanicHud } from './CombatMechanicHud';
+import { playImpact } from '../engine/soundFx';
 import { useEffect, useRef, useState } from 'react';
 import { DAMAGE_TYPE_META } from '../data/equipment';
 import { resolveWeapon } from '../engine/artian';
@@ -137,6 +139,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         setHunterAnim(isSpec ? 'special' : 'attack');
         setMonsterAnim('hurt');
         if (isSpec || fd.isFlayerPop) {
+          playImpact(state.soundEnabled);
           setStageShake(true);
           timers.push(window.setTimeout(() => setStageShake(false), 380));
         }
@@ -161,7 +164,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
       }
     }
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [floatingDamages, weapon.type]);
+  }, [floatingDamages, weapon.type, state.soundEnabled]);
 
   const hunterAnimClass =
     state.phase === 'combat'
@@ -343,12 +346,7 @@ export function BattleStage({ state, floatingDamages }: BattleStageProps) {
         </div>
       </div>
 
-      {/* Tempered Lethal Ultimate Charge Alert Banner */}
-      {combat && combat.bigAttackChargeMs > 0 && (
-        <div className="absolute top-8 inset-x-4 z-20 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-400/80 text-center text-[10px] font-extrabold text-rose-200 animate-pulse shadow-lg">
-          ⚠ 历战必杀蓄力中（{(combat.bigAttackChargeMs / 1000).toFixed(1)}s）· 气绝/破伤口可打断！
-        </div>
-      )}
+      {combat && !turfWar && (!cutIn || combat.bigAttackChargeMs > 0) && <CombatMechanicHud combat={combat} />}
 
       {/* Ecological Turf War Intruder Clash Banner */}
       {turfWar && (

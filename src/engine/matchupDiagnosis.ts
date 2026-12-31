@@ -1,3 +1,6 @@
+import { monsterMove } from '../data/monsterMechanics';
+import { openingEstimate } from './monsterMechanics';
+import { attackProfile } from '../data/monsters';
 import { BATTLE_LIMIT_MS } from '../config/gameplay';
 import { DECORATIONS } from '../data/decorations';
 import { MONSTERS } from '../data/monsters';
@@ -17,7 +20,7 @@ import {
   recommendedDefense,
   targetDps,
 } from './stats';
-import { computeReactionRates } from './tactics';
+import { computeReactionRates, currentTactics } from './tactics';
 import { computeWeaponTalentEffects, getWeaponMasteryProgress } from './weaponTalents';
 
 export type DiagnosisActionTarget =
@@ -66,6 +69,8 @@ export function formatDurationSec(sec: number): string {
   return rem > 0 ? `${m}分${rem}秒` : `${m}分`;
 }
 
+import { bookEstimate } from './researchEffects';
+
 export function diagnoseMonsterMatchup(
   state: GameState,
   monsterId: string,
@@ -85,6 +90,11 @@ export function diagnoseMonsterMatchup(
   const hasWindSet = stats.activeSetBonuses.some((s) => s.id === 'hirabami' && s.pieces >= 4);
   const rx = computeReactionRates(state, weapon.type, hasWindSet);
 
+  const move = monsterMove(monster.id);
+  const tactics = currentTactics(state, weapon.type);
+  const support = state.autoSosOnDanger && state.sosFlares > 0 && state.sosCooldownMs <= 0 &&
+    !state.activeInvestigation?.contract.modifiers.includes('no_sos');
+  const openings = openingEstimate(monster, tactics, stats, talents.triggers.has('smash'));
   const scaledHp = Math.round(monster.maxHp * diffMeta.hpMult * bossWall.hpBonusMult);
   const limitSec = Math.round(BATTLE_LIMIT_MS.targeted[difficulty] / 1000);
   const recDef = recommendedDefense(monster, difficulty);
@@ -94,11 +104,11 @@ export function diagnoseMonsterMatchup(
       : 1;
 
   // Player + NPC + Boss Shell adjusted practical DPS (accounting for gauge bursts, focus strikes & part break softening)
-  const rawPlayerDps = targetDps(stats, monster) * 1.24 * (1 + research.damageBonusPct / 100);
+  const rawPlayerDps = targetDps(stats, monster) * bookEstimate(tactics.scrolls) * (1.24 + openings * .45) * (tactics.preset === 'safe' ? .8 : 1) * (1 + research.damageBonusPct / 100);
   const shellPenaltyFactor = bossWall.shellDrBeforeBreak > 0 ? 1 - bossWall.shellDrBeforeBreak * 0.35 : 1;
   const npcDps =
-    ((npc.baseAttack * (1 + (npcLv - 1) * 0.08)) / (npc.attackIntervalMs / 1000)) * 0.62;
-  const effectiveDps = Math.max(6, Math.round((rawPlayerDps * shellPenaltyFactor + npcDps) * 10) / 10);
+    (npc.baseAttack * .78 + state.hr * 4.5 + (npcLv - 1) * 4.8) / (npc.attackIntervalMs / 1000);
+  const effectiveDps = Math.max(6, Math.round((rawPlayerDps * shellPenaltyFactor * (support ? 1.12 : 1) + npcDps + 3) * 10) / 10);
   const estKillSec = Math.min(999, Math.max(4, Math.round(scaledHp / effectiveDps)));
 
   // Expected incoming hits (normal vs enraged big nuke)
@@ -125,7 +135,8 @@ export function diagnoseMonsterMatchup(
 
   // Mitigation from native counter / dodge + blessing
   const avoidFrac = Math.min(0.68, (rx.totalNativePct * 0.9 + rx.dodgePct * 0.72) / 100);
-  const attacksPerSec = 1000 / Math.max(1000, monster.attackIntervalMs);
+  const controlTime = (move.castMs + openings * 3900) / (move.castMs + 10500);
+  const attacksPerSec = (1 - controlTime) * 1000 / Math.max(1000, attackProfile(monster, difficulty).attackIntervalMs);
   // Rough mix: 86% regular attacks + 14% big attacks
   const weightedHit = avgHitTaken * 0.86 + bigHitTaken * 0.14;
   const incomingDps = weightedHit * (1 - avoidFrac) * attacksPerSec;
@@ -178,7 +189,15 @@ export function diagnoseMonsterMatchup(
     score -= Math.min(24, Math.round((tierGapMult - 1) * 30));
   }
 
-  const winChancePct = Math.max(5, Math.min(99, Math.round(score)));
+  // A telegraphed move can be interrupted. Ordinary hits above max HP are the real cart risk.
+  const lethal = avgHitTaken / stats.maxHp;
+  const rescue = support ? 8 : 0;
+  const sustained = Math.max(0, netDmgPerSec / potionRateCapPerSec - 1);
+  const shortage = Math.max(0, estPotionsNeeded - usablePotions);
+  const survival = 98 - 100 * Math.max(0, lethal - .65) - 26 * sustained - 3 * shortage
+    + 20 * (avoidFrac - .4) + 10 * openings + rescue;
+  const timing = Math.max(0, timeRatio - .85) * 110;
+  const winChancePct = Math.max(1, Math.min(99, Math.round(.25 * score + .75 * survival - timing)));
   const verdict: MatchupDiagnosis['verdict'] =
     winChancePct >= 82 ? 'safe' : winChancePct >= 55 ? 'close' : 'danger';
   const verdictLabel =
@@ -212,8 +231,8 @@ export function diagnoseMonsterMatchup(
       id: 'element_resisted',
       severity: elemInfo.multiplier <= 0.6 ? 'critical' : 'warn',
       title: `⚔ 武器属性被抗（${matchText(monster, weapon.element, weapon.status)}）`,
-      detail: `【${monster.name}】弱点为【${weakLabel}】，换成克制属性或高面板纯物理武器预计可显著提速！`,
-      actionLabel: '去换武器',
+      detail: `【${monster.name}】弱点为【${weakLabel}】，优先尝试同类属性武器或提高部位压制。`,
+      actionLabel: '查看同类武器',
       actionTarget: 'forge_weapon',
     });
   } else if (weapon.element === 'none' && (!weapon.status || weapon.status === 'none') && weakList.length > 0 && timeRatio > 0.72) {
@@ -221,7 +240,7 @@ export function diagnoseMonsterMatchup(
       id: 'element_tip',
       severity: 'tip',
       title: `⚔ 可切弱点属性提速（目标弱 ${weakLabel}）`,
-      detail: `当前为纯物理武器，若换成【${weakLabel}】属性武器可享 ×1.30~1.50 克制倍率！`,
+      detail: `当前为纯物理武器，若选择同类【${weakLabel}】属性武器可享 ×1.30~1.50 克制倍率！`,
       actionLabel: '去看武器',
       actionTarget: 'forge_weapon',
     });

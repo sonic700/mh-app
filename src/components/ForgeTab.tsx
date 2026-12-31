@@ -1,3 +1,4 @@
+import { artianReady, bestAvailable, gearStatus } from '../engine/gearAvailability';
 import { EquipmentPreview } from './EquipmentPreview';
 import { ArtianForgePanel } from './ArtianForgePanel';
 import { CharmMeldingPanel } from './CharmMeldingPanel';
@@ -167,7 +168,7 @@ export function ForgeTab({
   const [series, setSeries] = useState('all');
   const highRankUnlocked = isHighRankUnlocked(state);
   const [manualRank, setManualRank] = useState<GearRank | null>(null);
-  const effectiveRank: GearRank = highRankUnlocked ? (manualRank ?? 'high') : 'low';
+  const [craftOnly, setCraftOnly] = useState(false);
   const [manualRarityTier, setManualRarityTier] = useState<RarityTierFilter | null>(null);
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [limit, setLimit] = useState(30);
@@ -175,28 +176,28 @@ export function ForgeTab({
     ([, lv]) => lv > 0
   );
 
-  const baseRankWeapons = WEAPON_LIST.filter(w => w.type === weaponFilter
-    && w.rank === effectiveRank
-    && (series === 'all' || series === w.series) && (!ownedOnly || state.ownedWeaponIds.includes(w.id)));
-  const baseRankArmors = ARMOR_LIST.filter(a => a.slot === armorFilter
-    && a.rank === effectiveRank
-    && (series === 'all' || series === a.setKey) && (!ownedOnly || state.ownedArmorIds.includes(a.id)));
+  const eligible = (item: (typeof WEAPON_LIST)[number] | (typeof ARMOR_LIST)[number]) => {
+    const status = gearStatus(state, item);
+    return ownedOnly ? status === 'owned' : !craftOnly || status === 'craft';
+  };
+  const weapons = WEAPON_LIST.filter(w => w.type === weaponFilter && (series === 'all' || series === w.series) && eligible(w));
+  const armors = ARMOR_LIST.filter(a => a.slot === armorFilter && (series === 'all' || series === a.setKey) && eligible(a));
+  const availableGear = bestAvailable(state, subTab === 'weapons' ? weapons : armors, manualRank);
+  const effectiveRank = manualRank ?? availableGear?.rank ?? 'low';
+  const baseRankWeapons = weapons.filter(w => w.rank === effectiveRank);
+  const baseRankArmors = armors.filter(a => a.rank === effectiveRank);
   const tierSourceList = subTab === 'weapons' ? baseRankWeapons : baseRankArmors;
-  const highestUnlockedRarity = tierSourceList.reduce(
-    (max, it) => (state.hr >= it.unlockHr && it.rarity > max ? it.rarity : max),
-    0
-  );
-  const autoRarityTier: RarityTierFilter =
-    series !== 'all' || ownedOnly || (subTab === 'armors' && armorFilter === 'charm') || highestUnlockedRarity === 0
-      ? 'all'
-      : rarityToTier(highestUnlockedRarity);
+  const autoRarityTier = availableGear ? rarityToTier(availableGear.rarity) : 'all';
   const rarityTier: RarityTierFilter = manualRarityTier ?? autoRarityTier;
 
-  const sortGearTopUnlocked = <T extends { unlockHr: number; rarity: number }>(
+  const sortGearTopUnlocked = <T extends (typeof WEAPON_LIST)[number] | (typeof ARMOR_LIST)[number]>(
     list: T[],
     tiePower: (item: T) => number
   ): T[] =>
     [...list].sort((a, b) => {
+      const order = { craft: 0, owned: 1, missing: 2, locked: 3 };
+      const diff = order[gearStatus(state, a)] - order[gearStatus(state, b)];
+      if (diff) return diff;
       const aUnlocked = state.hr >= a.unlockHr;
       const bUnlocked = state.hr >= b.unlockHr;
       if (aUnlocked !== bUnlocked) return aUnlocked ? -1 : 1;
@@ -246,8 +247,8 @@ export function ForgeTab({
   const equippedWeapon = resolveWeapon(state, state.equippedWeaponId);
   const enhanceLv = state.weaponEnhanceLevels[equippedWeapon.id] ?? 0;
   const target = state.combat ? MONSTERS[state.combat.monsterId] : state.mode === 'hunt' ? MONSTERS[state.targetMonsterId] : null;
-  const best = target && WEAPON_LIST.filter(w => w.type === equippedWeapon.type && state.hr >= w.unlockHr &&
-    (state.ownedWeaponIds.includes(w.id) || canAfford(state, w.craftCost)))
+  const best = target && WEAPON_LIST.filter(w => w.type === equippedWeapon.type &&
+    ['owned', 'craft'].includes(gearStatus(state, w)))
     .map(w => ({ weapon: w, dps: targetDps(computeHunterStats({ ...state, equippedWeaponId: w.id }), target) }))
     .sort((a, b) => b.dps - a.dps)[0];
   const weaponMech = WEAPON_MECHANICS[equippedWeapon.type];
@@ -284,8 +285,8 @@ export function ForgeTab({
         key={slot}
         type="button"
         onClick={() => {
-          setSubTab('armors');
-          setArmorFilter(slot);
+          setSubTab('armors'); setManualRarityTier(null);
+          setArmorFilter(slot); setManualRarityTier(null);
           setSeries('all');
           setLimit(15);
         }}
@@ -468,10 +469,10 @@ export function ForgeTab({
               type="button"
               onClick={() => {
                 if (equippedWeapon.isArtian) {
-                  setSubTab('artian');
+                  setSubTab('artian'); setManualRarityTier(null);
                 } else {
-                  setSubTab('weapons');
-                  setWeaponFilter(equippedWeapon.type);
+                  setSubTab('weapons'); setManualRarityTier(null);
+                  setWeaponFilter(equippedWeapon.type); setManualRarityTier(null);
                   setLimit(15);
                 }
               }}
@@ -697,10 +698,10 @@ export function ForgeTab({
         <div className="mt-1.5 grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            onClick={() => onApplyRecommended('target_dps')}
+            onClick={() => onApplyRecommended('stable')}
             className="py-1.5 px-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[10px] font-bold text-amber-200 active:scale-95 transition"
           >
-            ⚔ 针对当前怪最优(含换武器)
+            ⚔ 针对当前怪 · 稳定讨伐
           </button>
           <button
             type="button"
@@ -725,8 +726,8 @@ export function ForgeTab({
           </button>
         </div>
         <div className="mt-1.5 px-2 py-1 rounded-lg bg-black/35 border border-white/6 text-[9px] text-[#a8a194] leading-snug">
-          💡 <span className="text-[#f5dfb2] font-bold">指定技能配装</span>：按你自选技能拉满(保留当前武器)并推荐缺啥珠子；
-          <span className="text-amber-200 font-bold">针对当前怪</span>：自动切克制武器+高伤防具。
+          💡 <span className="text-[#f5dfb2] font-bold">指定技能配装</span>：优先满足技能目标并推荐缺啥珠子；
+          <span className="text-amber-200 font-bold">针对当前怪</span>：默认保留武器种类，确认后换装。
         </div>
 
         {showLoadoutDrawer && (
@@ -885,7 +886,7 @@ export function ForgeTab({
       <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#14161b] border border-white/6">
         <button
           type="button"
-          onClick={() => setSubTab('armors')}
+          onClick={() => { setSubTab('armors'); setManualRarityTier(null); }}
           className={`py-2 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'armors'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
@@ -897,7 +898,7 @@ export function ForgeTab({
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('weapons')}
+          onClick={() => { setSubTab('weapons'); setManualRarityTier(null); }}
           className={`py-2 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition ${
             subTab === 'weapons'
               ? 'bg-[#d6a34a]/22 text-[#f6d99a] border border-[#d6a34a]/45'
@@ -917,7 +918,7 @@ export function ForgeTab({
           }`}
         >
           <Cog className="w-3 h-3" />
-          机械R8
+          机械R8{artianReady(state) && <span className="text-emerald-300"> · 就绪</span>}
         </button>
         <button
           type="button"
@@ -980,6 +981,7 @@ export function ForgeTab({
                   key={opt.id}
                   type="button"
                   onClick={() => {
+                    setManualRank(effectiveRank);
                     setManualRarityTier(opt.id);
                     setLimit(30);
                   }}
@@ -1007,8 +1009,10 @@ export function ForgeTab({
               {SERIES.map(s => <option value={s.key} key={s.key}>{s.label}</option>)}
             </select>
             <label className="flex gap-1.5 items-center"><input type="checkbox" checked={ownedOnly}
-              onChange={e => { setOwnedOnly(e.target.checked); setManualRarityTier(null); setLimit(30); }} />已拥有</label>
-            <span className="ml-auto text-stone-400">{count} 件</span>
+              onChange={e => { setOwnedOnly(e.target.checked); setCraftOnly(false); setManualRarityTier(null); setLimit(30); }} />已拥有</label>
+            <label className="flex gap-1 items-center"><input type="checkbox" checked={craftOnly}
+              onChange={e => { setCraftOnly(e.target.checked); setOwnedOnly(false); setManualRarityTier(null); setLimit(30); }} />仅可制作</label>
+            <button className="ml-auto text-amber-200" onClick={() => { setManualRank(null); setManualRarityTier(null); }}>自动</button>
           </div>
         </div>
       )}
@@ -1041,7 +1045,7 @@ export function ForgeTab({
               <button
                 key={wt}
                 type="button"
-                onClick={() => { setWeaponFilter(wt); setLimit(15); }}
+                onClick={() => { setWeaponFilter(wt); setManualRarityTier(null); setLimit(15); }}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 border ${
                   weaponFilter === wt
                     ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
@@ -1284,7 +1288,7 @@ export function ForgeTab({
               <button
                 key={slot}
                 type="button"
-                onClick={() => { setArmorFilter(slot); setLimit(15); if (slot === 'charm') setSeries('all'); }}
+                onClick={() => { setArmorFilter(slot); setManualRarityTier(null); setLimit(15); if (slot === 'charm') setSeries('all'); }}
                 className={`py-1.5 rounded-lg text-[11px] font-semibold text-center border transition ${
                   armorFilter === slot
                     ? 'bg-[#d6a34a]/22 border-[#d6a34a]/50 text-[#f6d99a]'
@@ -1301,7 +1305,7 @@ export function ForgeTab({
               <button
                 type="button"
                 onClick={() => {
-                  setSubTab('decorations');
+                  setSubTab('decorations'); setManualRarityTier(null);
                   setAlchemySubTab('charms');
                 }}
                 className="w-full p-2.5 rounded-2xl bg-gradient-to-r from-purple-950/65 via-[#221a2e] to-amber-950/50 border border-purple-400/55 flex items-center justify-between gap-2 text-left active:scale-[0.98] transition"

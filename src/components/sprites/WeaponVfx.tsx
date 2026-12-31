@@ -161,6 +161,12 @@ export function HunterWeaponAura({
     ];
     return (
       <div className="pointer-events-none absolute inset-0 z-20">
+        {Boolean(combat.aerialStacks || combat.powder) && (
+          <span className="absolute top-1 left-1 rounded bg-black/80 px-1 text-[9px] text-teal-200 tabular-nums">
+            {combat.aerialStacks ? '升虫 ' + combat.aerialStacks : ''}
+            {combat.powder ? ' 粉尘 ' + combat.powder : ''}
+          </span>
+        )}
         {orbs.map((o, idx) => (
           <span
             key={idx}
